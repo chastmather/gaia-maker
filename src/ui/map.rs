@@ -48,6 +48,22 @@ impl MapLayer {
     }
 }
 
+impl From<MapLayer> for OverlayLayerKind {
+    fn from(layer: MapLayer) -> Self {
+        match layer {
+            MapLayer::Height => OverlayLayerKind::Height,
+            MapLayer::AirTemperature => OverlayLayerKind::AirTemperature,
+            MapLayer::Rainfall => OverlayLayerKind::Rainfall,
+            MapLayer::Fertility => OverlayLayerKind::Fertility,
+            MapLayer::Biomass => OverlayLayerKind::Biomass,
+            MapLayer::BuriedCarbon => OverlayLayerKind::BuriedCarbon,
+            MapLayer::Biome | MapLayer::Cities | MapLayer::Civilizations | MapLayer::Structures => {
+                OverlayLayerKind::None
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Resource)]
 pub struct NeedUpdate(bool);
 
@@ -261,24 +277,6 @@ fn map_img(
 
             let color = match map_layer {
                 MapLayer::Biome => params.biomes[&tile.biome].color,
-                MapLayer::Height => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Height, params)
-                }
-                MapLayer::AirTemperature => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::AirTemperature, params)
-                }
-                MapLayer::Rainfall => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Rainfall, params)
-                }
-                MapLayer::Fertility => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Fertility, params)
-                }
-                MapLayer::Biomass => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Biomass, params)
-                }
-                MapLayer::BuriedCarbon => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::BuriedCarbon, params)
-                }
                 MapLayer::Cities => match &tile.structure {
                     Some(Structure::Settlement(settlement)) => CITY_COLORS[settlement.age as usize],
                     _ => terrain_color(tile, params),
@@ -287,10 +285,18 @@ fn map_img(
                     Some((id, _)) => params.animals[id].color,
                     None => terrain_color(tile, params),
                 },
-                MapLayer::Structures => match tile.structure.as_ref().map(Structure::kind) {
+                MapLayer::Structures => match tile.structure.map(StructureKind::from) {
                     Some(kind) if kind != StructureKind::Settlement => STRUCTURE_COLORS[&kind],
                     _ => terrain_color(tile, params),
                 },
+                MapLayer::Height
+                | MapLayer::AirTemperature
+                | MapLayer::Rainfall
+                | MapLayer::Fertility
+                | MapLayer::Biomass
+                | MapLayer::BuriedCarbon => {
+                    color_materials.get_rgb(planet, p, map_layer.into(), params)
+                }
             };
             egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)
         })

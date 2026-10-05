@@ -45,64 +45,81 @@ impl ColorMaterials {
     ) -> &(Color, Handle<ColorMaterial>) {
         match kind {
             OverlayLayerKind::None => unreachable!(),
-            OverlayLayerKind::AirTemperature => {
-                let temp = planet.map[p].temp;
-
-                let i = if temp < 263.15 {
-                    0
-                } else {
-                    (((temp - 263.15) / (50.0 / N_POINTS as f32)) as usize).clamp(0, N_POINTS - 1)
-                };
-
-                &self.white_yellow_red[i]
-            }
-            OverlayLayerKind::Rainfall => {
-                if planet.map[p].biome == Biome::Ocean {
-                    &self.blue_dark_blue[32]
-                } else {
-                    let rainfall = planet.map[p].rainfall;
-
-                    let i = if rainfall < 0.0 {
-                        0
-                    } else {
-                        ((rainfall / 40.0) as usize).clamp(0, N_POINTS - 1)
-                    };
-                    &self.white_yellow_red[i]
-                }
-            }
-            OverlayLayerKind::Height => {
-                let h = planet.height_above_sea_level(p);
-
-                if h > 0.0 {
-                    let i = (h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
-                    &self.brown_white[i]
-                } else {
-                    let i = (-h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
-                    &self.blue_dark_blue[i]
-                }
-            }
-            OverlayLayerKind::Fertility => {
-                let i = (planet.map[p].fertility / 100.0 * N_POINTS as f32)
-                    .clamp(0.0, N_POINTS as f32 - 1.0) as usize;
-                &self.white_yellow_red[i]
-            }
-            OverlayLayerKind::Biomass => {
-                let i = (planet.map[p].biomass / 12.0 * N_POINTS as f32)
-                    .clamp(0.0, N_POINTS as f32 - 1.0) as usize;
-                &self.white_yellow_red[i]
-            }
-            OverlayLayerKind::BuriedCarbon => {
-                let x = planet.map[p].buried_carbon / params.sim.buried_carbon_energy_threshold;
-                let y = if x < 1.0 {
-                    0.5 * x
-                } else {
-                    let n = 16.0;
-                    (x - 1.0) / (2.0 * (n - 1.0)) + 0.5
-                };
-                let i = (y * (N_POINTS as f32)).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
-                &self.white_yellow_red[i]
-            }
+            OverlayLayerKind::AirTemperature => self.air_temp_color(planet, p),
+            OverlayLayerKind::Rainfall => self.rainfall_color(planet, p),
+            OverlayLayerKind::Height => self.height_color(planet, p),
+            OverlayLayerKind::Fertility => self.fertility_color(planet, p),
+            OverlayLayerKind::Biomass => self.biomass_color(planet, p),
+            OverlayLayerKind::BuriedCarbon => self.carbon_color(planet, p, params),
         }
+    }
+
+    fn carbon_color(
+        &self,
+        planet: &Planet,
+        p: Coords,
+        params: &Params,
+    ) -> &(Color, Handle<ColorMaterial>) {
+        let x = planet.map[p].buried_carbon / params.sim.buried_carbon_energy_threshold;
+        let y = if x < 1.0 {
+            0.5 * x
+        } else {
+            let n = 16.0;
+            (x - 1.0) / (2.0 * (n - 1.0)) + 0.5
+        };
+        let i = (y * (N_POINTS as f32)).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+        &self.white_yellow_red[i]
+    }
+
+    fn biomass_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
+        let i = (planet.map[p].biomass / 12.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0)
+            as usize;
+        &self.white_yellow_red[i]
+    }
+
+    fn fertility_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
+        let i = (planet.map[p].fertility / 100.0 * N_POINTS as f32)
+            .clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+        &self.white_yellow_red[i]
+    }
+
+    fn height_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
+        let h = planet.height_above_sea_level(p);
+
+        if h > 0.0 {
+            let i = (h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+            &self.brown_white[i]
+        } else {
+            let i = (-h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+            &self.blue_dark_blue[i]
+        }
+    }
+
+    fn rainfall_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
+        if planet.map[p].biome == Biome::Ocean {
+            &self.blue_dark_blue[32]
+        } else {
+            let rainfall = planet.map[p].rainfall;
+
+            let i = if rainfall < 0.0 {
+                0
+            } else {
+                ((rainfall / 40.0) as usize).clamp(0, N_POINTS - 1)
+            };
+            &self.white_yellow_red[i]
+        }
+    }
+
+    fn air_temp_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
+        let temp = planet.map[p].temp;
+
+        let i = if temp < 263.15 {
+            0
+        } else {
+            (((temp - 263.15) / (50.0 / N_POINTS as f32)) as usize).clamp(0, N_POINTS - 1)
+        };
+
+        &self.white_yellow_red[i]
     }
 
     pub fn get_handle(
