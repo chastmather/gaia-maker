@@ -30,7 +30,7 @@ pub fn space_buildings_window(
     if !wos.space_building {
         return;
     }
-    let window_width = window.get_single().unwrap().width();
+    let window_width = window.single().unwrap().width();
 
     let rect = egui::Window::new("space-buildings-window")
         .anchor(
@@ -42,7 +42,7 @@ pub fn space_buildings_window(
         )
         .title_bar(false)
         .resizable(egui::Vec2b::new(false, true))
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.space_building = false;
@@ -115,7 +115,7 @@ pub fn buildng_row(
             response.rect.left_top() + egui::vec2(-HELP_TOOLTIP_WIDTH - 20.0, 0.0)
         };
 
-        egui::containers::show_tooltip_at(
+        super::misc::show_tooltip_at(
             &response.ctx,
             response.layer_id,
             response.id,

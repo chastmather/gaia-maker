@@ -46,7 +46,7 @@ pub fn control_window(
             ],
         )
         .title_bar(false)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.control = false;
@@ -279,7 +279,7 @@ fn civ_control(
                 let help_item = HelpItem::EnergySources(*energy_source);
                 let pos = egui::pos2(x_tooltip, response.rect.right_top().y);
 
-                egui::containers::show_tooltip_at(
+                super::misc::show_tooltip_at(
                     &response.ctx,
                     response.layer_id,
                     response.id,

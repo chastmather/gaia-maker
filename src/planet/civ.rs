@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use arrayvec::ArrayVec;
 use geom::Coords;
 use num_traits::FromPrimitive;
-use rand::{Rng, distr::Distribution, seq::IndexedRandom};
+use rand::{distr::Distribution, seq::IndexedRandom};
 
 use super::*;
 

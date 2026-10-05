@@ -46,7 +46,7 @@ pub use self::water::*;
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
 use misc::SymmetricalLinearDist;
-use rand::Rng;
+use rand::{Rng, RngExt as _, seq::IndexedRandom};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use strum::IntoEnumIterator;

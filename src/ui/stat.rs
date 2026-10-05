@@ -34,12 +34,14 @@ pub fn stat_window(
     if !wos.stat {
         let rect = egui::Window::new("stat-expander")
             .anchor(egui::Align2::LEFT_BOTTOM, [0.0, 0.0])
-            .frame(super::misc::small_window_frame(egui_ctxs.ctx_mut()))
+            .frame(super::misc::small_window_frame(
+                egui_ctxs.ctx_mut().unwrap(),
+            ))
             .resizable(false)
             .title_bar(false)
-            .show(egui_ctxs.ctx_mut(), |ui| {
+            .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                 if ui
-                    .add(egui::ImageButton::new(textures.get("ui/icon-stat")))
+                    .add(super::image_button(textures.get("ui/icon-stat")))
                     .on_hover_text(t!("statistics"))
                     .clicked()
                 {
@@ -58,7 +60,7 @@ pub fn stat_window(
         .anchor(egui::Align2::LEFT_BOTTOM, [0.0, 0.0])
         .title_bar(false)
         .vscroll(true)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("▼").clicked() {
                     wos.stat = false;
@@ -362,10 +364,16 @@ fn history_stat(
             ]
         })
         .collect();
-    let line = plot::Line::new(line);
+    let line = plot::Line::new("", line);
 
     let item_copy = *item;
-    let label_formatter = move |_s: &str, value: &plot::PlotPoint| item_copy.format_value(value.y);
+    let label_formatter = move |pos: &plot::HoverPosition| -> Option<String> {
+        let position = match pos {
+            plot::HoverPosition::NearDataPoint { position, .. } => position,
+            plot::HoverPosition::Elsewhere { position } => position,
+        };
+        Some(item_copy.format_value(position.y))
+    };
     let x_axis_formatter = move |_, _range: &RangeInclusive<f64>| "".to_string();
     let min_bound_margin = match item {
         GraphItem::AverageAirTemperature | GraphItem::AverageSeaTemperature => 1.0e-1,

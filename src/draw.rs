@@ -9,7 +9,7 @@ use geom::{Array2d, Coords, Direction, RectIter};
 #[derive(Clone, Copy, Debug)]
 pub struct DrawPlugin;
 
-#[derive(Clone, Copy, Default, Debug, Resource, Event)]
+#[derive(Clone, Copy, Default, Debug, Resource, Message)]
 pub struct UpdateDraw {
     need_update: bool,
 }
@@ -66,7 +66,7 @@ const CORNER_PIECE_GRID: [(usize, usize); 4] = [(0, 1), (0, 0), (1, 0), (1, 1)];
 
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
-        app.add_event::<UpdateDraw>()
+        app.add_message::<UpdateDraw>()
             .init_resource::<UpdateDraw>()
             .init_resource::<DisplayOpts>()
             .init_resource::<LayeredTexMap>()
@@ -74,7 +74,7 @@ impl Plugin for DrawPlugin {
             .add_systems(
                 Update,
                 (
-                    update_layered_tex_map.pipe(spawn_map_textures),
+                    (update_layered_tex_map, spawn_map_textures).chain(),
                     spawn_structure_textures,
                     spawn_animal_textures,
                     spawn_tile_animation_textures,

@@ -69,7 +69,7 @@ fn main() {
     };
     match crate::platform::PreferredWindowResolution::get() {
         platform::PreferredWindowResolution::Size(w, h) => {
-            window.resolution = WindowResolution::new(w as f32, h as f32);
+            window.resolution = WindowResolution::new(w, h);
         }
         platform::PreferredWindowResolution::Maximized => {
             window.set_maximized(true);
@@ -92,7 +92,7 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin)
+        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
         .add_plugins(gz::GzPlugin)
         .add_plugins(text_assets::TextAssetsPlugin)
         .add_plugins(image_assets::ImageAssetsPlugin)

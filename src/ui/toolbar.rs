@@ -23,8 +23,8 @@ pub fn toolbar(
     mut wos: ResMut<WindowsOpenState>,
     mut speed: ResMut<GameSpeed>,
     (mut app_exit_events, mut ew_manage_planet, mut next_game_state): (
-        EventWriter<AppExit>,
-        EventWriter<ManagePlanet>,
+        MessageWriter<AppExit>,
+        MessageWriter<ManagePlanet>,
         ResMut<NextState<GameState>>,
     ),
     mut achivement_notification: ResMut<AchivementNotification>,
@@ -35,9 +35,18 @@ pub fn toolbar(
 ) {
     occupied_screen_space.reset();
 
-    let height = egui::TopBottomPanel::top("top_panel")
+    let ctx = egui_ctxs.ctx_mut().unwrap();
+    let mut viewport_ui = egui::Ui::new(
+        ctx.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(ctx.viewport_rect()),
+    );
+
+    let height = egui::Panel::top("top_panel")
         .resizable(false)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(&mut viewport_ui, |ui| {
             ui.horizontal(|ui| {
                 toolbar_ui(
                     ui,
@@ -74,8 +83,8 @@ fn toolbar_ui(
     wos: &mut WindowsOpenState,
     speed: &mut GameSpeed,
     (app_exit_events, ew_manage_planet, next_game_state): (
-        &mut EventWriter<AppExit>,
-        &mut EventWriter<ManagePlanet>,
+        &mut MessageWriter<AppExit>,
+        &mut MessageWriter<ManagePlanet>,
         &mut NextState<GameState>,
     ),
     textures: &UiTextures,
@@ -91,7 +100,7 @@ fn toolbar_ui(
     let res = ui.horizontal(|ui| {
         // Menu buttons
         let button = |ui: &mut egui::Ui, path: &str, s: &str| {
-            ui.add(egui::ImageButton::new(textures.get(path)))
+            ui.add(super::image_button(textures.get(path)))
                 .on_hover_text(t!(s))
                 .clicked()
         };
@@ -100,42 +109,47 @@ fn toolbar_ui(
         };
 
         let menu_clicked =
-            egui::menu::menu_custom_button(ui, menu_button("ui/icon-game-menu"), |ui| {
-                game_menu(
-                    ui,
-                    wos,
-                    app_exit_events,
-                    ew_manage_planet,
-                    next_game_state,
-                    se_player,
-                );
-            })
-            .response
-            .clicked();
+            egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-game-menu"))
+                .ui(ui, |ui| {
+                    game_menu(
+                        ui,
+                        wos,
+                        app_exit_events,
+                        ew_manage_planet,
+                        next_game_state,
+                        se_player,
+                    );
+                })
+                .0
+                .clicked();
 
         ui.add(egui::Separator::default().spacing(2.0).vertical());
 
-        let menu_clicked = egui::menu::menu_custom_button(ui, menu_button("ui/icon-build"), |ui| {
-            build_menu(ui, cursor_mode, textures, params, se_player);
-        })
-        .response
-        .clicked()
-            | menu_clicked;
-
         let menu_clicked =
-            egui::menu::menu_custom_button(ui, menu_button("ui/icon-action"), |ui| {
-                action_menu(ui, cursor_mode, textures, params, se_player);
-            })
-            .response
-            .clicked()
+            egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-build"))
+                .ui(ui, |ui| {
+                    build_menu(ui, cursor_mode, textures, params, se_player);
+                })
+                .0
+                .clicked()
                 | menu_clicked;
 
         let menu_clicked =
-            egui::menu::menu_custom_button(ui, menu_button("ui/icon-layers"), |ui| {
-                layers_menu(ui, display_opts, update_draw, se_player);
-            })
-            .response
-            .clicked()
+            egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-action"))
+                .ui(ui, |ui| {
+                    action_menu(ui, cursor_mode, textures, params, se_player);
+                })
+                .0
+                .clicked()
+                | menu_clicked;
+
+        let menu_clicked =
+            egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-layers"))
+                .ui(ui, |ui| {
+                    layers_menu(ui, display_opts, update_draw, se_player);
+                })
+                .0
+                .clicked()
                 | menu_clicked;
 
         if menu_clicked {
@@ -148,7 +162,7 @@ fn toolbar_ui(
         ui.add(egui::Separator::default().spacing(2.0).vertical());
 
         // Other windows
-        let resp = ui.add(egui::ImageButton::new(textures.get("ui/icon-achivements")));
+        let resp = ui.add(super::image_button(textures.get("ui/icon-achivements")));
         let resp = if let Some(achivement) = achivement_notification.achivement {
             resp.show_tooltip_ui(|ui| {
                 ui.set_width(200.0);
@@ -261,7 +275,7 @@ fn build_menu(
 ) {
     if ui.button(t!("demolition")).clicked() {
         *cursor_mode = CursorMode::Demolition;
-        ui.close_menu();
+        ui.close();
         se_player.play("select-item");
     }
     ui.separator();
@@ -270,11 +284,11 @@ fn build_menu(
         let response = ui.button(t!(kind));
         if response.clicked() {
             *cursor_mode = CursorMode::Build(kind);
-            ui.close_menu();
+            ui.close();
             se_player.play("select-item");
         }
         if response.hovered() {
-            egui::containers::show_tooltip_at(
+            super::misc::show_tooltip_at(
                 &response.ctx,
                 response.layer_id,
                 response.id,
@@ -302,11 +316,11 @@ fn action_menu(
         let response = ui.button(t!(kind));
         if response.clicked() {
             *cursor_mode = CursorMode::TileEvent(kind);
-            ui.close_menu();
+            ui.close();
             se_player.play("select-item");
         }
         if response.hovered() {
-            egui::containers::show_tooltip_at(
+            super::misc::show_tooltip_at(
                 &response.ctx,
                 response.layer_id,
                 response.id,
@@ -325,11 +339,11 @@ fn action_menu(
     let response = ui.button(t!("civilize"));
     if response.clicked() {
         *cursor_mode = CursorMode::Civilize;
-        ui.close_menu();
+        ui.close();
         se_player.play("select-item");
     }
     if response.hovered() {
-        egui::containers::show_tooltip_at(
+        super::misc::show_tooltip_at(
             &response.ctx,
             response.layer_id,
             response.id,
@@ -353,41 +367,41 @@ fn action_menu(
 fn game_menu(
     ui: &mut egui::Ui,
     wos: &mut WindowsOpenState,
-    app_exit_events: &mut EventWriter<AppExit>,
-    ew_manage_planet: &mut EventWriter<ManagePlanet>,
+    app_exit_events: &mut MessageWriter<AppExit>,
+    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     next_game_state: &mut NextState<GameState>,
     se_player: &SoundEffectPlayer,
 ) {
     if ui.button(t!("save")).clicked() {
-        ew_manage_planet.send(ManagePlanet::Save {
+        ew_manage_planet.write(ManagePlanet::Save {
             auto: false,
             _new_name: None,
         });
-        ui.close_menu();
+        ui.close();
         se_player.play("select-item");
     }
     // if ui.button(format!("{}...", t!("save-as"))).clicked() {
     //     wos.save = true;
-    //     ui.close_menu();
+    //     ui.close();
     // }
     if ui.button(format!("{}...", t!("load"))).clicked() {
         wos.load = true;
-        ui.close_menu();
+        ui.close();
     }
     ui.separator();
     if ui.button(format!("{}...", t!("preferences"))).clicked() {
         wos.preferences = true;
-        ui.close_menu();
+        ui.close();
     }
     ui.separator();
     if ui.button(t!("main-menu")).clicked() {
         next_game_state.set(GameState::MainMenu);
-        ui.close_menu();
+        ui.close();
     }
     ui.separator();
     if ui.button(t!("exit")).clicked() {
-        app_exit_events.send(bevy::app::AppExit::Success);
-        ui.close_menu();
+        app_exit_events.write(bevy::app::AppExit::Success);
+        ui.close();
         crate::platform::window_close();
     }
 }

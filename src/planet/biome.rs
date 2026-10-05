@@ -1,5 +1,4 @@
 use geom::{CDistRangeIter, Direction};
-use rand::Rng;
 use rayon::prelude::*;
 use sim::CoordsConverter;
 

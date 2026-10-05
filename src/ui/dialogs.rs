@@ -28,7 +28,7 @@ pub fn dialogs(
 
     occupied_screen_space.opening_modal = true;
 
-    egui::Modal::new("civilize-animal".into()).show(egui_ctxs.ctx_mut(), |ui| {
+    egui::Modal::new("civilize-animal".into()).show(egui_ctxs.ctx_mut().unwrap(), |ui| {
         ui.vertical_centered(|ui| {
             ui.label(t!("msg/civilize-animal"));
             ui.label(t!("animal", id));
@@ -53,7 +53,7 @@ pub fn dialogs(
 
 pub fn error_popup(
     mut egui_ctxs: EguiContexts,
-    mut er_manage_planet_error: EventReader<ManagePlanetError>,
+    mut er_manage_planet_error: MessageReader<ManagePlanetError>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
 ) {
@@ -69,7 +69,7 @@ pub fn error_popup(
     occupied_screen_space.opening_modal = true;
 
     let mut close = false;
-    egui::Modal::new("error_popup".into()).show(egui_ctxs.ctx_mut(), |ui| {
+    egui::Modal::new("error_popup".into()).show(egui_ctxs.ctx_mut().unwrap(), |ui| {
         ui.vertical_centered(|ui| {
             ui_management_planet_error(ui, e);
             ui.separator();

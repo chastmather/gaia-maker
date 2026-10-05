@@ -49,13 +49,13 @@ pub fn set_main_menu_state(mut command: Commands, params: Res<Params>) {
 pub fn main_menu(
     mut egui_ctxs: EguiContexts,
     (mut ew_manage_planet, mut er_manage_planet_error): (
-        EventWriter<ManagePlanet>,
-        EventReader<ManagePlanetError>,
+        MessageWriter<ManagePlanet>,
+        MessageReader<ManagePlanetError>,
     ),
     params: Res<Params>,
     save_state: Res<SaveState>,
-    (mut conf, mut ew_conf_change): (ResMut<Conf>, EventWriter<ConfChange>),
-    mut app_exit_events: EventWriter<AppExit>,
+    (mut conf, mut ew_conf_change): (ResMut<Conf>, MessageWriter<ConfChange>),
+    mut app_exit_events: MessageWriter<AppExit>,
     mut state: ResMut<MainMenuState>,
     mut logo_visibility: Query<&mut Visibility, With<crate::title_screen::TitleScreenLogo>>,
     mut window: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
@@ -67,7 +67,7 @@ pub fn main_menu(
         state.mode = MainMenuMode::Error;
         state.error = Some(e.clone());
     }
-    let mut logo_visibility = logo_visibility.get_single_mut().unwrap();
+    let mut logo_visibility = logo_visibility.single_mut().unwrap();
     *logo_visibility = Visibility::Hidden;
 
     match state.mode {
@@ -78,7 +78,7 @@ pub fn main_menu(
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::new(0.0, 127.0))
                 .default_width(150.0)
                 .resizable(false)
-                .show(egui_ctxs.ctx_mut(), |ui| {
+                .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                         resume_ui(ui, &global_data, &mut ew_manage_planet, &save_state);
                         if ui.button(t!("new")).clicked() {
@@ -99,7 +99,7 @@ pub fn main_menu(
                         }
 
                         if ui.button(t!("exit")).clicked() {
-                            app_exit_events.send(bevy::app::AppExit::Success);
+                            app_exit_events.write(bevy::app::AppExit::Success);
                             crate::platform::window_close();
                         }
 
@@ -110,7 +110,7 @@ pub fn main_menu(
                         {
                             conf.lang = lang;
                             crate::text_assets::set_lang(lang);
-                            ew_conf_change.send_default();
+                            ew_conf_change.write_default();
                             state.new_planet.name = t!("new-planet");
                         }
                     });
@@ -121,7 +121,7 @@ pub fn main_menu(
         }
         MainMenuMode::Tutorial => {
             if let Some(cancelled) = super::saveload::check_save_limit(
-                egui_ctxs.ctx_mut(),
+                egui_ctxs.ctx_mut().unwrap(),
                 &mut ew_manage_planet,
                 &save_state,
             ) {
@@ -132,7 +132,7 @@ pub fn main_menu(
                 let mut start_params =
                     crate::planet::start_planet_to_start_params(TUTORIAL_PLANET, &params);
                 start_params.basics.name = t!(TUTORIAL_PLANET);
-                ew_manage_planet.send(ManagePlanet::New(start_params));
+                ew_manage_planet.write(ManagePlanet::New(start_params));
             }
         }
         MainMenuMode::NewPlanet => {
@@ -142,7 +142,7 @@ pub fn main_menu(
                 &params,
                 &mut state,
                 &textures,
-                &mut window.single_mut(),
+                &mut window.single_mut().unwrap(),
                 &random_name_list_map,
                 &save_state,
                 &se_player,
@@ -151,7 +151,7 @@ pub fn main_menu(
         MainMenuMode::Load => {
             let mut open_state = true;
             super::saveload::show_load_window(
-                egui_ctxs.ctx_mut(),
+                egui_ctxs.ctx_mut().unwrap(),
                 &mut ew_manage_planet,
                 &mut open_state,
                 &save_state.current_save_sub_dir,
@@ -162,7 +162,7 @@ pub fn main_menu(
             }
         }
         MainMenuMode::Credit => {
-            if !credit_window(egui_ctxs.ctx_mut(), &credits) {
+            if !credit_window(egui_ctxs.ctx_mut().unwrap(), &credits) {
                 state.mode = MainMenuMode::Menu;
                 se_player.play("window-close");
             }
@@ -171,7 +171,7 @@ pub fn main_menu(
             egui::Window::new(t!("msg/loading-failed"))
                 .collapsible(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(egui_ctxs.ctx_mut(), |ui| {
+                .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                     super::dialogs::ui_management_planet_error(ui, state.error.as_ref().unwrap());
                     ui.vertical_centered(|ui| {
                         if ui.button(t!("close")).clicked() {
@@ -187,7 +187,7 @@ pub fn main_menu(
 fn resume_ui(
     ui: &mut egui::Ui,
     global_data: &GlobalData,
-    ew_manage_planet: &mut EventWriter<ManagePlanet>,
+    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     save_state: &SaveState,
 ) {
     if let Some((save_sub_dir, auto, n)) = &global_data.latest_save_dir_file {
@@ -196,7 +196,7 @@ fn resume_ui(
             return;
         }
         if ui.button(t!("resume")).clicked() {
-            ew_manage_planet.send(ManagePlanet::Load {
+            ew_manage_planet.write(ManagePlanet::Load {
                 sub_dir_name: save_sub_dir.clone(),
                 auto: *auto,
                 n: *n,
@@ -239,7 +239,7 @@ fn display_version(egui_ctxs: &mut EguiContexts) {
         .title_bar(false)
         .frame(Default::default())
         .anchor(egui::Align2::LEFT_TOP, [10.0, 10.0])
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.label(crate::APP_NAME);
         })
         .unwrap();
@@ -286,7 +286,7 @@ fn display_web_limit_warning(egui_ctxs: &mut EguiContexts) {
         .anchor(egui::Align2::CENTER_BOTTOM, egui::Vec2::new(0.0, -10.0))
         .default_width(600.0)
         .resizable(false)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.label(egui::RichText::new(t!("msg", "web-limit-warning")).color(egui::Color32::RED));
         })
         .unwrap();

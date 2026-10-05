@@ -18,7 +18,7 @@ pub fn achivements_window(
         return;
     }
 
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new(t!("achivements"))
         .constrain_to(super::misc::constrain_to_rect(ctx, &occupied_screen_space))
         .resizable(egui::Vec2b::new(false, false))

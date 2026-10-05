@@ -1,4 +1,4 @@
-use bevy::prelude::EventWriter;
+use bevy::prelude::MessageWriter;
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
 
@@ -46,7 +46,7 @@ impl NewPlanetState {
 
 pub fn new_planet(
     egui_ctxs: &mut EguiContexts,
-    mut ew_manage_planet: EventWriter<ManagePlanet>,
+    mut ew_manage_planet: MessageWriter<ManagePlanet>,
     params: &Params,
     state: &mut MainMenuState,
     textures: &UiTextures,
@@ -56,7 +56,7 @@ pub fn new_planet(
     se_player: &SoundEffectPlayer,
 ) {
     if let Some(cancelled) =
-        super::saveload::check_save_limit(egui_ctxs.ctx_mut(), &mut ew_manage_planet, save_state)
+        super::saveload::check_save_limit(egui_ctxs.ctx_mut().unwrap(), &mut ew_manage_planet, save_state)
     {
         if cancelled {
             state.mode = MainMenuMode::Menu;
@@ -70,7 +70,7 @@ pub fn new_planet(
         .resizable(false)
         .collapsible(false)
         .min_size((500.0, 400.0))
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                 // Planet select panel
                 ui.horizontal(|ui| {
@@ -166,7 +166,7 @@ pub fn new_planet(
         .unwrap();
 }
 
-fn start(ew_manage_planet: &mut EventWriter<ManagePlanet>, params: &Params, state: &MainMenuState) {
+fn start(ew_manage_planet: &mut MessageWriter<ManagePlanet>, params: &Params, state: &MainMenuState) {
     let mut start_params = match &state.new_planet.planet {
         NewPlanetKind::Id(id) => crate::planet::start_planet_to_start_params(id, params),
         NewPlanetKind::Custom => {
@@ -194,7 +194,7 @@ fn start(ew_manage_planet: &mut EventWriter<ManagePlanet>, params: &Params, stat
 
     start_params.basics.name = state.new_planet.name.clone();
 
-    ew_manage_planet.send(ManagePlanet::New(start_params));
+    ew_manage_planet.write(ManagePlanet::New(start_params));
 }
 
 fn planet_desc(ui: &mut egui::Ui, id: &str, params: &Params, textures: &UiTextures) {

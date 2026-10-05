@@ -13,7 +13,7 @@ pub fn preferences_window(
     mut wos: ResMut<WindowsOpenState>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut conf: ResMut<Conf>,
-    mut ew_conf_change: EventWriter<ConfChange>,
+    mut ew_conf_change: MessageWriter<ConfChange>,
     se_player: SoundEffectPlayer,
 ) {
     if !wos.preferences {
@@ -23,7 +23,7 @@ pub fn preferences_window(
 
     let rect = egui::Window::new(t!("preferences"))
         .open(&mut wos.preferences)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             if ui
                 .checkbox(
                     &mut conf.autosave_enabled,
@@ -83,6 +83,6 @@ pub fn preferences_window(
     occupied_screen_space.push_egui_window_rect(rect);
 
     if *conf != conf_before_change {
-        ew_conf_change.send_default();
+        ew_conf_change.write_default();
     }
 }

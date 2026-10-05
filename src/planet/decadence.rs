@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-
+use super::*;
 use arrayvec::ArrayVec;
 use geom::Coords;
-use rand::{Rng, seq::IndexedRandom};
+use rand::seq::IndexedRandom;
 
 use super::{Planet, ReportContent, Sim, defs::*};
 

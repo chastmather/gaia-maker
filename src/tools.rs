@@ -47,7 +47,7 @@ macro_rules! define_asset_list_from_enum {
                 <$enum_name as strum::IntoEnumIterator>::iter()
                     .map(|e| {
                         let s: &str = e.as_ref();
-                        asset_server.load_untyped(&format!("{}/{}.{}", $dir_path, s, $file_ext)).untyped()
+                        asset_server.load_builder().load_untyped(&format!("{}/{}.{}", $dir_path, s, $file_ext)).untyped()
                     })
                     .collect()
             }

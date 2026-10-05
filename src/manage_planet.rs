@@ -24,7 +24,7 @@ pub struct GlobalData {
 }
 
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, Event)]
+#[derive(Clone, Debug, Message)]
 pub enum ManagePlanet {
     New(StartParams),
     Save {
@@ -44,10 +44,10 @@ pub enum ManagePlanet {
     },
 }
 
-#[derive(Clone, Default, Debug, Event)]
+#[derive(Clone, Default, Debug, Message)]
 pub struct SwitchPlanet;
 
-#[derive(Clone, Default, Debug, Event)]
+#[derive(Clone, Default, Debug, Message)]
 pub struct GlobalDataChanged {
     pub app_exit_after_saved: bool,
 }
@@ -55,17 +55,37 @@ pub struct GlobalDataChanged {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub struct ManagePlanetSystemSet;
 
+impl Component for SaveState {
+    const STORAGE_TYPE: bevy::ecs::component::StorageType =
+        bevy::ecs::component::StorageType::Table;
+    type Mutability = bevy::ecs::component::Mutable;
+}
 impl Resource for SaveState {}
+impl Component for Planet {
+    const STORAGE_TYPE: bevy::ecs::component::StorageType =
+        bevy::ecs::component::StorageType::Table;
+    type Mutability = bevy::ecs::component::Mutable;
+}
 impl Resource for Planet {}
+impl Component for Params {
+    const STORAGE_TYPE: bevy::ecs::component::StorageType =
+        bevy::ecs::component::StorageType::Table;
+    type Mutability = bevy::ecs::component::Mutable;
+}
 impl Resource for Params {}
+impl Component for Sim {
+    const STORAGE_TYPE: bevy::ecs::component::StorageType =
+        bevy::ecs::component::StorageType::Table;
+    type Mutability = bevy::ecs::component::Mutable;
+}
 impl Resource for Sim {}
 
 impl Plugin for ManagePlanetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_event::<ManagePlanet>()
-            .add_event::<ManagePlanetError>()
-            .add_event::<SwitchPlanet>()
-            .add_event::<GlobalDataChanged>()
+        app.add_message::<ManagePlanet>()
+            .add_message::<ManagePlanetError>()
+            .add_message::<SwitchPlanet>()
+            .add_message::<GlobalDataChanged>()
             .init_resource::<SaveState>()
             .add_systems(
                 OnExit(GameState::AssetLoading),
@@ -112,8 +132,8 @@ fn load_global_data(mut command: Commands) {
 }
 
 fn save_global_data_on_changed(
-    mut er_global_data_changed: EventReader<GlobalDataChanged>,
-    mut app_exit_events: EventWriter<AppExit>,
+    mut er_global_data_changed: MessageReader<GlobalDataChanged>,
+    mut app_exit_events: MessageWriter<AppExit>,
     global_data: Option<Res<GlobalData>>,
 ) {
     let Some(global_data) = global_data else {
@@ -132,7 +152,7 @@ fn save_global_data_on_changed(
             return;
         }
         if exit {
-            app_exit_events.send(AppExit::Success);
+            app_exit_events.write(AppExit::Success);
         }
     }
 }
@@ -160,9 +180,9 @@ fn start_sim(mut update_draw: ResMut<UpdateDraw>) {
 fn update(
     (mut planet, mut sim): (ResMut<Planet>, ResMut<Sim>),
     mut update_draw: ResMut<UpdateDraw>,
-    mut ew_manage_planet: EventWriter<ManagePlanet>,
+    mut ew_manage_planet: MessageWriter<ManagePlanet>,
     params: Res<Params>,
-    mut er_switch_planet: EventReader<SwitchPlanet>,
+    mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut speed: ResMut<GameSpeed>,
     hover_tile: Query<&HoverTile>,
     time: Res<Time<Real>>,
@@ -218,14 +238,14 @@ fn update(
 
     if advance_planet {
         crate::planet::debug::clear_logs(
-            hover_tile.get_single().ok().and_then(|hover_tile| hover_tile.0),
+            hover_tile.single().ok().and_then(|hover_tile| hover_tile.0),
         );
         planet.advance(&mut sim, &params);
         planet.monitor(&params, conf.report_lifespan);
         *last_advance_planet = now;
 
         if conf.autosave_enabled && planet.cycles % conf.autosave_cycle_duration == 0 {
-            ew_manage_planet.send(ManagePlanet::Save {
+            ew_manage_planet.write(ManagePlanet::Save {
                 auto: true,
                 _new_name: None,
             });
@@ -244,7 +264,7 @@ fn update(
     *last_frame = now;
 }
 
-#[derive(Clone, Debug, Event)]
+#[derive(Clone, Debug, Message)]
 pub enum ManagePlanetError {
     Decode,
     Other,
@@ -252,14 +272,14 @@ pub enum ManagePlanetError {
 
 fn manage_planet(
     mut command: Commands,
-    mut er_manage_planet: EventReader<ManagePlanet>,
-    mut ew_manage_planet_error: EventWriter<ManagePlanetError>,
-    mut ew_switch_planet: EventWriter<SwitchPlanet>,
-    mut ew_global_data_changed: EventWriter<GlobalDataChanged>,
+    mut er_manage_planet: MessageReader<ManagePlanet>,
+    mut ew_manage_planet_error: MessageWriter<ManagePlanetError>,
+    mut ew_switch_planet: MessageWriter<SwitchPlanet>,
+    mut ew_global_data_changed: MessageWriter<GlobalDataChanged>,
     mut next_game_state: ResMut<NextState<GameState>>,
-    mut ew_centering: EventWriter<Centering>,
-    mut planet: Option<ResMut<Planet>>,
-    mut save_state: ResMut<SaveState>,
+    mut ew_centering: MessageWriter<Centering>,
+    mut planet: If<ResMut<Planet>>,
+    mut save_state: If<ResMut<SaveState>>,
     res_maybe_initialized: (
         Option<Res<Params>>,
         Option<Res<Conf>>,
@@ -300,16 +320,16 @@ fn manage_planet(
             }
 
             global_data.latest_save_dir_file = Some((sub_dir_name, true, 1));
-            ew_global_data_changed.send_default();
+            ew_global_data_changed.write_default();
 
             Some(planet)
         }
         ManagePlanet::Save { auto, .. } => {
-            match crate::saveload::save_to(planet.as_ref().unwrap(), &mut save_state, *auto) {
+            match crate::saveload::save_to(&planet, &mut save_state, *auto) {
                 Ok((save_sub_dir, n)) => {
                     global_data.latest_save_dir_file = Some((save_sub_dir, *auto, n));
                     crate::saveload::check_save_files_limit(&mut save_state, &conf);
-                    ew_global_data_changed.send_default();
+                    ew_global_data_changed.write_default();
                 }
                 Err(e) => {
                     log::warn!("cannot save: {:?}", e);
@@ -337,7 +357,7 @@ fn manage_planet(
                     } else {
                         ManagePlanetError::Other
                     };
-                    ew_manage_planet_error.send(e);
+                    ew_manage_planet_error.write(e);
                     save_state.change_current(&prev_save_sub_dir, false);
                     None
                 }
@@ -379,21 +399,23 @@ fn manage_planet(
         }
     };
 
-    if let Some(new_planet) = new_planet {
-        ew_centering.send(Centering::new(Vec2::new(
-            new_planet.map.size().0 as f32 * TILE_SIZE / 2.0,
-            new_planet.map.size().1 as f32 * TILE_SIZE / 2.0,
-        )));
+    if let Some(ref new_planet) = new_planet {
+        ew_centering.write(Centering::from(new_planet).clone());
 
-        let sim = Sim::new(&new_planet, &params);
+        let sim = Sim::new(new_planet, &params);
         command.insert_resource(sim);
-        if let Some(planet) = &mut planet {
-            **planet = new_planet;
-        } else {
-            command.insert_resource(new_planet);
-        }
+        command.insert_resource(new_planet.clone());
 
-        ew_switch_planet.send_default();
+        ew_switch_planet.write_default();
         next_game_state.set(GameState::Running);
+    }
+}
+
+impl From<&Planet> for Centering {
+    fn from(value: &Planet) -> Self {
+        Centering::new(Vec2::new(
+            value.map.size().0 as f32 * TILE_SIZE / 2.0,
+            value.map.size().1 as f32 * TILE_SIZE / 2.0,
+        ))
     }
 }

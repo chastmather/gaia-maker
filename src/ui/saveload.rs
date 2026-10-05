@@ -43,7 +43,7 @@ static NEED_INIT: crossbeam::atomic::AtomicCell<NeedInit> =
 
 pub fn load_window(
     mut egui_ctxs: EguiContexts,
-    mut ew_manage_planet: EventWriter<ManagePlanet>,
+    mut ew_manage_planet: MessageWriter<ManagePlanet>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     save_state: Res<SaveState>,
@@ -57,7 +57,7 @@ pub fn load_window(
 
     let mut open_state = true;
     show_load_window(
-        egui_ctxs.ctx_mut(),
+        egui_ctxs.ctx_mut().unwrap(),
         &mut ew_manage_planet,
         &mut open_state,
         &save_state.current_save_sub_dir,
@@ -73,7 +73,7 @@ pub fn load_window(
 
 pub fn show_load_window(
     ctx: &mut egui::Context,
-    ew_manage_planet: &mut EventWriter<ManagePlanet>,
+    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     open_state: &mut bool,
     playing_name: &str,
     se_player: &SoundEffectPlayer,
@@ -243,7 +243,7 @@ pub fn show_load_window(
                 time: Some(ws.file_list[selected].time.clone()),
             });
         } else {
-            ew_manage_planet.send(ManagePlanet::Load {
+            ew_manage_planet.write(ManagePlanet::Load {
                 sub_dir_name: ws.current_sub_dir.clone(),
                 auto: ws.file_list[selected].auto,
                 n: ws.file_list[selected].n,
@@ -260,7 +260,7 @@ pub fn show_load_window(
                 ..Default::default()
             });
         } else {
-            ew_manage_planet.send(ManagePlanet::Load {
+            ew_manage_planet.write(ManagePlanet::Load {
                 sub_dir_name: ws.current_sub_dir.clone(),
                 auto: ws.file_list[0].auto,
                 n: ws.file_list[0].n,
@@ -280,7 +280,7 @@ impl DeleteModal {
     fn show(
         &self,
         ctx: &mut egui::Context,
-        ew_manage_planet: &mut EventWriter<ManagePlanet>,
+        ew_manage_planet: &mut MessageWriter<ManagePlanet>,
         se_player: &SoundEffectPlayer,
     ) -> bool {
         let mut close = false;
@@ -297,7 +297,7 @@ impl DeleteModal {
             ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if ui.button(t!("delete")).clicked() {
-                    ew_manage_planet.send(ManagePlanet::Delete {
+                    ew_manage_planet.write(ManagePlanet::Delete {
                         sub_dir_name: self.sub_dir_name.clone(),
                         all: self.all,
                         auto: self.auto,
@@ -325,7 +325,7 @@ impl DeleteModal {
 
 pub fn check_save_limit(
     ctx: &mut egui::Context,
-    ew_manage_planet: &mut EventWriter<ManagePlanet>,
+    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     save_state: &SaveState,
 ) -> Option<bool> {
     if !crate::platform::SAVE_DIRS_LIMIT {
@@ -347,7 +347,7 @@ pub fn check_save_limit(
 
         ui.horizontal(|ui| {
             if ui.button(t!("delete")).clicked() {
-                ew_manage_planet.send(ManagePlanet::Delete {
+                ew_manage_planet.write(ManagePlanet::Delete {
                     sub_dir_name: name,
                     all: true,
                     auto: false,

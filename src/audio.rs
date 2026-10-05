@@ -181,7 +181,7 @@ fn check_planet_bgm(
 
     if let Some((timer, fade_out)) = &mut bgm_state.stop_timer_fadeout {
         timer.tick(time.delta());
-        if timer.finished() {
+        if timer.is_finished() {
             channel.stop().fade_out(AudioTween::new(
                 Duration::from_secs_f64(*fade_out),
                 AudioEasing::InPowi(3),
@@ -302,19 +302,19 @@ fn init_volume(
     channel_music: Res<AudioChannel<MainTrack>>,
     channel_se: Res<AudioChannelSE>,
 ) {
-    channel_music.set_volume(conf.bgm_volume as f64 / 100.0);
-    channel_se.set_volume(conf.sound_effect_volume as f64 / 100.0);
+    channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
+    channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
 }
 
 fn on_conf_change(
-    mut er_conf_change: EventReader<ConfChange>,
+    mut er_conf_change: MessageReader<ConfChange>,
     conf: Res<Conf>,
     channel_music: Res<AudioChannel<MainTrack>>,
     channel_se: Res<AudioChannelSE>,
 ) {
     if er_conf_change.read().last().is_some() {
-        channel_music.set_volume(conf.bgm_volume as f64 / 100.0);
-        channel_se.set_volume(conf.sound_effect_volume as f64 / 100.0);
+        channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
+        channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
     }
 }
 
@@ -363,7 +363,7 @@ fn stop_before_manage_planet() {}
 /// Workaround for noise in wasm
 #[cfg(target_arch = "wasm32")]
 fn stop_before_manage_planet(
-    mut er_manage_planet: EventReader<crate::manage_planet::ManagePlanet>,
+    mut er_manage_planet: MessageReader<crate::manage_planet::ManagePlanet>,
     channel_music: Res<AudioChannel<MainTrack>>,
 ) {
     use crate::manage_planet::ManagePlanet;

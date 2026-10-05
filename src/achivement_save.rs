@@ -80,7 +80,7 @@ fn check_periodic(
 ) {
     if let Some(timer) = &mut achivement_notification.timer {
         timer.tick(time.delta());
-        if timer.finished() {
+        if timer.is_finished() {
             *achivement_notification = AchivementNotification::default();
         }
     }

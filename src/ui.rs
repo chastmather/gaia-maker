@@ -21,11 +21,17 @@ mod tutorial;
 
 use bevy::prelude::*;
 use bevy_egui::{
-    EguiContextSettings, EguiContexts, EguiPlugin,
+    EguiContexts, EguiPlugin, EguiPrimaryContextPass,
     egui::{self, FontData, FontDefinitions, FontFamily, load::SizedTexture},
 };
 use geom::Coords;
 use std::collections::HashMap;
+
+/// A button that displays an image at its natural size (replacement for the
+/// removed `egui::ImageButton`).
+pub fn image_button(image: SizedTexture) -> egui::Button<'static> {
+    egui::Button::new(egui::Image::from_texture(image))
+}
 
 use crate::{
     GameState,
@@ -107,7 +113,7 @@ pub struct MainPanelsSystemSet;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(EguiPlugin)
+        app.add_plugins(EguiPlugin::default())
             .init_resource::<WindowsOpenState>()
             .init_resource::<OverlayLayerKind>()
             .init_resource::<map::NeedUpdate>()
@@ -118,19 +124,19 @@ impl Plugin for UiPlugin {
             .add_systems(OnEnter(GameState::MainMenu), main_menu::set_main_menu_state)
             .add_systems(OnEnter(GameState::Running), map::update)
             .add_systems(
-                Update,
+                EguiPrimaryContextPass,
                 main_menu::main_menu.run_if(in_state(GameState::MainMenu)),
             )
             .add_systems(OnExit(GameState::MainMenu), reset_ime)
             .add_systems(
-                Update,
+                EguiPrimaryContextPass,
                 toolbar::toolbar
                     .run_if(in_state(GameState::Running))
                     .in_set(MainPanelsSystemSet)
                     .before(UiWindowsSystemSet),
             )
             .add_systems(
-                Update,
+                EguiPrimaryContextPass,
                 (
                     indicators::indicators,
                     tools_expander::tools_expander,
@@ -154,31 +160,33 @@ impl Plugin for UiPlugin {
                     .in_set(UiWindowsSystemSet),
             )
             .add_systems(
-                Update,
+                EguiPrimaryContextPass,
                 hover_tile_tooltip::hover_tile_tooltip
                     .run_if(in_state(GameState::Running))
                     .after(UiWindowsSystemSet),
             )
             .add_systems(
-                Update,
+                EguiPrimaryContextPass,
                 check_windows_open_state.run_if(in_state(GameState::Running)),
             );
     }
 }
 
 fn reset_ime(mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
-    windows.single_mut().ime_enabled = false;
+    windows.single_mut().unwrap().ime_enabled = false;
 }
 
 fn setup_fonts(
     mut egui_ctxs: EguiContexts,
-    mut egui_settings: Query<&mut EguiContextSettings, With<bevy::window::PrimaryWindow>>,
     conf: Res<Assets<Conf>>,
     ui_assets: Res<UiAssets>,
     gunzip_bin: Res<Assets<GunzipBin>>,
 ) {
     let conf = conf.get(&ui_assets.default_conf).unwrap().clone();
-    egui_settings.single_mut().scale_factor = conf.ui.scale_factor;
+    egui_ctxs
+        .ctx_mut()
+        .unwrap()
+        .set_zoom_factor(conf.ui.scale_factor);
 
     let font_data = gunzip_bin.get(&ui_assets.font).unwrap().clone();
     let mut fonts = FontDefinitions::default();
@@ -195,13 +203,13 @@ fn setup_fonts(
         .get_mut(&FontFamily::Monospace)
         .unwrap()
         .push("m+_font".to_owned());
-    egui_ctxs.ctx_mut().set_fonts(fonts);
+    egui_ctxs.ctx_mut().unwrap().set_fonts(fonts);
 }
 
 fn setup_style(mut egui_ctxs: EguiContexts) {
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     ctx.set_theme(egui::Theme::Dark);
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
 
     style
         .text_styles
@@ -238,7 +246,7 @@ fn setup_style(mut egui_ctxs: EguiContexts) {
 
     // style.debug.debug_on_hover = true;
 
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 fn load_textures(
@@ -248,7 +256,7 @@ fn load_textures(
     ui_assets: Res<UiAssets>,
     mut texture_handles: Local<Vec<egui::TextureHandle>>,
 ) {
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
 
     let ui = ui_assets
         .ui_imgs
@@ -322,6 +330,7 @@ fn bevy_image_to_egui_texture(
 
     let color_image = egui::ColorImage {
         size: [w as usize, h as usize],
+        source_size: egui::vec2(w as f32, h as f32),
         pixels,
     };
 
@@ -333,7 +342,7 @@ fn bevy_image_to_egui_texture(
 
 pub fn reset_window_open_state(
     mut wos: ResMut<WindowsOpenState>,
-    mut er_switch_planet: EventReader<SwitchPlanet>,
+    mut er_switch_planet: MessageReader<SwitchPlanet>,
 ) {
     if er_switch_planet.read().last().is_some() {
         wos.dialogs.clear();

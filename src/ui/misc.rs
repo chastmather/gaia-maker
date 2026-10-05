@@ -33,7 +33,7 @@ impl egui::Widget for LabelWithIcon {
         let layout_job =
             self.text
                 .into_layout_job(ui.style(), egui::FontSelection::Default, egui::Align::Min);
-        let galley = ui.fonts(|fonts| fonts.layout_job(layout_job));
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job((*layout_job).clone()));
 
         let icon_size = self.icon.size;
         let galley_size = galley.rect.size();
@@ -75,8 +75,38 @@ impl egui::Widget for LabelWithIcon {
     }
 }
 
+/// Show a tooltip anchored at an absolute position (egui 0.36 replacement for
+/// `egui::containers::show_tooltip_at`).
+pub fn show_tooltip_at(
+    ctx: &egui::Context,
+    layer_id: egui::LayerId,
+    widget_id: egui::Id,
+    pos: egui::Pos2,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Tooltip::always_open(
+        ctx.clone(),
+        layer_id,
+        widget_id,
+        egui::PopupAnchor::Position(pos),
+    )
+    .show(add_contents);
+}
+
+/// Show a tooltip anchored at the mouse pointer (egui 0.36 replacement for
+/// `egui::show_tooltip_at_pointer`).
+pub fn show_tooltip_at_pointer(
+    ctx: &egui::Context,
+    layer_id: egui::LayerId,
+    widget_id: egui::Id,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Tooltip::always_open(ctx.clone(), layer_id, widget_id, egui::PopupAnchor::Pointer)
+        .show(add_contents);
+}
+
 pub fn small_window_frame(ctx: &egui::Context) -> egui::Frame {
-    let visuals = &ctx.style().visuals;
+    let visuals = &ctx.global_style().visuals;
     egui::Frame::default()
         .fill(visuals.window_fill.gamma_multiply(0.95))
         .stroke(visuals.window_stroke)
@@ -87,7 +117,7 @@ pub fn constrain_to_rect(
     ctx: &egui::Context,
     occupied_screen_space: &OccupiedScreenSpace,
 ) -> egui::Rect {
-    let rect = ctx.screen_rect();
+    let rect = ctx.viewport_rect();
     egui::Rect::from_two_pos(
         rect.left_top() + egui::vec2(0.0, occupied_screen_space.occupied_top),
         rect.right_bottom(),

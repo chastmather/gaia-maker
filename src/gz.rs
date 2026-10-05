@@ -15,6 +15,7 @@ impl Plugin for GzPlugin {
     }
 }
 
+#[derive(TypePath)]
 struct GzLoader;
 
 impl AssetLoader for GzLoader {
