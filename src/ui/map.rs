@@ -233,6 +233,15 @@ fn map_ui(
     response
 }
 
+fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
+    let biome = if tile.biome.is_land() {
+        Biome::Rock
+    } else {
+        Biome::Ocean
+    };
+    params.biomes[&biome].color
+}
+
 fn map_img(
     planet: &Planet,
     sim: &Sim,
@@ -248,12 +257,10 @@ fn map_img(
             let x = coords.0 / m as i32;
             let y = h as i32 - 1 - coords.1 / m as i32;
             let p = Coords::new(x, y);
+            let tile = &planet.map[(x, y)];
 
             let color = match map_layer {
-                MapLayer::Biome => {
-                    let biome = planet.map[(x, y)].biome;
-                    params.biomes[&biome].color
-                }
+                MapLayer::Biome => params.biomes[&tile.biome].color,
                 MapLayer::Height => {
                     color_materials.get_rgb(planet, p, OverlayLayerKind::Height, params)
                 }
@@ -272,44 +279,18 @@ fn map_img(
                 MapLayer::BuriedCarbon => {
                     color_materials.get_rgb(planet, p, OverlayLayerKind::BuriedCarbon, params)
                 }
-                MapLayer::Cities => {
-                    if let Some(Structure::Settlement(settlement)) = &planet.map[(x, y)].structure {
-                        CITY_COLORS[settlement.age as usize]
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
-                }
-                MapLayer::Civilizations => {
-                    if let Some((id, _)) = &sim.domain[(x, y)] {
-                        params.animals[id].color
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
-                }
-                MapLayer::Structures => {
-                    if let Some(kind) = planet.map[(x, y)]
-                        .structure
-                        .as_ref()
-                        .map(|s| s.kind())
-                        .and_then(|kind| {
-                            if matches!(kind, StructureKind::Settlement) {
-                                None
-                            } else {
-                                Some(kind)
-                            }
-                        })
-                    {
-                        STRUCTURE_COLORS[&kind]
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
-                }
+                MapLayer::Cities => match &tile.structure {
+                    Some(Structure::Settlement(settlement)) => CITY_COLORS[settlement.age as usize],
+                    _ => terrain_color(tile, params),
+                },
+                MapLayer::Civilizations => match &sim.domain[(x, y)] {
+                    Some((id, _)) => params.animals[id].color,
+                    None => terrain_color(tile, params),
+                },
+                MapLayer::Structures => match tile.structure.as_ref().map(Structure::kind) {
+                    Some(kind) if kind != StructureKind::Settlement => STRUCTURE_COLORS[&kind],
+                    _ => terrain_color(tile, params),
+                },
             };
             egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)
         })

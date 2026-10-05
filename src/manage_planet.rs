@@ -278,7 +278,7 @@ fn manage_planet(
     mut ew_global_data_changed: MessageWriter<GlobalDataChanged>,
     mut next_game_state: ResMut<NextState<GameState>>,
     mut ew_centering: MessageWriter<Centering>,
-    mut planet: If<ResMut<Planet>>,
+    planet: If<ResMut<Planet>>,
     mut save_state: If<ResMut<SaveState>>,
     res_maybe_initialized: (
         Option<Res<Params>>,
@@ -400,7 +400,7 @@ fn manage_planet(
     };
 
     if let Some(ref new_planet) = new_planet {
-        ew_centering.write(Centering::from(new_planet).clone());
+        ew_centering.write(Centering::from(new_planet));
 
         let sim = Sim::new(new_planet, &params);
         command.insert_resource(sim);

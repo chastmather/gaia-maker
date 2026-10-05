@@ -605,7 +605,7 @@ fn set_window_icon() {
 
     bevy::winit::WINIT_WINDOWS.with_borrow(|winit_windows| {
         for window in winit_windows.windows.values() {
-            let _ = window.set_window_icon(Some(icon.clone()));
+            window.set_window_icon(Some(icon.clone()));
         }
     });
 }
