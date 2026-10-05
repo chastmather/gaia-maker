@@ -31,7 +31,6 @@ fn setup_title_screen(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    asset_server: Res<AssetServer>,
 ) {
     // Background
     let bg_material = materials.add(ColorMaterial {
@@ -51,40 +50,19 @@ fn setup_title_screen(
             MeshMaterial2d(bg_material),
             Transform::from_xyz(0.0, 0.0, 990.0),
         ))
-        .insert(TitleScreen);
-
-    // Logo
-    let logo = asset_server.load("logo.webp");
-    let mesh_handle = meshes.add(Rectangle::from_size(Vec2::new(LOGO_SIZE.0, LOGO_SIZE.1)));
-    commands
-        .spawn((
-            Mesh2d(mesh_handle.clone()),
-            MeshMaterial2d(materials.add(ColorMaterial {
-                texture: Some(logo),
-                ..default()
-            })),
-            Transform::from_xyz(0.0, LOGO_SIZE.1 / 2.0, 992.0),
-        ))
-        .insert(TitleScreen)
-        .insert(TitleScreenLogo);
-
-    // Background
-    let background = asset_server.load("title-screen.webp");
-    let mesh_handle = meshes.add(Rectangle::from_size(Vec2::new(
-        BACKGROUND_SIZE.0,
-        BACKGROUND_SIZE.1,
-    )));
-    commands
-        .spawn((
-            Mesh2d(mesh_handle.clone()),
-            MeshMaterial2d(materials.add(ColorMaterial {
-                texture: Some(background),
-                ..default()
-            })),
-            Transform::from_xyz(0.0, 0.0, 991.0),
-        ))
         .insert(TitleScreen)
         .insert(TitleScreenBackground);
+
+    commands.spawn((
+        Text2d::new("GAIA MAKER"),
+        TextFont {
+            font_size: FontSize::Px(48.0),
+            ..default()
+        },
+        Transform::from_xyz(0.0, LOGO_SIZE.1 / 2.0, 992.0),
+        TitleScreen,
+        TitleScreenLogo,
+    ));
 }
 
 fn enter_title_screen(

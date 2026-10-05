@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
 
 /// Holds data for simulation
+#[derive(bevy::prelude::Resource)]
 pub struct Sim {
     /// Fast rng for simulation
     pub rng: SmallRng,

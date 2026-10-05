@@ -25,7 +25,7 @@ pub enum MainMenuMode {
     Error,
 }
 
-#[derive(Clone, Debug, Resource)]
+#[derive(Clone, Debug, Resource, FromWorld)]
 pub struct MainMenuState {
     pub mode: MainMenuMode,
     pub new_planet: NewPlanetState,

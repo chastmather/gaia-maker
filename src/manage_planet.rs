@@ -55,31 +55,6 @@ pub struct GlobalDataChanged {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub struct ManagePlanetSystemSet;
 
-impl Component for SaveState {
-    const STORAGE_TYPE: bevy::ecs::component::StorageType =
-        bevy::ecs::component::StorageType::Table;
-    type Mutability = bevy::ecs::component::Mutable;
-}
-impl Resource for SaveState {}
-impl Component for Planet {
-    const STORAGE_TYPE: bevy::ecs::component::StorageType =
-        bevy::ecs::component::StorageType::Table;
-    type Mutability = bevy::ecs::component::Mutable;
-}
-impl Resource for Planet {}
-impl Component for Params {
-    const STORAGE_TYPE: bevy::ecs::component::StorageType =
-        bevy::ecs::component::StorageType::Table;
-    type Mutability = bevy::ecs::component::Mutable;
-}
-impl Resource for Params {}
-impl Component for Sim {
-    const STORAGE_TYPE: bevy::ecs::component::StorageType =
-        bevy::ecs::component::StorageType::Table;
-    type Mutability = bevy::ecs::component::Mutable;
-}
-impl Resource for Sim {}
-
 impl Plugin for ManagePlanetPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ManagePlanet>()
@@ -278,8 +253,8 @@ fn manage_planet(
     mut ew_global_data_changed: MessageWriter<GlobalDataChanged>,
     mut next_game_state: ResMut<NextState<GameState>>,
     mut ew_centering: MessageWriter<Centering>,
-    planet: If<ResMut<Planet>>,
-    mut save_state: If<ResMut<SaveState>>,
+    planet: Option<Res<Planet>>,
+    mut save_state: ResMut<SaveState>,
     res_maybe_initialized: (
         Option<Res<Params>>,
         Option<Res<Conf>>,
@@ -325,6 +300,11 @@ fn manage_planet(
             Some(planet)
         }
         ManagePlanet::Save { auto, .. } => {
+            let Some(planet) = planet else {
+                log::warn!("cannot save without a loaded planet");
+                ew_manage_planet_error.write(ManagePlanetError::Other);
+                return;
+            };
             match crate::saveload::save_to(&planet, &mut save_state, *auto) {
                 Ok((save_sub_dir, n)) => {
                     global_data.latest_save_dir_file = Some((save_sub_dir, *auto, n));
@@ -417,5 +397,78 @@ impl From<&Planet> for Centering {
             value.map.size().0 as f32 * TILE_SIZE / 2.0,
             value.map.size().1 as f32 * TILE_SIZE / 2.0,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugin_build_makes_save_state_available_to_systems() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<GameState>()
+            .add_plugins(ManagePlanetPlugin);
+
+        assert!(app.world().contains_resource::<SaveState>());
+        app.world_mut().resource_mut::<SaveState>().current_save_sub_dir = "test".into();
+        // Run the main-menu entry system without touching save files.
+        app.world_mut().run_schedule(OnEnter(GameState::MainMenu));
+        assert!(
+            app.world()
+                .resource::<SaveState>()
+                .current_save_sub_dir
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn loaded_params_are_available_after_deferred_insertion() {
+        fn load_params(mut commands: Commands) {
+            let params: Params = ron::from_str(include_str!("../assets/planet.params.ron"))
+                .expect("repository parameters must deserialize");
+            commands.insert_resource(params);
+        }
+
+        fn consume_params(params: Res<Params>) {
+            assert!(params.default_start_params.basics.radius > 0.0);
+        }
+
+        let mut app = App::new();
+        app.add_systems(Update, (load_params, consume_params).chain());
+        app.update();
+        assert!(app.world().contains_resource::<Params>());
+    }
+
+    #[test]
+    fn management_handles_requests_before_a_planet_exists() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<GameState>()
+            .add_plugins(ManagePlanetPlugin)
+            .add_message::<Centering>()
+            .insert_resource(
+                ron::from_str::<Params>(include_str!("../assets/planet.params.ron")).unwrap(),
+            )
+            .insert_resource(
+                toml::from_str::<Conf>(include_str!("../assets/default.conf.toml")).unwrap(),
+            )
+            .init_resource::<GlobalData>();
+        app.world_mut().write_message(ManagePlanet::Save {
+            auto: false,
+            _new_name: None,
+        });
+
+        // Exercise management directly to avoid filesystem-backed loading-state setup.
+        let mut schedule = Schedule::default();
+        schedule.add_systems(manage_planet);
+        schedule.run(app.world_mut());
+
+        assert!(!app.world().contains_resource::<Planet>());
+        assert_eq!(
+            app.world().resource::<Messages<ManagePlanetError>>().len(),
+            1
+        );
     }
 }

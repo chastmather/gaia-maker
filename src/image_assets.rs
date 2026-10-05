@@ -1,7 +1,7 @@
-use bevy::asset::io::Reader;
-use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
-use image::GenericImage;
+use bevy::render::render_resource::TextureFormat;
+
+use crate::{GameState, assets::AssetsListSystemSet};
 
 const MONOCHROME_IMAGE_DIRS: &[&str] = &["animals", "biomes", "structures", "tile_animations"];
 
@@ -10,69 +10,73 @@ pub struct ImageAssetsPlugin;
 
 impl Plugin for ImageAssetsPlugin {
     fn build(&self, app: &mut App) {
-        app.register_asset_loader(ImageLoader);
+        app.add_systems(
+            OnExit(GameState::AssetLoading),
+            prepare_images.before(AssetsListSystemSet),
+        );
     }
 }
 
-#[derive(TypePath)]
-struct ImageLoader;
-
-impl AssetLoader for ImageLoader {
-    type Asset = Image;
-    type Settings = ();
-    type Error = anyhow::Error;
-
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _settings: &Self::Settings,
-        load_context: &mut LoadContext<'_>,
-    ) -> Result<Self::Asset, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-
-        let image =
-            image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)?.into_rgba8();
-
-        let path = load_context.path();
-        let image = if MONOCHROME_IMAGE_DIRS
+// The loading state has collected every sprite before this runs. Prepare the
+// grayscale rows before atlas construction reads the final image dimensions.
+fn prepare_images(asset_server: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
+    for (id, image) in images.iter_mut() {
+        let Some(path) = asset_server.get_path(id) else {
+            continue;
+        };
+        if MONOCHROME_IMAGE_DIRS
             .iter()
             .any(|dir| path.path().starts_with(dir))
         {
-            let width = image.width();
-            let height = image.height();
-            let mut new_image = image::RgbaImage::new(width, height * 2);
-            new_image.copy_from(&image, 0, 0)?;
+            append_grayscale(image);
+        }
+    }
+}
 
-            for y in 0..height {
-                for x in 0..width {
-                    let pixel = image.get_pixel(x, y);
-                    let v = ((pixel.0[0] as u32 + pixel.0[1] as u32 + pixel.0[2] as u32) / 3) as u8;
-                    new_image.put_pixel(x, height + y, image::Rgba([v, v, v, pixel.0[3]]));
-                }
-            }
-            new_image
-        } else {
-            image
-        };
+fn append_grayscale(image: &mut Image) {
+    if image.texture_descriptor.format != TextureFormat::Rgba8UnormSrgb {
+        *image = image
+            .convert(TextureFormat::Rgba8UnormSrgb)
+            .expect("sprite must be convertible to RGBA8");
+    }
+    let data = image.data.as_mut().expect("sprite must have CPU image data");
+    let original_len = data.len();
+    data.reserve(original_len);
+    for offset in (0..original_len).step_by(4) {
+        let gray =
+            ((data[offset] as u32 + data[offset + 1] as u32 + data[offset + 2] as u32) / 3) as u8;
+        let alpha = data[offset + 3];
+        data.extend_from_slice(&[gray, gray, gray, alpha]);
+    }
+    image.texture_descriptor.size.height *= 2;
+}
 
-        let width = image.width();
-        let height = image.height();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{
+        asset::RenderAssetUsages,
+        render::render_resource::{Extent3d, TextureDimension},
+    };
 
-        Ok(Image::new(
-            bevy::render::render_resource::Extent3d {
-                width,
-                height,
+    #[test]
+    fn grayscale_rows_preserve_color_pixels_and_alpha() {
+        let pixels = vec![30, 60, 90, 128, 255, 0, 0, 0];
+        let mut image = Image::new(
+            Extent3d {
+                width: 2,
+                height: 1,
                 depth_or_array_layers: 1,
             },
-            bevy::render::render_resource::TextureDimension::D2,
-            image.into_raw(),
-            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-            bevy::asset::RenderAssetUsages::default(),
-        ))
-    }
-
-    fn extensions(&self) -> &[&str] {
-        &["png"]
+            TextureDimension::D2,
+            pixels.clone(),
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        append_grayscale(&mut image);
+        assert_eq!((image.width(), image.height()), (2, 2));
+        let data = image.data.unwrap();
+        assert_eq!(&data[..8], pixels.as_slice());
+        assert_eq!(&data[8..], &[60, 60, 60, 128, 85, 85, 85, 0]);
     }
 }

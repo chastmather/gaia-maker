@@ -569,7 +569,7 @@ pub struct ExodusEvent {
     pub id: AnimalId,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Params {
     pub sim: SimParams,
     pub event: EventParams,

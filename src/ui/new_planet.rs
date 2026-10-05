@@ -1,4 +1,4 @@
-use bevy::prelude::MessageWriter;
+use bevy::{ecs::world::FromWorld, prelude::MessageWriter};
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
 
@@ -13,7 +13,7 @@ use super::{
     main_menu::{MainMenuMode, MainMenuState},
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, FromWorld)]
 pub struct NewPlanetState {
     planet: NewPlanetKind,
     pub(super) name: String,
@@ -24,8 +24,9 @@ pub struct NewPlanetState {
     carbon_dioxide: f32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, FromWorld)]
 pub enum NewPlanetKind {
+    #[from_world]
     Id(String),
     Custom,
 }
@@ -55,9 +56,11 @@ pub fn new_planet(
     save_state: &SaveState,
     se_player: &SoundEffectPlayer,
 ) {
-    if let Some(cancelled) =
-        super::saveload::check_save_limit(egui_ctxs.ctx_mut().unwrap(), &mut ew_manage_planet, save_state)
-    {
+    if let Some(cancelled) = super::saveload::check_save_limit(
+        egui_ctxs.ctx_mut().unwrap(),
+        &mut ew_manage_planet,
+        save_state,
+    ) {
         if cancelled {
             state.mode = MainMenuMode::Menu;
         }
@@ -166,7 +169,11 @@ pub fn new_planet(
         .unwrap();
 }
 
-fn start(ew_manage_planet: &mut MessageWriter<ManagePlanet>, params: &Params, state: &MainMenuState) {
+fn start(
+    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
+    params: &Params,
+    state: &MainMenuState,
+) {
     let mut start_params = match &state.new_planet.planet {
         NewPlanetKind::Id(id) => crate::planet::start_planet_to_start_params(id, params),
         NewPlanetKind::Custom => {

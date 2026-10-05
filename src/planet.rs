@@ -115,7 +115,7 @@ pub enum BuildingControlValue {
     IncreaseRate(i32),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Planet {
     pub cycles: u64,
     pub basics: Basics,

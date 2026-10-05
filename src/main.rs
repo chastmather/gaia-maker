@@ -42,7 +42,7 @@ const APP_NAME: &str = concat!("Gaia Maker v", env!("CARGO_PKG_VERSION"));
 struct Args {
     /// Specify the number of threads used to run this game
     #[arg(long, default_value_t = 4)]
-    num_threads: u8,
+    num_threads: usize,
     /// Log file path
     #[arg(long)]
     log_file: Option<PathBuf>,
@@ -52,7 +52,7 @@ struct Args {
 
 fn main() {
     let args = Args::parse();
-    crate::platform::init_rayon(args.num_threads as usize);
+    crate::platform::init_rayon(args.num_threads);
     if let Some(log_file) = args.log_file {
         crate::platform::init_log_file(log_file);
     }
