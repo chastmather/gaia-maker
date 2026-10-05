@@ -1,0 +1,146 @@
+# gaia-maker
+
+Gaia Maker is a Rust planet and terraforming simulation game. It simulates climate,
+water, biomes, animals, buildings, and civilizations. Native and WebAssembly
+platform implementations share the game and simulation code.
+
+## Current Architecture
+
+Bevy runs the application, asset loading, rendering, input, UI integration, and
+simulation scheduling. `Planet`, `Sim`, and `Params` are ECS resources. The
+`PlanetSimulation` schedule executes an ordered chain of simulation systems.
+Gameplay invokes it from `FixedUpdate` after the speed and modal-window gates.
+Planet generation runs the same schedule in a temporary headless `World`.
+
+Tiles remain an `Array2d<Tile>` inside `Planet`. Civilizations and events remain
+planet-owned collections. These are not individual ECS entities. The first
+simulation migration replaces the manual `Planet::advance` dispatcher with Bevy
+systems; further entity/component migration must account for spatial indexing,
+neighbor calculations, shared scratch buffers, and save compatibility.
+
+## Quick Start
+
+Run commands from the repository root:
+
+- Fetch dependencies: `cargo fetch` (includes Git dependencies).
+- Run the game: `cargo run`.
+- Show command-line options: `cargo run -- --help`.
+- Run tests: `cargo test --bin gaia-maker`.
+- Check compilation: `cargo check`.
+- Build a release executable: `cargo build --release`.
+- Format: `cargo fmt --all`.
+- Lint: `cargo clippy -- -D warnings`.
+
+Use `--offline` on Cargo commands when all dependencies are cached. Linux CI
+installs `libasound2-dev` and `libudev-dev`. Cargo can use a shared target directory
+outside this checkout; sandbox permissions may be needed for build commands.
+
+## Project Structure
+
+```text
+src/
+├── main.rs           # CLI, application plugins, game state and speed
+├── planet.rs         # Serializable planet model and action-time updates
+├── planet/           # Physics, ecology, civilizations and simulation schedule
+├── manage_planet.rs  # Cycle gating, new/load/save/delete, reports and autosave
+├── assets.rs         # Simulation parameters and texture asset assembly
+├── draw.rs           # Planet rendering and redraw requests
+├── screen.rs         # Camera, cursor, tile lookup and UI hit testing
+├── action.rs         # Player action systems
+├── ui.rs / ui/       # egui windows, controls, reports and dialogs
+├── platform.rs       # Platform abstraction
+├── platform/         # Native, WebAssembly and launcher integration
+└── saveload.rs       # Save format and save metadata
+assets/               # RON parameters, TOML configuration/text, images and audio
+.cargo/config.toml    # Default asset root for Cargo launches
+.github/workflows/    # Compilation, tests, formatting and Clippy checks
+```
+
+## Tech Stack
+
+- **Language**: Rust, edition 2024.
+- **Framework**: Bevy 0.19; bevy_egui 0.42; bevy_kira_audio 0.26.
+- **Package Manager / Build Tool**: Cargo with a committed `Cargo.lock`.
+- **Data**: Serde, RON, TOML, MessagePack; `tile-geom` supplies grid geometry.
+- **Tests**: Rust unit tests inside source modules; headless Bevy apps/worlds.
+- **Lint / Format**: Clippy and rustfmt with root configuration files.
+
+## Conventions
+
+- **Code Style**: Follow rustfmt and existing module conventions. Keep changes focused.
+- **Naming**: Rust snake_case functions/modules and PascalCase types. Preserve existing
+  serialized names and identifiers, including the `achivement` spelling.
+- **Imports**: Explicit imports or the existing Bevy/domain preludes; avoid extra wrappers
+  around APIs already provided by Bevy.
+- **Error Handling**: `anyhow` for fallible platform/persistence work, logging and game
+  messages for recoverable errors; existing invariant checks use `expect`/`unwrap`.
+- **Testing**: Exercise generated worlds, resource availability, stage effects and game
+  lifecycle behavior. Keep headless tests free of user save-directory writes.
+- **Git / Commits**: Preserve existing user edits. No repository commit-message policy
+  is specified. Do not commit or stage unrelated changes.
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/planet/simulation.rs` | Shared Bevy schedule and ordered cycle stages |
+| `src/planet/sim.rs` | Simulation scratch buffers, RNG and spatial conversion |
+| `src/planet/new.rs` | Map generation, initial conditions and headless warm-up |
+| `src/planet/defs.rs` | Simulation types and parameter schema |
+| `src/manage_planet.rs` | Simulation timing and save/load lifecycle |
+| `assets/planet.params.ron` | Default physics, events and start parameters |
+| `assets/biomes/list.biomes.ron` | Biome attributes required by simulation |
+| `assets/structures/list.structures.ron` | Structure and building attributes |
+| `assets/default.conf.toml` | Speeds, autosave, rendering and preferences |
+
+## Common Tasks
+
+### Adding a Feature
+
+1. Inspect the owning domain module and its callers.
+2. For cycle logic, add or change a Bevy system and register it in
+   `simulation::schedule()`. Preserve explicit ordering of dependent stages.
+3. Keep action-time `Planet::update` separate from advancing a full cycle.
+4. Update parameter assets or serialization deliberately and run relevant checks.
+
+### Running Tests
+
+```bash
+cargo test --bin gaia-maker
+cargo test --bin gaia-maker warmup_and_headless_cycles
+cargo test --bin gaia-maker gameplay_gates_cycles
+```
+
+### Debugging
+
+```bash
+cargo check --message-format short
+cargo run -- --log-file /tmp/gaia-maker.log
+```
+
+The CLI also supports `--num-threads` and `--launcher-port`. The thread option
+configures Bevy task pools. Simulation stages currently share mutable resources
+and execute sequentially; more worker threads do not make this chain parallel.
+
+## Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `BEVY_ASSET_ROOT` | For direct IDE/debugger launches outside the asset root | Absolute repository path; `.cargo/config.toml` supplies a default for Cargo launches |
+
+## Gotchas & Tips
+
+- `Params` requires biome, structure and animal assets in addition to
+  `planet.params.ron` for full gameplay. Asset loading assembles these maps.
+- `PlanetSimulation` runs one cycle, independent of game speed. Gameplay owns
+  speed selection, modal pausing, monitoring, autosave and redraw throttling.
+- Warm-up must use the shared schedule and reset cycles/history before play.
+- Preserve the MessagePack planet boundary when changing ECS storage.
+- Bevy cursor/window coordinates are logical top-left pixels. Use camera conversion
+  APIs and apply egui zoom once when checking UI rectangles.
+- Default features are empty. `asset_tar` enables archive loading; `deb` enables
+  archive loading with the Debian installed asset path.
+- The title screen uses text and a solid background. Distribution-only non-free
+  assets are separate from this checkout; observe the README licensing terms.
+- CI runs `cargo check`, `cargo test`, `cargo fmt --all -- --check`, and
+  `cargo clippy -- -D warnings`.

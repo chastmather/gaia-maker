@@ -13,27 +13,27 @@ pub struct GenConf {
     pub height_map: Vec<f32>,
 }
 
-pub fn generate(conf: GenConf) -> Array2d<f32> {
-    if let Some(map) = from_height_map(&conf) {
+pub fn generate(config: GenConf) -> Array2d<f32> {
+    if let Some(map) = from_height_map(&config) {
         return map;
     }
 
     let noise_fn = ScalePoint::new(Perlin::new(rand::random())).set_scale(2.0);
     let map_builder = SphereMapBuilder::new(noise_fn)
-        .set_size(conf.w as _, conf.h as _)
+        .set_size(config.w as _, config.h as _)
         .set_bounds(-80.0, 80.0, -180.0, 180.0)
         .build();
 
-    Array2d::from_fn(conf.w, conf.h, |(x, y)| {
+    Array2d::from_fn(config.w, config.h, |(x, y)| {
         let h = (map_builder.get_value(x as _, y as _) as f32 + 1.0) * 0.5; // Convert to 0.0..1.0
 
-        let h = if conf.height_table.is_empty() {
+        let h = if config.height_table.is_empty() {
             h
         } else {
-            super::misc::linear_interpolation(&conf.height_table, h)
+            super::misc::linear_interpolation(&config.height_table, h)
         };
 
-        h * conf.max_height
+        h * config.max_height
     })
 }
 

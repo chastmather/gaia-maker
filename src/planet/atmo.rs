@@ -1,3 +1,4 @@
+use bevy::prelude::{Res, ResMut};
 use std::sync::LazyLock;
 
 use fnv::FnvHashMap;
@@ -115,7 +116,9 @@ impl Atmosphere {
     }
 }
 
-pub fn sim_atmosphere(planet: &mut Planet, _sim: &mut Sim, params: &Params) {
+pub fn sim_atmosphere(mut planet: ResMut<Planet>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let params = &*params;
     let mut atmo_mole = FnvHashMap::default();
     let mut sum_mole = 0.0;
     for gas_kind in GasKind::iter() {

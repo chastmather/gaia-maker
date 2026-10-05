@@ -182,12 +182,12 @@ pub fn modify_conf(conf: Conf) -> Conf {
     conf
 }
 
-pub fn init_rayon(num_threads: usize) {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads)
-        .build_global()
-        .unwrap();
-}
+// pub fn init_rayon(num_threads: usize) {
+//     rayon::ThreadPoolBuilder::new()
+//         .num_threads(num_threads)
+//         .build_global()
+//         .unwrap();
+// }
 
 pub fn window_open() {}
 

@@ -71,7 +71,13 @@ impl Plugin for ManagePlanetPlugin {
                 OnEnter(GameState::Running),
                 start_sim.in_set(GameSystemSet::StartSim),
             )
-            .add_systems(FixedUpdate, update.run_if(in_state(GameState::Running)))
+            .add_systems(
+                FixedUpdate,
+                update
+                    .pipe(run_simulation)
+                    .pipe(finish_simulation)
+                    .run_if(in_state(GameState::Running)),
+            )
             .add_systems(
                 Update,
                 manage_planet
@@ -154,8 +160,6 @@ fn start_sim(mut update_draw: ResMut<UpdateDraw>) {
 
 fn update(
     (mut planet, mut sim): (ResMut<Planet>, ResMut<Sim>),
-    mut update_draw: ResMut<UpdateDraw>,
-    mut ew_manage_planet: MessageWriter<ManagePlanet>,
     params: Res<Params>,
     mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut speed: ResMut<GameSpeed>,
@@ -163,15 +167,14 @@ fn update(
     time: Res<Time<Real>>,
     wos: Res<WindowsOpenState>,
     conf: Res<Conf>,
-    (mut last_advance_planet, mut last_update_draw, mut last_frame, mut delay_counter): (
-        Local<Duration>,
+    (mut last_advance_planet, mut last_frame, mut delay_counter): (
         Local<Duration>,
         Local<Duration>,
         Local<u8>,
     ),
-) {
+) -> bool {
     if wos.save || wos.load || !wos.dialogs.is_empty() {
-        return;
+        return false;
     }
 
     if er_switch_planet.read().last().is_some() {
@@ -215,16 +218,38 @@ fn update(
         crate::planet::debug::clear_logs(
             hover_tile.single().ok().and_then(|hover_tile| hover_tile.0),
         );
-        planet.advance(&mut sim, &params);
-        planet.monitor(&params, conf.report_lifespan);
         *last_advance_planet = now;
+    }
+    *last_frame = now;
+    advance_planet
+}
 
-        if conf.autosave_enabled && planet.cycles % conf.autosave_cycle_duration == 0 {
-            ew_manage_planet.write(ManagePlanet::Save {
-                auto: true,
-                _new_name: None,
-            });
-        }
+fn run_simulation(In(advance): In<bool>, world: &mut World) -> bool {
+    if advance {
+        world.run_schedule(PlanetSimulation);
+    }
+    advance
+}
+
+fn finish_simulation(
+    In(advance): In<bool>,
+    mut planet: ResMut<Planet>,
+    params: Res<Params>,
+    conf: Res<Conf>,
+    time: Res<Time<Real>>,
+    mut update_draw: ResMut<UpdateDraw>,
+    mut ew_manage_planet: MessageWriter<ManagePlanet>,
+    mut last_update_draw: Local<Duration>,
+) {
+    if !advance {
+        return;
+    }
+    planet.monitor(&params, conf.report_lifespan);
+    if conf.autosave_enabled && planet.cycles % conf.autosave_cycle_duration == 0 {
+        ew_manage_planet.write(ManagePlanet::Save {
+            auto: true,
+            _new_name: None,
+        });
     }
 
     let refresh_frame = match conf.screen_refresh_rate {
@@ -232,11 +257,11 @@ fn update(
         crate::conf::HighLow3::Medium => 15,
         crate::conf::HighLow3::High => 30,
     };
-    if advance_planet && now - *last_update_draw > Duration::from_millis(1000 / refresh_frame) {
+    let now = time.elapsed();
+    if now - *last_update_draw > Duration::from_millis(1000 / refresh_frame) {
         *last_update_draw = now;
         update_draw.update();
     }
-    *last_frame = now;
 }
 
 #[derive(Clone, Debug, Message)]
@@ -403,6 +428,63 @@ impl From<&Planet> for Centering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gameplay_gates_cycles_and_emits_autosave_after_simulation() {
+        let params = crate::planet::test_params();
+        let planet = Planet::new(&params.default_start_params, &params);
+        let sim = Sim::new(&planet, &params);
+        let mut conf: Conf = toml::from_str(include_str!("../assets/default.conf.toml")).unwrap();
+        conf.autosave_enabled = true;
+        conf.autosave_cycle_duration = 1;
+        conf.slow_speed_sim_duration_ms = 10;
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin)
+            .insert_resource(planet)
+            .insert_resource(sim)
+            .insert_resource(params)
+            .insert_resource(conf)
+            .init_resource::<GameSpeed>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<WindowsOpenState>()
+            .init_resource::<UpdateDraw>()
+            .add_message::<SwitchPlanet>()
+            .add_message::<ManagePlanet>()
+            .add_systems(
+                FixedUpdate,
+                update.pipe(run_simulation).pipe(finish_simulation),
+            );
+        let step = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(Duration::from_millis(20));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 0);
+        *app.world_mut().resource_mut::<GameSpeed>() = GameSpeed::Slow;
+        app.world_mut().resource_mut::<WindowsOpenState>().save = true;
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 0);
+        app.world_mut().resource_mut::<WindowsOpenState>().save = false;
+        // The first frame after a modal closes retains the existing frame-delay guard.
+        step(&mut app);
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 1);
+        assert!(matches!(
+            app.world_mut()
+                .resource_mut::<Messages<ManagePlanet>>()
+                .drain()
+                .next(),
+            Some(ManagePlanet::Save { auto: true, .. })
+        ));
+
+        app.world_mut().write_message(SwitchPlanet);
+        step(&mut app);
+        assert_eq!(*app.world().resource::<GameSpeed>(), GameSpeed::Paused);
+        assert_eq!(app.world().resource::<Planet>().cycles, 1);
+    }
 
     #[test]
     fn plugin_build_makes_save_state_available_to_systems() {

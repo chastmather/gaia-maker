@@ -1,17 +1,19 @@
-use arrayvec::ArrayVec;
-use rayon::prelude::*;
-
 use super::misc::linear_interpolation;
 use super::*;
+use arrayvec::ArrayVec;
+use bevy::prelude::{Res, ResMut};
 
 /// Update some prerequired calculation results in Sim for civilization simulation
-pub fn update_civ_energy(planet: &Planet, sim: &mut Sim, params: &Params) {
+pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &*planet;
+    let sim = &mut *sim;
+    let params = &*params;
     sim.civ_sum.reset(planet.civs.keys().copied());
     update_civ_domain(planet, sim);
 
     // Update settlement congestion rate
     let size = planet.map.size();
-    let par_iter = sim.settlement_cr.par_iter_mut().enumerate();
+    let par_iter = sim.settlement_cr.iter_mut().enumerate();
     par_iter.for_each(|(i, settlement_cr)| {
         let p = Coords::from_index_size(i, size);
         *settlement_cr = super::misc::calc_congestion_rate(p, planet.map.size(), |p| {

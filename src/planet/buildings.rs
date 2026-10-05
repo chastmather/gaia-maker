@@ -1,4 +1,5 @@
 use super::{atmo::CO2_CARBON_WEIGHT_RATIO, misc::linear_interpolation, *};
+use bevy::prelude::{Res, ResMut};
 use fnv::FnvHashMap;
 
 impl Planet {
@@ -59,7 +60,10 @@ pub fn update(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     for (&kind, &n) in &sim.working_buildings {
         if n == 0 {
             continue;

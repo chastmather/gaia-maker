@@ -23,6 +23,7 @@ mod requirement;
 mod resources;
 mod serde_with_types;
 mod sim;
+mod simulation;
 mod stat;
 mod tile_event;
 mod war;
@@ -39,6 +40,9 @@ pub use self::report::*;
 pub use self::requirement::Requirement;
 pub use self::resources::*;
 pub use self::sim::Sim;
+#[cfg(test)]
+pub(crate) use self::simulation::test_params;
+pub use self::simulation::{PlanetSimulation, SimulationPlugin};
 pub use self::stat::{Record, Stat};
 pub use self::tile_event::TileEvents;
 pub use self::water::*;
@@ -132,24 +136,6 @@ pub struct Planet {
 }
 
 impl Planet {
-    pub fn advance(&mut self, sim: &mut Sim, params: &Params) {
-        self.update(sim, params);
-        self.cycles += 1;
-        self.res.apply_diff();
-
-        self::atmo::sim_atmosphere(self, sim, params);
-        self::civ_energy::update_civ_energy(self, sim, params);
-        self::tile_event::advance(self, sim, params);
-        self::buildings::advance(self, sim, params);
-        self::heat_transfer::advance(self, sim, params);
-        self::water::sim_water(self, sim, params);
-        self::biome::sim_biome(self, sim, params);
-        self::animal::sim_animal(self, sim, params);
-        self::civ::sim_civs(self, sim, params);
-        self::event::advance(self, sim, params);
-        self::stat::record_stats(self, params);
-    }
-
     /// Update after user action without advance the cycle
     pub fn update(&mut self, sim: &mut Sim, params: &Params) {
         // Variables need to initialize before simulation

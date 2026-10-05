@@ -1,3 +1,4 @@
+use bevy::prelude::{Mut, World};
 use sim::CoordsConverter;
 
 use super::*;
@@ -79,37 +80,45 @@ impl Planet {
         }
 
         // Simulate before start
-        let mut sim = Sim::new(&planet, params);
-        planet.advance(&mut sim, params);
-        for initial_condition in &start_params.initial_conditions {
-            initial_conditions::apply_initial_condition(
-                &mut planet,
-                &mut sim,
-                initial_condition.clone(),
-                params,
-            );
-        }
-        planet.advance(&mut sim, params);
-        heat_transfer::init_temp(&mut planet, &mut sim, params);
+        let sim = Sim::new(&planet, params);
+        let mut world = World::new();
+        world.insert_resource(planet);
+        world.insert_resource(sim);
+        world.insert_resource(params.clone());
+        world.add_schedule(simulation::schedule());
+        world.run_schedule(PlanetSimulation);
+        world.resource_scope(|world, mut planet: Mut<Planet>| {
+            let mut sim = world.resource_mut::<Sim>();
+            for initial_condition in &start_params.initial_conditions {
+                initial_conditions::apply_initial_condition(
+                    &mut planet,
+                    &mut sim,
+                    initial_condition.clone(),
+                    params,
+                );
+            }
+        });
+        world.run_schedule(PlanetSimulation);
+        world.resource_scope(|world, mut planet: Mut<Planet>| {
+            let mut sim = world.resource_mut::<Sim>();
+            heat_transfer::init_temp(&mut planet, &mut sim, params);
+        });
+        world.run_schedule(PlanetSimulation);
 
-        let water_volume = planet.water.water_volume;
-        planet.water.water_volume = 0.0;
-        planet.water.water_volume = water_volume;
-        planet.advance(&mut sim, params);
-
-        sim.before_start = true;
+        world.resource_mut::<Sim>().before_start = true;
         for _ in 0..start_params.cycles_before_start {
             if start_params
                 .initial_conditions
                 .iter()
                 .any(|ic| matches!(ic, InitialCondition::Snowball { .. }))
             {
-                sim.albedo.fill(0.8);
+                world.resource_mut::<Sim>().albedo.fill(0.8);
             }
-            planet.advance(&mut sim, params);
+            world.run_schedule(PlanetSimulation);
         }
 
         // Reset
+        let mut planet = world.remove_resource::<Planet>().unwrap();
         planet.cycles = 0;
         planet.stat.clear_history();
         planet.res.material = 0.0;

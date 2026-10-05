@@ -1,5 +1,5 @@
+use bevy::ecs::system::{Res, ResMut};
 use geom::{CDistRangeIter, Direction};
-use rayon::prelude::*;
 use sim::CoordsConverter;
 
 use super::misc::linear_interpolation;
@@ -8,10 +8,13 @@ use super::*;
 const FERTILITY_MAX: f32 = 100.0;
 const FERTILITY_MIN: f32 = 0.0;
 
-pub fn sim_biome(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_biome(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = planet.as_mut();
+    let sim = sim.as_mut();
     let size = planet.map.size();
     let map_iter_idx = planet.map.iter_idx();
     let coords_converter = sim.coords_converter();
+    let params: &Params = &params;
 
     // Fertility
     sim.fertility_value_and_effect.fill((0.0, 0.0));
@@ -43,7 +46,7 @@ pub fn sim_biome(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         &params.sim.nitrogen_fertility_table,
         planet.atmo.partial_pressure(GasKind::Nitrogen),
     );
-    let par_iter = sim.fertility_value_and_effect.par_iter_mut().enumerate();
+    let par_iter = sim.fertility_value_and_effect.iter_mut().enumerate();
     par_iter.for_each(|(i, (new_value, effect))| {
         let p = Coords::from_index_size(i, size);
         let temp_factor =
@@ -132,7 +135,7 @@ pub fn sim_biome(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     let max_biomass_density_planet_factor = calc_max_biomass_density_planet_factor(planet, params);
 
     // Calculate biomass diff map
-    let par_iter = sim.diff_biomass.par_iter_mut().enumerate();
+    let par_iter = sim.diff_biomass.iter_mut().enumerate();
     par_iter.for_each(|(i, diff_biomass)| {
         let p = Coords::from_index_size(i, size);
         let max = calc_tile_max_biomass_density(
@@ -191,7 +194,7 @@ pub fn sim_biome(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 }
 
 fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
-    planet.map.par_iter_mut().for_each(|tile| {
+    planet.map.iter_mut().for_each(|tile| {
         let mut rng = misc::get_rng();
         let current_biome = tile.biome;
         let current_priority = if check_requirements(tile, current_biome, params) {

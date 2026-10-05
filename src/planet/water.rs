@@ -1,7 +1,7 @@
 use super::misc::{bisection, linear_interpolation};
 use super::*;
+use bevy::prelude::{Res, ResMut};
 use geom::Direction;
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -29,7 +29,10 @@ impl Water {
     }
 }
 
-pub fn sim_water(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_water(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     update_sea_level(planet, sim, params);
     advance_rainfall_calc(planet, sim, params);
     snow_calc(planet, sim, params);
@@ -72,7 +75,7 @@ pub fn advance_rainfall_calc(planet: &mut Planet, sim: &mut Sim, params: &Params
 
     // Calculate new vapor amount of tiles
     for _ in 0..params.sim.n_loop_vapor_calc {
-        let par_iter = sim.vapor_new.par_iter_mut().enumerate();
+        let par_iter = sim.vapor_new.iter_mut().enumerate();
         par_iter.for_each(|(i, vapor_new)| {
             let p = Coords::from_index_size(i, size);
             let biome = planet.map[p].biome;

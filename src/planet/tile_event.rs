@@ -1,5 +1,6 @@
 use super::misc::ConstantDist;
 use super::*;
+use bevy::prelude::{Res, ResMut};
 
 #[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TileEvents(smallvec::SmallVec<[TileEvent; 4]>);
@@ -38,7 +39,10 @@ impl TileEvents {
     }
 }
 
-pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     super::geological_event::advance_geological_event(planet, sim, params);
 
     sim.war_counter.clear();

@@ -44,7 +44,9 @@ pub fn reports_window(
                 egui::Align2::LEFT_BOTTOM,
                 [occupied_screen_space.stat_width, 0.0],
             )
-            .frame(super::misc::small_window_frame(egui_ctxs.ctx_mut().unwrap()))
+            .frame(super::misc::small_window_frame(
+                egui_ctxs.ctx_mut().unwrap(),
+            ))
             .resizable(false)
             .title_bar(false)
             .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
@@ -92,7 +94,11 @@ pub fn reports_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-pub fn report_list(ui: &mut egui::Ui, planet: &Planet, ew_centering: &mut MessageWriter<Centering>) {
+pub fn report_list(
+    ui: &mut egui::Ui,
+    planet: &Planet,
+    ew_centering: &mut MessageWriter<Centering>,
+) {
     for report in planet.reports.iter() {
         let (style, text) = report.text();
         ui.horizontal(|ui| {

@@ -115,16 +115,10 @@ pub fn buildng_row(
             response.rect.left_top() + egui::vec2(-HELP_TOOLTIP_WIDTH - 20.0, 0.0)
         };
 
-        super::misc::show_tooltip_at(
-            &response.ctx,
-            response.layer_id,
-            response.id,
-            pos,
-            |ui| {
-                ui.set_max_width(HELP_TOOLTIP_WIDTH);
-                help_item.ui(ui, textures, params);
-            },
-        );
+        super::misc::show_tooltip_at(&response.ctx, response.layer_id, response.id, pos, |ui| {
+            ui.set_max_width(HELP_TOOLTIP_WIDTH);
+            help_item.ui(ui, textures, params);
+        });
     }
 
     ui.horizontal(|ui| {

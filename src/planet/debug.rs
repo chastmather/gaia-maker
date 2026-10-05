@@ -141,7 +141,7 @@ impl PlanetDebug for Planet {
     }
 
     fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params) {
-        if let Some(Structure::Settlement(settlement)) = self.map[p].structure.clone() {
+        if let Some(Structure::Settlement(settlement)) = self.map[p].structure {
             super::war::start_civil_war(self, sim, params, p, settlement);
         }
     }

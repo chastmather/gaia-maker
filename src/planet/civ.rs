@@ -1,3 +1,4 @@
+use bevy::prelude::{Res, ResMut};
 use std::sync::OnceLock;
 
 use arrayvec::ArrayVec;
@@ -12,7 +13,10 @@ pub type Civs = fnv::FnvHashMap<AnimalId, Civilization>;
 const SETTLEMENT_STATE_UPDATE_INTERVAL_CYCLES: u16 = 8;
 const SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES: u64 = 10;
 
-pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_civs(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     let exodus_civ_id = planet.events.in_exodus_civ();
 
     for p in planet.map.iter_idx() {

@@ -1,4 +1,5 @@
 use arrayvec::ArrayVec;
+use bevy::prelude::{Res, ResMut};
 use geom::Direction;
 use misc::{calc_congestion_rate, range_to_livability_trapezoid};
 
@@ -15,7 +16,10 @@ impl Tile {
     }
 }
 
-pub fn sim_animal(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_animal(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     if planet.cycles % params.sim.animal_sim_interval as u64 != 0 {
         return;
     }

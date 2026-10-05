@@ -52,7 +52,7 @@ struct Args {
 
 fn main() {
     let args = Args::parse();
-    crate::platform::init_rayon(args.num_threads);
+    // crate::platform::init_rayon(args.num_threads);
     if let Some(log_file) = args.log_file {
         crate::platform::init_log_file(log_file);
     }
@@ -85,7 +85,7 @@ fn main() {
                     ..default()
                 })
                 .set(TaskPoolPlugin {
-                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads as usize),
+                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads),
                 })
                 .set(WindowPlugin {
                     primary_window: Some(window),
@@ -106,6 +106,7 @@ fn main() {
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
         .add_plugins(action::ActionPlugin)
+        .add_plugins(planet::SimulationPlugin)
         .add_plugins(manage_planet::ManagePlanetPlugin)
         .add_plugins(achivement_save::AchivementPlugin)
         .insert_resource(WinitSettings::game())
