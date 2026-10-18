@@ -88,7 +88,7 @@ toml = "1.1.8+spec-1.1.0"
 winit = { version = "0.30", default-features = false }
 
 bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", rev = "27be55a3f239c8635d9c2b7b71996755b6df589c", optional = true }
-derive_more = { version = "2.1.1", features = ["into_iterator"] }
+derive_more = { version = "2.1.1", features = ["full", "into_iterator", "mul"] }
 tile-geom = { path = "crates/tile-geom" }
 
 [dev-dependencies]

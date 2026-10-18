@@ -17,7 +17,7 @@ pub fn sim_biome(
     let planet = planet.as_mut();
     let sim = sim.as_mut();
     let cache = &*cache;
-    let size = planet.map.size();
+    let size = planet.map.sides();
     let map_iter_idx = planet.map.iter_idx();
     let coords_converter = sim.coords_converter();
     let params: &Params = &params;
@@ -160,7 +160,7 @@ pub fn sim_biome(
             super::misc::apply_control_value(
                 params.sim.base_biomass_increase_speed * speed_factor_by_atmo,
                 params.sim.biomass_increase_speed_control_ratio,
-                planet.state.forestation_speed,
+                planet.forestation_speed(),
             )
         } else {
             diff_to_max * params.sim.base_biomass_decrease_speed
@@ -205,7 +205,7 @@ fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
     let cycles = planet.cycles;
     let seed = sim.seed;
     let before_start = sim.before_start;
-    let width = planet.map.size().0 as usize;
+    let width = planet.map.sides().0 as usize;
 
     let _ = super::par::map_rows_mut(&mut planet.map, |y, row| {
         for (x, tile) in row.iter_mut().enumerate() {

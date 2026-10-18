@@ -80,7 +80,7 @@ impl Planet {
     pub fn demolish_space_building(
         &mut self,
         kind: SpaceBuildingKind,
-        n: u32,
+        n: usize,
         sim: &mut Sim,
         cache: &mut CycleCache,
         params: &Params,

@@ -20,7 +20,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy::ecs::{resource::Resource, world::FromWorld};
+use bevy::{
+    ecs::{resource::Resource, world::FromWorld},
+    prelude::{Deref, DerefMut},
+};
+use derive_more::{From, Into};
 use fnv::FnvHashMap;
 use geom::Coords;
 use num_derive::FromPrimitive;
@@ -29,7 +33,7 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 use serde_with::{DisplayFromStr, Same, serde_as};
 use strum::{AsRefStr, Display, EnumDiscriminants, EnumIter, EnumString, IntoEnumIterator};
 
-use super::serde_with_types::*;
+use super::{Planet, serde_with_types::*};
 
 pub const TILE_SIZE: f32 = 48.0;
 pub const PIECE_SIZE: f32 = TILE_SIZE / 2.0;
@@ -55,36 +59,188 @@ pub struct Basics {
     pub geothermal_power: f32,
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
 pub struct State {
-    /// Multiplier for solar power
-    pub solar_power_multiplier: f32,
-    /// Solar power at the planet [W/m^2]
-    pub solar_power: f32,
+    solar_power: SolarPower,
     /// Biomass increase speed
-    #[serde(default = "control_value_default")]
-    pub forestation_speed: i16,
-    #[serde(default = "control_value_default")]
-    pub animal_evolution: i16,
-    #[serde(default = "control_value_default")]
-    pub civ_prob: i16,
+    #[serde(default)]
+    forestation_speed: Forestation,
+    #[serde(default)]
+    animal_evolution: AnimalEvolution,
+    #[serde(default)]
+    civ_prob: CivProb,
 }
 
-impl Default for State {
+impl Planet {
+    pub fn forestation_speed(&self) -> i32 {
+        self.state.forestation_speed.into()
+    }
+
+    pub fn animal_evolution(&self) -> i32 {
+        self.state.animal_evolution.into()
+    }
+
+    pub fn civ_prob(&self) -> i32 {
+        self.state.civ_prob.into()
+    }
+
+    pub fn forest_mut(&mut self) -> &mut i32 {
+        let Self {
+            state: State {
+                forestation_speed: num,
+                ..
+            },
+            ..
+        } = self;
+        num
+    }
+
+    pub fn animal_evolution_mut(&mut self) -> &mut i32 {
+        let Self {
+            state: State {
+                animal_evolution: num,
+                ..
+            },
+            ..
+        } = self;
+        num
+    }
+
+    pub fn civ_prob_mut(&mut self) -> &mut i32 {
+        let Self {
+            state: State { civ_prob: num, .. },
+            ..
+        } = self;
+        num
+    }
+}
+
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Debug,
+    Serialize,
+    Deserialize,
+    From,
+    Into,
+    Deref,
+    DerefMut
+)]
+#[serde(transparent)]
+struct Forestation(pub i32);
+impl Default for Forestation {
+    fn default() -> Self {
+        Self(CONTROL_DEFAULT)
+    }
+}
+
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Debug,
+    Serialize,
+    Deserialize,
+    From,
+    Into,
+    Deref,
+    DerefMut
+)]
+#[serde(transparent)]
+struct AnimalEvolution(pub i32);
+impl Default for AnimalEvolution {
+    fn default() -> Self {
+        Self(CONTROL_DEFAULT)
+    }
+}
+
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Debug,
+    Serialize,
+    Deserialize,
+    From,
+    Into,
+    Deref,
+    DerefMut
+)]
+#[serde(transparent)]
+struct CivProb(pub i32);
+impl Default for CivProb {
+    fn default() -> Self {
+        Self(CONTROL_DEFAULT)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, derive_more::Mul)]
+struct SolarPower {
+    /// Multiplier for solar power
+    multiplier: f32,
+    /// Solar power at the planet [W/m^2]
+    power: f32,
+}
+
+impl SolarPower {
+    fn multiplier_add_assign(&mut self, val: impl Into<f32>) {
+        self.multiplier += val.into()
+    }
+
+    pub fn set_multiplier(&mut self, multiplier: f32) {
+        self.multiplier = multiplier;
+    }
+}
+
+impl Default for SolarPower {
     fn default() -> Self {
         Self {
-            solar_power_multiplier: 1.0,
-            solar_power: 0.0,
-            forestation_speed: control_value_default(),
-            animal_evolution: control_value_default(),
-            civ_prob: control_value_default(),
+            multiplier: 1.0,
+            power: Default::default(),
         }
     }
 }
 
-fn control_value_default() -> i16 {
-    100
+impl Planet {
+    pub fn apply_solar_multiplier(&mut self) {
+        self.state.solar_power.power =
+            self.basics.solar_constant * self.state.solar_power.multiplier
+    }
+
+    pub fn reset_solar_multiplier(&mut self) {
+        self.state.solar_power.set_multiplier(1.0);
+    }
+
+    pub fn solar_power(&self) -> f32 {
+        self.state.solar_power.power
+    }
+
+    pub fn multiplier(&self) -> f32 {
+        self.state.solar_power.multiplier
+    }
+
+    pub fn multiplier_add_assign(&mut self, val: impl Into<f32>) {
+        self.state.solar_power.multiplier_add_assign(val.into())
+    }
 }
+
+impl State {
+    pub fn multiplier_add_assign(&mut self, val: impl Into<f32>) {
+        self.solar_power.multiplier_add_assign(val.into())
+    }
+}
+
+const CONTROL_DEFAULT: i32 = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 #[derive(Serialize_repr, Deserialize_repr, EnumString, Display, EnumIter, AsRefStr)]
@@ -123,7 +279,7 @@ pub struct BiomeAttrs {
     pub z: f32,
     pub albedo: f32,
     pub revaporization_ratio: f32,
-    pub priority: u32,
+    pub priority: usize,
     pub mean_transition_time: f32,
     pub requirements: BiomeRequirements,
     pub color: [u8; 3],
@@ -145,8 +301,8 @@ pub struct BiomeRequirements {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StructureAttrs {
-    pub width: u32,
-    pub height: u32,
+    pub width: usize,
+    pub height: usize,
     pub columns: usize,
     pub rows: usize,
     pub building: BuildingAttrs,
@@ -195,13 +351,13 @@ impl StructureKind {
 pub enum TileEvent {
     Fire,
     BlackDust {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
     },
     AerosolInjection {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
     },
     Plague {
-        i: u32,
+        i: usize,
         cured: bool,
         target_pop: f32,
     },
@@ -216,12 +372,12 @@ pub enum TileEvent {
         cured: bool,
     },
     War {
-        i: u32,
+        i: usize,
         offence_str: f32,
         offence: AnimalId,
     },
     NuclearExplosion {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
     },
     Troop {
         id: AnimalId,
@@ -230,14 +386,14 @@ pub enum TileEvent {
         str: f32,
     },
     Exodus {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
     },
     VolcanicEruption {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
         power: f32,
     },
     SolarRay {
-        remaining_cycles: u32,
+        remaining_cycles: usize,
     },
 }
 
@@ -278,7 +434,18 @@ fn animal_ratio_attr_default() -> f32 {
     1.0
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, AsRefStr)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    AsRefStr,
+    strum::EnumCount
+)]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
 #[repr(u8)]
@@ -289,7 +456,7 @@ pub enum AnimalSize {
 }
 
 impl AnimalSize {
-    pub const LEN: usize = AnimalSize::Large as usize + 1;
+    pub const LEN: usize = <AnimalSize as strum::EnumCount>::COUNT;
 
     pub fn iter() -> [Self; Self::LEN] {
         [Self::Small, Self::Medium, Self::Large]
@@ -318,7 +485,7 @@ pub struct Civilization {
     pub name: Option<String>,
     pub most_advanced_age: CivilizationAge,
     pub total_pop: f32,
-    pub total_settlement: [u32; CivilizationAge::LEN],
+    pub total_settlement: [usize; CivilizationAge::LEN],
     pub total_energy_consumption: [f32; EnergySource::LEN],
     #[serde(default)]
     pub civ_control: CivControl,
@@ -326,18 +493,18 @@ pub struct Civilization {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct CivControl {
-    pub pop_growth: i16,
-    pub tech_development: i16,
-    pub aggressiveness: i16,
+    pub pop_growth: i32,
+    pub tech_development: i32,
+    pub aggressiveness: i32,
     pub energy_weight: BTreeMap<EnergySource, u8>,
 }
 
 impl Default for CivControl {
     fn default() -> Self {
         Self {
-            pop_growth: control_value_default(),
-            tech_development: control_value_default(),
-            aggressiveness: control_value_default(),
+            pop_growth: CONTROL_DEFAULT,
+            tech_development: CONTROL_DEFAULT,
+            aggressiveness: CONTROL_DEFAULT,
             energy_weight: EnergySource::iter().map(|s| (s, 100)).collect(),
         }
     }
@@ -448,7 +615,7 @@ pub struct BuildingAttrs {
     #[serde(default)]
     pub cost: f32,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    pub build_max: Option<u32>,
+    pub build_max: Option<usize>,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
     pub effect: Option<BuildingEffect>,
     #[serde(default)]
@@ -526,7 +693,7 @@ pub enum BuildingEffect {
     Fertilize {
         increment: f32,
         max: f32,
-        range: u32,
+        range: usize,
     },
     CaptureCarbonDioxide {
         mass: f32,
@@ -557,7 +724,7 @@ impl PlanetEvent {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlagueEvent {
-    pub i: u32,
+    pub i: usize,
     pub start_pos: Coords,
 }
 
@@ -571,7 +738,7 @@ pub struct DecadenceEvent {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WarEvent {
-    pub i: u32,
+    pub i: usize,
     pub kind: WarKind,
     pub start_pos: Option<Coords>,
     pub ceased: bool,
@@ -629,14 +796,14 @@ impl Params {
 #[derive(Resource, FromWorld, Clone, Debug, Serialize, Deserialize)]
 pub struct StartParams {
     pub basics: Basics,
-    pub size: (u32, u32),
+    pub size: (usize, usize),
     pub difference_in_elevation: f32,
     pub material: f32,
     /// Gas amounts [atm]. Presets provide f32 ranges; see the type-level note.
     pub atmo: FnvHashMap<GasKind, f64>,
     pub water_volume: f32,
-    pub space_buildings: FnvHashMap<SpaceBuildingKind, u32>,
-    pub cycles_before_start: u32,
+    pub space_buildings: FnvHashMap<SpaceBuildingKind, usize>,
+    pub cycles_before_start: usize,
     pub initial_conditions: Vec<InitialCondition>,
     pub height_table: Vec<(f32, f32)>,
     pub target_sea_level: Option<f32>,
@@ -649,9 +816,9 @@ pub struct StartParams {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InitialBuriedCarbon {
-    pub n_spot: (u32, u32),
+    pub n_spot: (usize, usize),
     pub mass: (f32, f32),
-    pub radius: (u32, u32),
+    pub radius: (usize, usize),
     pub scattering: f32,
 }
 
@@ -772,7 +939,7 @@ pub struct SimParams {
     /// Biome transition probability before start simulation
     pub before_start_biome_transition_probability: f32,
     /// Animal simulation interval cycles
-    pub animal_sim_interval: u32,
+    pub animal_sim_interval: usize,
     /// Animal extinction threshold
     pub animal_extinction_threshold: f32,
     /// Basic animal growth speed
@@ -828,13 +995,13 @@ pub struct SimParams {
     /// Settlement becomes deserted when the tile biomass is under this factor
     pub settlement_deserted_by_biomass_factor: f32,
     /// Settlement state change weight table
-    pub settlement_state_change_weight_table: [[u32; SettlementState::LEN]; SettlementState::LEN],
+    pub settlement_state_change_weight_table: [[usize; SettlementState::LEN]; SettlementState::LEN],
     /// Settlement state change weight table when biomass decreases
     pub settlement_state_change_weight_table_decrease:
-        [[u32; SettlementState::LEN]; SettlementState::LEN],
+        [[usize; SettlementState::LEN]; SettlementState::LEN],
     /// Settlement state change weight table after bad event
     pub settlement_state_change_weight_after_bad_event:
-        [[u32; SettlementState::LEN]; SettlementState::LEN],
+        [[usize; SettlementState::LEN]; SettlementState::LEN],
     /// Settlement in stable state population fluctuation
     pub settlement_stable_pop_fluctuation: f32,
     /// Settlement spread simulation interval cycles
@@ -934,11 +1101,11 @@ pub struct EventParams {
     /// Black dust albedo
     pub black_dust_albedo: f32,
     /// Black dust cycles
-    pub black_dust_cycles: u32,
+    pub black_dust_cycles: usize,
     /// Additional decrease of black dust cycles by rainfall
     pub black_dust_decrease_by_rainfall: f32,
     /// Aerosol injection cycles
-    pub aerosol_injection_cycles: u32,
+    pub aerosol_injection_cycles: usize,
     /// Aerosol injection amount
     pub aerosol_injection_amount: f32,
     /// Plague list
@@ -952,9 +1119,9 @@ pub struct EventParams {
     /// Decadence population threashold to max population
     pub decadence_pop_threshold: f32,
     /// Decadence cycles
-    pub decadence_cycles: (u32, u32),
+    pub decadence_cycles: (usize, usize),
     /// Decadence minimum interval cycles
-    pub decadence_interval_cycles: (u32, u32),
+    pub decadence_interval_cycles: (usize, usize),
     /// Decadence infectivity
     pub decadence_infectivity: f64,
     /// Vehicle spawn probability
@@ -980,7 +1147,7 @@ pub struct EventParams {
     /// Probability of settlements spawn troops
     pub spawn_troop_prob: f64,
     /// Nuclear explosion cycles
-    pub nuclear_explosion_cycles: u32,
+    pub nuclear_explosion_cycles: usize,
     /// The ratio of biomass burn by nuclear explosion at one cycle
     pub nuclear_explosion_biomass_burn_ratio: f32,
     /// Aerosol supply by nuclear explosion
@@ -1002,11 +1169,11 @@ pub struct EventParams {
     /// Settlement exodus probability
     pub settlement_exodus_prob: f32,
     /// Settlement exodus cycles
-    pub settlement_exodus_cycles: u32,
+    pub settlement_exodus_cycles: usize,
     /// Volcanic eruption probability
     pub volcanic_eruption_prob: f64,
     /// Volcanic eruption cycles
-    pub volcanic_eruption_cycles: (u32, u32),
+    pub volcanic_eruption_cycles: (usize, usize),
     /// Volcanic eruption power
     pub volcanic_eruption_power: (f32, f32),
     /// Artificial volcanic eruption power
@@ -1022,7 +1189,7 @@ pub struct EventParams {
     /// Terrain uplift by volcanic eruption [m]
     pub volcanic_eruption_uplift: (f32, f32),
     /// Solar ray cycles
-    pub solar_ray_cycles: u32,
+    pub solar_ray_cycles: usize,
     /// Solar ray aerosol
     pub solar_ray_aerosol: f32,
     /// Terrain digging by solar ray [m]
@@ -1056,7 +1223,7 @@ pub struct PlagueParams {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Cost {
     /// Needed surplus power and cycles
-    Power(f32, u32),
+    Power(f32, usize),
     Material(f32),
     GenePoint(f32),
 }

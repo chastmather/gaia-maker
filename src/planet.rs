@@ -43,7 +43,7 @@ pub use self::resources::*;
 pub use self::sim::{CoordsConverter, CycleCache, Sim};
 #[cfg(test)]
 pub(crate) use self::simulation::test_params;
-pub use self::simulation::{PlanetSimulation, SimulationPlugin};
+pub use self::simulation::{PlanetSimulation, PlanetStage, SimulationPlugin};
 pub use self::stat::{Record, Stat};
 pub use self::tile_event::TileEvents;
 pub use self::water::*;
@@ -100,12 +100,12 @@ impl Default for Tile {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Building {
-    pub n: u32,
+    pub n: usize,
     pub control: BuildingControlValue,
 }
 
 impl Building {
-    fn enabled(&self) -> u32 {
+    fn enabled(&self) -> usize {
         match self.control {
             BuildingControlValue::AlwaysEnabled => self.n,
             BuildingControlValue::IncreaseRate(_) => self.n,
@@ -137,30 +137,33 @@ pub struct Planet {
 }
 
 impl Planet {
+    fn sides(&self) -> (usize, usize) {
+        self.map.sides()
+    }
+
     /// Update after user action without advance the cycle
     pub fn update(&mut self, sim: &mut Sim, cache: &mut CycleCache, params: &Params) {
         // Variables need to initialize before simulation
         self.res.reset_before_update();
-        self.state.solar_power_multiplier = 1.0;
+        self.reset_solar_multiplier();
 
         self::civ_energy::update_civ_domain(self, sim, cache);
         self::buildings::update(self, cache, params);
 
-        self.state.solar_power = self.basics.solar_constant * self.state.solar_power_multiplier;
+        self.apply_solar_multiplier();
 
         // Add gene point based on planet biomass
         self.res.diff_gene_point =
             (self.stat.sum_biomass / params.sim.coef_gene_point_income).sqrt();
     }
 
-    pub fn n_tile(&self) -> u32 {
-        let size = self.map.size();
-        size.0 * size.1
+    pub fn size(&self) -> usize {
+        self.map.iter().len()
     }
 
     pub fn calc_longitude_latitude<T: Into<Coords>>(&self, coords: T) -> (f32, f32) {
         let coords = coords.into();
-        let (nx, ny) = self.map.size();
+        let (nx, ny) = self.map.sides();
 
         let x = (2.0 * coords.0 as f32 + 1.0) / (2.0 * nx as f32); // 0.0 ~ 1.0
         let y = ((2.0 * coords.1 as f32 + 1.0) / (2.0 * ny as f32)) * 2.0 - 1.0; // -1.0 ~ 1.0

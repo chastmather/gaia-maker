@@ -5,29 +5,29 @@ use super::*;
 pub enum Requirement {
     StructureBuilt {
         kind: StructureKind,
-        n: u32,
+        n: usize,
     },
     SpaceBuildingBuilt {
         kind: SpaceBuildingKind,
-        n: u32,
+        n: usize,
     },
     BiomeTiles {
         biomes: Vec<Biome>,
-        n: u32,
+        n: usize,
     },
     PartialPressureHigherThan {
         kind: GasKind,
         value: f32,
     },
     AnimalTiles {
-        n: u32,
+        n: usize,
     },
     Settlements {
-        n: u32,
+        n: usize,
         animal_id: Option<AnimalId>,
     },
     CivPopGrowthAdjust {
-        range: std::ops::RangeInclusive<i16>,
+        range: std::ops::RangeInclusive<i32>,
     },
     OrbitalMirrorAdjust {
         range: std::ops::RangeInclusive<i32>,

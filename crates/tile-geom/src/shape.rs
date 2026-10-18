@@ -15,7 +15,7 @@ pub enum ShapeKind {
 pub enum Shape {
     OneTile { pos: Coords },
     Line { start: Coords, end: Coords },
-    Circle { center: Coords, radius: u32 },
+    Circle { center: Coords, radius: usize },
 }
 
 impl Shape {
@@ -23,7 +23,7 @@ impl Shape {
         match *self {
             Shape::OneTile { pos } => pos == p,
             Shape::Line { .. } => unimplemented!(),
-            Shape::Circle { center, radius } => (center.mdistance(p) as u32) < radius,
+            Shape::Circle { center, radius } => (center.mdistance(p) as usize) < radius,
         }
     }
 

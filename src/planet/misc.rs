@@ -78,7 +78,7 @@ pub fn range_to_livability_trapezoid((min, max): (f32, f32), a: f32, x: f32) -> 
 }
 
 #[rustfmt::skip]
-const CALC_CONGESTION_TARGET_TILES: &[((i32, i32), u32)] = &[
+const CALC_CONGESTION_TARGET_TILES: &[((i32, i32), usize)] = &[
     ((-2, -2), 1), ((-1, -2), 1), ((0, -2), 1), ((1, -2), 1), ((2, -2), 1),
     ((-2, -1), 1), ((-1, -1), 2), ((0, -1), 2), ((1, -1), 2), ((2, -1), 1),
     ((-2,  0), 1), ((-1,  0), 2),               ((1,  0), 2), ((2,  0), 1),
@@ -86,7 +86,7 @@ const CALC_CONGESTION_TARGET_TILES: &[((i32, i32), u32)] = &[
     ((-2,  2), 1), ((-1,  2), 1), ((0,  2), 1), ((1,  2), 1), ((2,  2), 1),
 ];
 
-pub fn calc_congestion_rate<F: FnMut(Coords) -> f32>(p: Coords, size: (u32, u32), mut f: F) -> f32 {
+pub fn calc_congestion_rate<F: FnMut(Coords) -> f32>(p: Coords, size: (usize, usize), mut f: F) -> f32 {
     let mut sum = 0;
     let mut crowded = 0.0;
 
@@ -102,10 +102,10 @@ pub fn calc_congestion_rate<F: FnMut(Coords) -> f32>(p: Coords, size: (u32, u32)
     crowded / sum as f32
 }
 
-pub fn apply_control_value(value: f32, ratio: f32, control_multiplier: i16) -> f32 {
-    let control_multiplier = control_multiplier as f32 / 100.0;
-    let base = value * (1.0 - ratio);
-    base + value * ratio * control_multiplier
+// XXX: Dubious, assess
+pub fn apply_control_value(value: f32, ratio: f32, control: i32) -> f32 {
+    debug_assert!((0.0..=1.0).contains(&ratio));
+    value * (1.0 - ratio + ratio * (control as f32 / 100.0))
 }
 
 /// Random sampling [mean - d, mean + d] with constant distribution.

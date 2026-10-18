@@ -281,7 +281,7 @@ fn create_assets_list(
         .map(|structure| {
             let attrs = &structure_asset_list.0[&structure];
             let texture_atlas = TextureAtlasLayout::from_grid(
-                UVec2::new(attrs.width, attrs.height),
+                UVec2::new(attrs.width as u32, attrs.height as u32),
                 attrs.columns as u32,
                 attrs.rows as u32,
                 None,

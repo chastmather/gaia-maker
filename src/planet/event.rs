@@ -35,7 +35,7 @@ impl Events {
         })
     }
 
-    pub fn in_war(&self, a: AnimalId, b: AnimalId) -> Option<u32> {
+    pub fn in_war(&self, a: AnimalId, b: AnimalId) -> Option<usize> {
         for e in self.in_progress_iter() {
             if let PlanetEvent::War(war_event) = &e.event
                 && !war_event.ceased

@@ -23,7 +23,7 @@ struct DeleteModal {
     sub_dir_name: String,
     all: bool,
     auto: bool,
-    n: u32,
+    n: usize,
     time: Option<SavedTime>,
 }
 

@@ -269,7 +269,7 @@ fn centering(
 
         // Change camera position
         if e.1.is_none() {
-            let width = TILE_SIZE * planet.map.size().0 as f32;
+            let width = TILE_SIZE * planet.map.sides().0 as f32;
             let x = center.x;
             cpos.x = if x < 0.0 {
                 x + ((-x / width).trunc() + 1.0) * width
@@ -278,7 +278,7 @@ fn centering(
             };
             cpos.y = center
                 .y
-                .clamp(-TILE_SIZE, (planet.map.size().1 + 1) as f32 * TILE_SIZE);
+                .clamp(-TILE_SIZE, (planet.map.sides().1 + 1) as f32 * TILE_SIZE);
 
             let space_adjust = Vec3::new(
                 (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
@@ -301,8 +301,8 @@ fn centering(
         let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
         let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
         in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
-        let y0 = y0.clamp(0, planet.map.size().1 as i32 - 1);
-        let y1 = y1.clamp(0, planet.map.size().1 as i32 - 1);
+        let y0 = y0.clamp(0, planet.map.sides().1 as i32 - 1);
+        let y1 = y1.clamp(0, planet.map.sides().1 as i32 - 1);
         in_screen_tile_range.from = Coords(x0, y0);
         in_screen_tile_range.to = Coords(x1, y1);
     }
@@ -362,8 +362,8 @@ fn update_hover_tile(
     };
     let tile_j = (p.y / TILE_SIZE) as i32;
 
-    *hover_tile.2 = if tile_j >= 0 && tile_j < planet.map.size().1 as i32 && p.y >= 0.0 {
-        let planet_w = planet.map.size().0 as i32;
+    *hover_tile.2 = if tile_j >= 0 && tile_j < planet.map.sides().1 as i32 && p.y >= 0.0 {
+        let planet_w = planet.map.sides().0 as i32;
         let tile_i_rotated = if tile_i < 0 {
             tile_i + (-tile_i / planet_w + 1) * planet_w
         } else {
@@ -575,14 +575,14 @@ fn keyboard_input(
 /// Adjust camera position to prevent pixel blurring
 pub fn adjust_camera_pos(x: &mut f32, y: &mut f32, w: f32, h: f32) {
     let (x_fract, y_fract) = (x.fract(), y.fract());
-    if (w as u32) % 2 == 0 {
+    if (w as usize) % 2 == 0 {
         if x_fract > 0.0 {
             *x = x.floor();
         }
     } else if x_fract == 0.0 {
         *x += 0.5;
     };
-    if (h as u32) % 2 == 0 {
+    if (h as usize) % 2 == 0 {
         if y_fract > 0.0 {
             *y = y.floor();
         }

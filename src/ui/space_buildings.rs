@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{audio::SoundEffectPlayer, planet::*};
 
-const BUILDING_BACKGROUND_SIZE: (u32, u32) = (336, 48);
+const BUILDING_BACKGROUND_SIZE: (usize, usize) = (336, 48);
 
 pub fn space_buildings_window(
     mut egui_ctxs: EguiContexts,
@@ -189,11 +189,11 @@ struct BuildingImage {
     background: SizedTexture,
     background_star: Option<SizedTexture>,
     left_padding: f32,
-    n: u32,
+    n: usize,
 }
 
 impl BuildingImage {
-    fn new(kind: SpaceBuildingKind, n: u32, textures: &UiTextures) -> Self {
+    fn new(kind: SpaceBuildingKind, n: usize, textures: &UiTextures) -> Self {
         let (background_star, left_padding) = match kind {
             SpaceBuildingKind::DysonSwarmUnit => {
                 let t = textures.get("ui/background-building-star");
@@ -249,7 +249,7 @@ impl egui::Widget for BuildingImage {
 
             let n = std::cmp::min(
                 self.n,
-                (rect.width() - self.left_padding) as u32 / self.building.size.x as u32,
+                (rect.width() - self.left_padding) as usize / self.building.size.x as usize,
             );
             for i in 0..n {
                 let v = egui::Vec2::new(

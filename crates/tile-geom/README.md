@@ -10,8 +10,10 @@ Local changes relative to upstream:
   driven through Bevy's task pool instead.
 - Removed `Coords::FromStr`, `CoordsParseError`, and the `thiserror`
   dependency (unused by gaia-maker).
-- Added `Array2d::as_slice`/`as_mut_slice` and `AsRef<[T]>`/`AsMut<[T]>` so
-  grid storage can be processed in chunks by `bevy_tasks::ParallelSliceMut`.
+- Added `AsRef<[T]>`/`AsMut<[T]>` so grid storage can be processed in chunks by
+  `bevy_tasks::ParallelSliceMut`, and `Deref`/`DerefMut` to `[T]` plus
+  `IntoIterator` for `&Array2d`/`&mut Array2d` so row-major slice iteration is
+  available through standard traits.
 
 The serialized layout of `Array2d` and `Coords` is unchanged so existing saves
 and benchmark fixtures remain loadable.

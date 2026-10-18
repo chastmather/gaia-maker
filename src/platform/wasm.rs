@@ -208,7 +208,7 @@ pub fn window_resize(
         .inner_width()
         .ok()
         .and_then(|width| width.as_f64())
-        .map(|width| width as u32)
+        .map(|width| width as usize)
     else {
         return;
     };
@@ -216,12 +216,12 @@ pub fn window_resize(
         .inner_height()
         .ok()
         .and_then(|height| height.as_f64())
-        .map(|height| height as u32)
+        .map(|height| height as usize)
     else {
         return;
     };
 
-    if window.width() as u32 != width || window.height() as u32 != height {
+    if window.width() as usize != width || window.height() as usize != height {
         window.resolution.set(width as f32, height as f32);
     }
 }
@@ -238,7 +238,7 @@ impl super::PreferredWindowResolution {
             return Self::default();
         };
         Self {
-            size: (width as u32, height as u32),
+            size: (width as usize, height as usize),
             maximized: false,
         }
     }

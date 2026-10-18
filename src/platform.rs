@@ -6,7 +6,7 @@ mod wasm;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PreferredWindowResolution {
-    pub size: (u32, u32),
+    pub size: (usize, usize),
     pub maximized: bool,
 }
 

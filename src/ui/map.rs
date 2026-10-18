@@ -13,7 +13,7 @@ use crate::overlay::{ColorMaterials, OverlayLayerKind};
 use crate::planet::*;
 use crate::screen::{Centering, InScreenTileRange};
 
-pub const H_LEGEND_IMG: u32 = 8;
+pub const H_LEGEND_IMG: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, AsRefStr, EnumIter, Resource)]
 #[strum(serialize_all = "kebab-case")]
@@ -174,7 +174,7 @@ pub fn map_window(
                     let pos = pos - response.rect.min;
                     let pos = Vec2::new(
                         pos.x / m as f32 * TILE_SIZE,
-                        (planet.map.size().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
+                        (planet.map.sides().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
                     );
                     ew_centering.write(Centering::new(pos));
                 }
@@ -264,9 +264,9 @@ fn map_img(
     params: &Params,
     map_layer: MapLayer,
     color_materials: &ColorMaterials,
-    m: u32,
+    m: usize,
 ) -> egui::ColorImage {
-    let (w, h) = planet.map.size();
+    let (w, h) = planet.map.sides();
 
     let pixels = RectIter::new((0, 0), (w * m - 1, h * m - 1))
         .map(|coords| {
@@ -324,7 +324,7 @@ impl Legend {
             .iter()
             .enumerate()
             .map(|(i, colors)| {
-                let w = colors.len() as u32;
+                let w = colors.len() as usize;
                 let pixels = RectIter::new((0, 0), (w - 1, h - 1))
                     .map(|coords| {
                         let color = colors[coords.0 as usize].to_srgba();

@@ -71,7 +71,7 @@ pub fn run() {
         ..default()
     };
     let preferred = platform::PreferredWindowResolution::get(&config);
-    window.resolution = WindowResolution::new(preferred.size.0, preferred.size.1);
+    window.resolution = WindowResolution::new(preferred.size.0 as u32, preferred.size.1 as u32);
     if preferred.maximized {
         window.set_maximized(true);
     }

@@ -257,7 +257,7 @@ struct MusicItem {
     kind: MusicKind,
     path: String,
     handle: Handle<AudioSource>,
-    n_loop: Option<u32>,
+    n_loop: Option<usize>,
     length: Option<f64>,
     fade_out: Option<f64>,
     loop_from: Option<f64>,
@@ -280,7 +280,7 @@ struct MusicListAssetItem {
     #[allow(unused)]
     author: String,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    n_loop: Option<u32>,
+    n_loop: Option<usize>,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
     length: Option<f64>,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]

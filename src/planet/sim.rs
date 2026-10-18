@@ -18,11 +18,11 @@ pub struct Sim {
     /// Before start simulation or not
     pub before_start: bool,
     /// Planet size
-    pub size: (u32, u32),
+    pub size: (usize, usize),
     /// Tile area [m^2]
     pub tile_area: f32,
     /// The number of tiles
-    pub n_tiles: u32,
+    pub n_tiles: usize,
     /// Area factor relative to a planet of default size
     pub planet_area_factor: f32,
     /// Geothermal power per tile [W]
@@ -58,7 +58,7 @@ pub struct Sim {
     /// Biomass consumption by settlements
     pub biomass_consumption: Array2d<f32>,
     /// Count the number of settlements in war
-    pub war_counter: FnvHashMap<u32, u32>,
+    pub war_counter: FnvHashMap<usize, usize>,
     /// War target settlements
     pub war_target_settlements: HashMap<AnimalId, (f32, Coords)>,
     /// New achievements
@@ -69,7 +69,7 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(planet: &Planet, params: &Params) -> Self {
-        let size = planet.map.size();
+        let size = planet.map.sides();
         let n_tiles = size.0 * size.1;
         let map_iter_idx = planet.map.iter_idx();
         let tile_area = 4.0 * PI * planet.basics.radius * planet.basics.radius
@@ -145,7 +145,7 @@ pub struct CycleCache {
     /// Settlement congestion rate
     pub settlement_cr: Array2d<f32>,
     /// The number of working buildings
-    pub working_buildings: fnv::FnvHashMap<BuildingKind, u32>,
+    pub working_buildings: fnv::FnvHashMap<BuildingKind, usize>,
     /// Energy efficiency
     pub energy_eff: Array2d<f32>,
     /// Hydro and geothermal energy source [GJ]
@@ -156,7 +156,7 @@ pub struct CycleCache {
 
 impl CycleCache {
     pub fn new(planet: &Planet) -> Self {
-        let size = planet.map.size();
+        let size = planet.map.sides();
         Self {
             domain: Array2d::new(size.0, size.1, None),
             settlement_cr: Array2d::new(size.0, size.1, 0.0),
@@ -169,11 +169,11 @@ impl CycleCache {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct CoordsConverter((u32, u32));
+pub struct CoordsConverter((usize, usize));
 
 impl CoordsConverter {
     pub fn new(planet: &Planet) -> Self {
-        Self(planet.map.size())
+        Self(planet.map.sides())
     }
 
     pub fn conv(&self, p: Coords) -> Option<Coords> {
@@ -216,12 +216,12 @@ impl CivSum {
 pub struct CivSumValues {
     pub total_pop: f64,
     pub total_pop_prev: f64,
-    pub total_settlement: [u32; CivilizationAge::LEN],
+    pub total_settlement: [usize; CivilizationAge::LEN],
     pub total_energy_consumption: [f64; EnergySource::LEN],
     pub fossil_fuel_src_tiles: BTreeMap<ordered_float::NotNan<f32>, Coords>,
     pub fossil_fuel_supply: f32,
     pub gift_supply: f32,
-    pub n_moving: u32,
+    pub n_moving: usize,
 }
 
 #[derive(Default)]

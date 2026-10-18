@@ -1,22 +1,34 @@
 use super::misc::linear_interpolation;
 use super::*;
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Res, ResMut};
 use geom::Direction;
 
 /// Stefan-Boltzmann Constant [W/(m2*K4)]
-pub const STEFAN_BOLTZMANN_CONSTANT: f32 = 5.670E-8;
+const STEFAN_BOLTZMANN_CONSTANT: f32 = 5.670E-8;
 
-pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
-    let planet = &mut *planet;
+pub(super) struct HeatTransfer;
+
+impl Plugin for HeatTransfer {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PlanetSimulation,
+            (advance, sea_heat_transfer)
+                .chain()
+                .in_set(PlanetStage::HeatTransfer),
+        );
+    }
+}
+
+fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
     let sim = &mut *sim;
     let params = &*params;
-    let size = planet.map.size();
+    let size = planet.sides();
     let coords_converter = sim.coords_converter();
     let map_iter_idx = planet.map.iter_idx();
     let atmo_mass_per_tile = planet.atmo.total_mass() / (size.0 as f32 * size.1 as f32);
     let air_heat_cap_per_tile = atmo_mass_per_tile * params.sim.air_heat_cap * 1.0E+9;
 
-    calc_insolation(planet, sim, params);
+    calc_insolation(planet.as_ref(), sim, params);
 
     // Calculate heat capacity of tiles
     let tile_area = sim.tile_area;
@@ -32,7 +44,7 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
                 };
                 *atmo_heat_cap = air_heat_cap_per_tile + surface_heat_cap * tile_area;
 
-                let deep_layer_thickness = deep_sea_layer_thickness(p, planet, params);
+                let deep_layer_thickness = deep_sea_layer_thickness(p, planet.as_ref(), params);
                 *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness * tile_area;
             }
         },
@@ -50,7 +62,7 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
         }
     });
 
-    let greenhouse_effect = greenhouse_effect(planet, params);
+    let greenhouse_effect = greenhouse_effect(planet.as_ref(), params);
 
     let secs_per_loop = params.sim.secs_per_cycle / params.sim.n_loop_atmo_heat_calc as f32;
 
@@ -110,6 +122,14 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
     for p in map_iter_idx {
         sim.stemp[p] = planet.map[p].sea_temp;
     }
+}
+
+pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    let size = planet.sides();
+    let map_iter_idx = planet.map.iter_idx();
 
     planet.map.iter_mut().enumerate().for_each(|(i, tile)| {
         let p = Coords::from_index_size(i, size);
@@ -172,7 +192,7 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
         sum_temp += t as f64;
     }
 
-    planet.stat.average_air_temp = sum_temp as f32 / planet.n_tile() as f32;
+    planet.stat.average_air_temp = sum_temp as f32 / planet.size() as f32;
     if n_sea_tile > 0 {
         planet.stat.average_sea_temp = sum_sea_temp as f32 / n_sea_tile as f32;
     } else {
@@ -198,7 +218,7 @@ fn greenhouse_effect(planet: &Planet, params: &Params) -> f32 {
 }
 
 fn calc_insolation(planet: &Planet, sim: &mut Sim, params: &Params) {
-    let solar_power = planet.state.solar_power;
+    let solar_power = planet.solar_power();
     if (sim.solar_constant_before - solar_power).abs() < 1.0e-3 {
         return;
     }

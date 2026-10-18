@@ -745,7 +745,7 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
     }
 }
 impl TileEvent {
-    fn draw_priority(&self) -> u32 {
+    fn draw_priority(&self) -> usize {
         match self {
             TileEvent::Fire => 90,
             TileEvent::BlackDust { .. } => 10,

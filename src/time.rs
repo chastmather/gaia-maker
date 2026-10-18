@@ -32,7 +32,7 @@ fn format_parts(time: SystemTime, separator: char) -> String {
 /// Converts days since the Unix epoch to a proleptic Gregorian civil date.
 ///
 /// This is Howard Hinnant's `civil_from_days` algorithm.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+fn civil_from_days(days: i64) -> (i64, usize, usize) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097; // [0, 146096]
@@ -44,8 +44,8 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
     (
         if month <= 2 { year + 1 } else { year },
-        month as u32,
-        day as u32,
+        month as usize,
+        day as usize,
     )
 }
 

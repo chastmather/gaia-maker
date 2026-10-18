@@ -66,7 +66,7 @@ impl Planet {
                     } else {
                         let n_sea_tile =
                             planet.map.iter().filter(|tile| tile.biome.is_sea()).count();
-                        let size = planet.map.size();
+                        let size = planet.map.sides();
                         let ratio = n_sea_tile as f32 / (size.0 * size.1) as f32;
                         ratio - start_params.target_sea_area.unwrap()
                     }
@@ -132,7 +132,7 @@ impl Planet {
 
 fn locate_initial_buried_carbon(planet: &mut Planet, initial_buried_carbon: &InitialBuriedCarbon) {
     let coords_converter = CoordsConverter::new(planet);
-    let size = planet.map.size();
+    let size = planet.map.sides();
     let InitialBuriedCarbon {
         n_spot,
         mass,

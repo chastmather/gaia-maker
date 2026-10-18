@@ -145,7 +145,7 @@ pub fn sim_civs(
             continue;
         }
 
-        if sum_values.total_settlement.iter().copied().sum::<u32>() == 0 && sum_values.n_moving == 0
+        if sum_values.total_settlement.iter().copied().sum::<usize>() == 0 && sum_values.n_moving == 0
         {
             let name = planet.civ_name(id);
             if planet.civs.remove(&id).is_some() {
@@ -199,7 +199,7 @@ fn update_state(
         return;
     }
 
-    static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<u32>>> = OnceLock::new();
+    static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<usize>>> = OnceLock::new();
     let change_weight = CHANGE_WEIGHT.get_or_init(|| {
         params
             .sim
@@ -495,7 +495,7 @@ impl Settlement {
 
     pub fn change_state_after_bad_event(&mut self, sim: &mut Sim, params: &Params) {
         use rand::distr::weighted::WeightedIndex;
-        static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<u32>>> = OnceLock::new();
+        static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<usize>>> = OnceLock::new();
         let table = CHANGE_WEIGHT.get_or_init(|| {
             params
                 .sim

@@ -178,7 +178,7 @@ fn children_preserve_world_positions_display_options_and_animation() {
     }
     app.world_mut().resource_mut::<DisplayOpts>().city_icons = true;
     // Render a wrapped copy so local/global placement errors are visible.
-    let width = app.world().resource::<Planet>().map.size().0 as i32;
+    let width = app.world().resource::<Planet>().map.sides().0 as i32;
     *app.world_mut().resource_mut::<InScreenTileRange>() = InScreenTileRange {
         from: Coords(width, 0),
         to: Coords(width, 0),

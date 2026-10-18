@@ -27,7 +27,7 @@ where
     T: Send,
     R: Send + 'static,
 {
-    let width = data.size().0 as usize;
+    let width = data.sides().0 as usize;
     if width == 0 {
         return Vec::new();
     }
@@ -40,7 +40,7 @@ where
     T: Sync,
     R: Send + 'static,
 {
-    let width = data.size().0 as usize;
+    let width = data.sides().0 as usize;
     if width == 0 {
         return Vec::new();
     }
@@ -60,15 +60,15 @@ where
     B: Send,
     R: Send + 'static,
 {
-    let size = a.size();
-    assert_eq!(b.size(), size, "map_rows_mut2: size mismatch");
+    let size = a.sides();
+    assert_eq!(b.sides(), size, "map_rows_mut2: size mismatch");
     let width = size.0 as usize;
     if width == 0 || size.1 == 0 {
         return Vec::new();
     }
 
-    let a = a.as_mut_slice();
-    let b = b.as_mut_slice();
+    let a = a.as_mut();
+    let b = b.as_mut();
     let f = &f;
     pool().scope(|scope| {
         for (y, (a_row, b_row)) in a.chunks_mut(width).zip(b.chunks_mut(width)).enumerate() {
@@ -93,7 +93,7 @@ mod tests {
         });
 
         assert_eq!(results, vec![4, 4, 4]);
-        assert_eq!(grid.as_slice(), &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(grid.as_ref(), &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         assert_eq!(grid[Coords(2, 1)], 6);
     }
 
@@ -109,7 +109,7 @@ mod tests {
         });
 
         assert_eq!(results, vec![3, 3]);
-        assert_eq!(a.as_slice(), &[11, 11, 11, 12, 12, 12]);
-        assert_eq!(b.as_slice(), &[10, 10, 10, 10, 10, 10]);
+        assert_eq!(a.as_ref(), &[11, 11, 11, 12, 12, 12]);
+        assert_eq!(b.as_ref(), &[10, 10, 10, 10, 10, 10]);
     }
 }

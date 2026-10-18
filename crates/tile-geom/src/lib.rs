@@ -6,19 +6,26 @@ pub use shape::*;
 use serde::{Deserialize, Serialize};
 
 use std::fmt;
-use std::ops::{Add, Index, IndexMut, Mul, Range, Sub};
+use std::ops::{Add, Deref, DerefMut, Index, IndexMut, Mul, Range, Sub};
 
 const OUT_OF_BOUNDS_ERR_MSG: &str = "Array2d: index out of bounds";
 
 /// Represents coordinates on a 2D array
-#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Clone,
+    Copy,
+    Debug,
+    Serialize,
+    Deserialize,
+    derive_more::Constructor
+)]
 pub struct Coords(pub i32, pub i32);
 
 impl Coords {
-    pub const fn new(x: i32, y: i32) -> Coords {
-        Coords(x, y)
-    }
-
     /// Iterate from (0, 0) to (self.0 - 1, self.1 - 1)
     pub fn iter_from_zero(self) -> RectIter {
         assert!(self.0 > 1);
@@ -55,9 +62,9 @@ impl Coords {
     }
 
     /// Calculate from index and size (width, height)
-    pub fn from_index_size(index: usize, size: (u32, u32)) -> Self {
-        let x = index as u32 % size.0;
-        let y = index as u32 / size.0;
+    pub fn from_index_size(index: usize, size: (usize, usize)) -> Self {
+        let x = index % size.0;
+        let y = index / size.0;
         Self(x as i32, y as i32)
     }
 }
@@ -69,9 +76,9 @@ impl From<(i32, i32)> for Coords {
     }
 }
 
-impl From<(u32, u32)> for Coords {
+impl From<(usize, usize)> for Coords {
     #[inline]
-    fn from(p: (u32, u32)) -> Coords {
+    fn from(p: (usize, usize)) -> Coords {
         Coords(p.0 as i32, p.1 as i32)
     }
 }
@@ -131,15 +138,15 @@ impl fmt::Display for Coords {
 /// Base type for 2D map
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Array2d<T> {
-    w: u32,
-    h: u32,
+    w: usize,
+    h: usize,
     v: Vec<T>,
 }
 
 impl<T> Array2d<T> {
-    pub fn from_fn<F>(w: u32, h: u32, f: F) -> Array2d<T>
+    pub fn from_fn<F>(w: usize, h: usize, f: F) -> Array2d<T>
     where
-        F: FnMut((u32, u32)) -> T,
+        F: FnMut((usize, usize)) -> T,
     {
         let len = (w * h) as usize;
         let mut v = Vec::with_capacity(len);
@@ -156,7 +163,7 @@ impl<T> Array2d<T> {
         Array2d { w, h, v }
     }
 
-    pub fn size(&self) -> (u32, u32) {
+    pub fn sides(&self) -> (usize, usize) {
         (self.w, self.h)
     }
 
@@ -168,24 +175,6 @@ impl<T> Array2d<T> {
         } else {
             None
         }
-    }
-
-    pub fn iter(&self) -> std::slice::Iter<'_, T> {
-        self.v.iter()
-    }
-
-    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
-        self.v.iter_mut()
-    }
-
-    /// View the backing storage as a flat row-major slice.
-    pub fn as_slice(&self) -> &[T] {
-        &self.v
-    }
-
-    /// View the backing storage as a mutable flat row-major slice.
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        &mut self.v
     }
 
     pub fn iter_with_idx(&self) -> Array2dIterWithIdx<'_, T> {
@@ -201,7 +190,7 @@ impl<T> Array2d<T> {
 
     pub fn in_range<P: Into<Coords>>(&self, p: P) -> bool {
         let p = p.into();
-        p.0 >= 0 && p.1 >= 0 && (p.0 as u32) < self.w && (p.1 as u32) < self.h
+        (0..self.w).contains(&(p.0 as usize)) && (0..self.h).contains(&(p.1 as usize))
     }
 }
 
@@ -211,6 +200,40 @@ impl<T> IntoIterator for Array2d<T> {
 
     fn into_iter(self) -> Self::IntoIter {
         self.v.into_iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Array2d<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.v.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut Array2d<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.v.iter_mut()
+    }
+}
+
+impl<T> Deref for Array2d<T> {
+    type Target = [T];
+
+    #[inline]
+    fn deref(&self) -> &[T] {
+        &self.v
+    }
+}
+
+impl<T> DerefMut for Array2d<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [T] {
+        &mut self.v
     }
 }
 
@@ -230,7 +253,7 @@ impl<T> Array2d<T>
 where
     T: Clone,
 {
-    pub fn new(w: u32, h: u32, v: T) -> Array2d<T> {
+    pub fn new(w: usize, h: usize, v: T) -> Array2d<T> {
         let len = (w * h) as usize;
         let v = vec![v; len];
 
@@ -265,7 +288,7 @@ where
         let w = bottomright.0 - topleft.0;
         let h = bottomright.1 - topleft.1;
         assert!(w >= 0 && h >= 0);
-        let mut a = Array2d::new(w as u32, h as u32, default);
+        let mut a = Array2d::new(w as usize, h as usize, default);
 
         for j in 0..h {
             for i in 0..w {
@@ -283,10 +306,10 @@ where
     }
 }
 
-impl<T> Index<(u32, u32)> for Array2d<T> {
+impl<T> Index<(usize, usize)> for Array2d<T> {
     type Output = T;
     #[inline]
-    fn index(&self, index: (u32, u32)) -> &T {
+    fn index(&self, index: (usize, usize)) -> &T {
         debug_assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
         debug_assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
 
@@ -294,9 +317,9 @@ impl<T> Index<(u32, u32)> for Array2d<T> {
     }
 }
 
-impl<T> IndexMut<(u32, u32)> for Array2d<T> {
+impl<T> IndexMut<(usize, usize)> for Array2d<T> {
     #[inline]
-    fn index_mut(&mut self, index: (u32, u32)) -> &mut T {
+    fn index_mut(&mut self, index: (usize, usize)) -> &mut T {
         debug_assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
         debug_assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
 
@@ -319,7 +342,7 @@ impl<T> Index<(i32, i32)> for Array2d<T> {
             OUT_OF_BOUNDS_ERR_MSG
         );
 
-        &self.v[(index.1 as u32 * self.w + index.0 as u32) as usize]
+        &self.v[(index.1 as usize * self.w + index.0 as usize) as usize]
     }
 }
 
@@ -337,7 +360,7 @@ impl<T> IndexMut<(i32, i32)> for Array2d<T> {
             OUT_OF_BOUNDS_ERR_MSG
         );
 
-        &mut self.v[(index.1 as u32 * self.w + index.0 as u32) as usize]
+        &mut self.v[(index.1 as usize * self.w + index.0 as usize) as usize]
     }
 }
 
@@ -665,7 +688,11 @@ pub enum CyclicMode {
 }
 
 impl CyclicMode {
-    pub fn convert_coords<T: Into<Coords>>(&self, size: (u32, u32), coords: T) -> Option<Coords> {
+    pub fn convert_coords<T: Into<Coords>>(
+        &self,
+        size: (usize, usize),
+        coords: T,
+    ) -> Option<Coords> {
         let Coords(x, y) = coords.into();
         let (nx, ny) = (size.0 as i32, size.1 as i32);
 
@@ -932,9 +959,18 @@ mod test {
     #[test]
     fn array2d_slice_access() {
         let mut array = Array2d::from_fn(3, 2, |(x, y)| (x + y * 3) as i32);
-        assert_eq!(array.as_slice(), &[0, 1, 2, 3, 4, 5]);
+        assert_eq!(array.as_ref(), &[0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            (&array).into_iter().copied().collect::<Vec<_>>(),
+            vec![0, 1, 2, 3, 4, 5]
+        );
 
-        array.as_mut_slice()[4] = 42;
+        for value in &mut array {
+            *value += 10;
+        }
+        assert_eq!(array[Coords(1, 1)], 14);
+
+        array.as_mut()[4] = 42;
         assert_eq!(array[Coords(1, 1)], 42);
 
         let slice: &[i32] = array.as_ref();

@@ -89,7 +89,7 @@ pub struct UiConfig {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct WindowConfig {
-    pub size: (u32, u32),
+    pub size: (usize, usize),
     #[serde(default)]
     pub maximized: bool,
 }

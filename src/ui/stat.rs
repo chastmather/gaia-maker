@@ -158,7 +158,7 @@ fn planet_stat(
         ui.label(format!(
             "{:.0} W/m² ({:+.0}%)",
             planet.basics.solar_constant,
-            (planet.state.solar_power_multiplier - 1.0) * 100.0
+            (planet.multiplier() - 1.0) * 100.0
         ))
         .on_hover_text(&hover_text);
         ui.end_row();

@@ -44,7 +44,7 @@ fn append_grayscale(image: &mut Image) {
     data.reserve(original_len);
     for offset in (0..original_len).step_by(4) {
         let gray =
-            ((data[offset] as u32 + data[offset + 1] as u32 + data[offset + 2] as u32) / 3) as u8;
+            ((data[offset] as usize + data[offset + 1] as usize + data[offset + 2] as usize) / 3) as u8;
         let alpha = data[offset + 3];
         data.extend_from_slice(&[gray, gray, gray, alpha]);
     }

@@ -131,7 +131,7 @@ fn planet_control(
     };
     if requirement.check(planet) {
         if ui
-            .add(egui::Slider::new(&mut planet.state.forestation_speed, 0..=100).suffix("%"))
+            .add(egui::Slider::new(planet.forest_mut(), 0..=100).suffix("%"))
             .changed()
         {
             se_player.play_if_stopped("slider");
@@ -150,7 +150,7 @@ fn planet_control(
             .on_hover_text(t!("help/control/animal-evolution"));
     });
     if ui
-        .add(egui::Slider::new(&mut planet.state.animal_evolution, 0..=200).suffix("%"))
+        .add(egui::Slider::new(planet.animal_evolution_mut(), 0..=200).suffix("%"))
         .changed()
     {
         se_player.play_if_stopped("slider");
@@ -163,7 +163,7 @@ fn planet_control(
             .on_hover_text(t!("help/control/civ-probability"));
     });
     if ui
-        .add(egui::Slider::new(&mut planet.state.civ_prob, 0..=200).suffix("%"))
+        .add(egui::Slider::new(planet.civ_prob_mut(), 0..=200).suffix("%"))
         .changed()
     {
         se_player.play_if_stopped("slider");

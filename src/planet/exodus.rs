@@ -62,7 +62,7 @@ pub fn cause_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         return;
     }
 
-    let mut tech_level_sum: HashMap<AnimalId, (u32, f32)> = HashMap::default();
+    let mut tech_level_sum: HashMap<AnimalId, (usize, f32)> = HashMap::default();
 
     for p in planet.map.iter_idx() {
         let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {

@@ -93,7 +93,7 @@ pub fn advance(
         {
             let rainfall = tile.rainfall;
             let remaining_cycles_decrease =
-                (rainfall / params.event.black_dust_decrease_by_rainfall) as u32 + 1;
+                (rainfall / params.event.black_dust_decrease_by_rainfall) as usize + 1;
             if *remaining_cycles < remaining_cycles_decrease {
                 tile_events.remove(TileEventKind::BlackDust);
             } else {
@@ -240,7 +240,7 @@ pub fn cause_tile_event(
 
 fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
     let mut moved_vehicles = Vec::new();
-    let moved_counter_max = planet.map.size().0 as u16;
+    let moved_counter_max = planet.map.sides().0 as u16;
 
     for p_prev in planet.map.iter_idx() {
         let Some(TileEvent::Vehicle {

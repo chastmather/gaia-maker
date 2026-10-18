@@ -137,7 +137,7 @@ pub fn advance_rainfall_calc(planet: &mut Planet, sim: &mut Sim, params: &Params
             .max(0.0);
     }
 
-    planet.stat.average_rainfall = sum_rainfall as f32 / planet.n_tile() as f32;
+    planet.stat.average_rainfall = sum_rainfall as f32 / planet.size() as f32;
 }
 
 pub fn snow_calc(planet: &mut Planet, sim: &mut Sim, params: &Params) {

@@ -21,8 +21,8 @@ pub struct SavedTime(String);
 pub struct SaveState {
     pub current_save_sub_dir: String,
     pub dirs: VecDeque<(SavedTime, String)>, // Latest saved time and directory name list
-    pub manual_save_files: BTreeSet<u32>,
-    pub auto_save_files: BTreeSet<u32>,
+    pub manual_save_files: BTreeSet<usize>,
+    pub auto_save_files: BTreeSet<usize>,
     pub save_file_metadata: SaveFileMetadata,
 }
 
@@ -54,7 +54,7 @@ impl SaveState {
     }
 }
 
-pub fn save_to(planet: &Planet, save_state: &mut SaveState, auto: bool) -> Result<(String, u32)> {
+pub fn save_to(planet: &Planet, save_state: &mut SaveState, auto: bool) -> Result<(String, usize)> {
     let planet_data = rmp_serde::to_vec(planet)?;
 
     let bytes = SaveFile::new(
@@ -84,7 +84,7 @@ pub fn save_to(planet: &Planet, save_state: &mut SaveState, auto: bool) -> Resul
     Ok((save_state.current_save_sub_dir.clone(), n))
 }
 
-pub fn load_from(save_state: &SaveState, auto: bool, n: u32) -> Result<(Planet, SaveFileMetadata)> {
+pub fn load_from(save_state: &SaveState, auto: bool, n: usize) -> Result<(Planet, SaveFileMetadata)> {
     let file_name = save_file_name(auto, n);
     let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
     let data = SaveFile::from_reader(reader, false)?;
@@ -192,7 +192,7 @@ impl SaveFile {
 pub struct SaveSubDirItem {
     pub time: SavedTime,
     pub auto: bool,
-    pub n: u32,
+    pub n: usize,
 }
 
 static RE_SAVE_FILE: std::sync::LazyLock<Regex> =
@@ -244,7 +244,7 @@ pub fn read_save_sub_dir(sub_dir_name: &str) -> (Vec<SaveSubDirItem>, String) {
             .get(1)
             .map(|prefix| prefix.as_str() == "autosave")
             .unwrap_or_default();
-        let n: u32 = caps.get(2).unwrap().as_str().parse().unwrap();
+        let n: usize = caps.get(2).unwrap().as_str().parse().unwrap();
 
         list.push(SaveSubDirItem {
             time: save_file.time,
@@ -267,7 +267,7 @@ pub fn check_save_dir_name_dup(save_state: &SaveState, name: String) -> String {
         dup |= *s == name;
         if let Some(s) = s.strip_prefix(&prefix)
             && let Some(s) = s.strip_suffix(")")
-            && let Ok(i) = s.parse::<u32>()
+            && let Ok(i) = s.parse::<usize>()
             && i > max
         {
             max = i;
@@ -306,7 +306,7 @@ pub fn check_save_files_limit(save_state: &mut SaveState, conf: &Config) {
     }
 }
 
-pub fn save_file_name(auto: bool, n: u32) -> String {
+pub fn save_file_name(auto: bool, n: usize) -> String {
     if auto {
         format!("autosave{n:06}.{SAVE_FILE_EXTENSION}")
     } else {

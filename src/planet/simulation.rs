@@ -13,30 +13,68 @@ pub struct SimulationPlugin;
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
         app.add_schedule(schedule());
+        // Modules that own their systems contribute them to their stage.
+        app.add_plugins(heat_transfer::HeatTransfer {});
     }
+}
+
+/// Ordered stages of one planet cycle.
+///
+/// Stages share planet state and depend on the preceding stage's output.
+/// Module plugins add their systems to a stage instead of editing the chain.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PlanetStage {
+    BeginCycle,
+    Atmosphere,
+    CivEnergy,
+    TileEvent,
+    Buildings,
+    HeatTransfer,
+    Water,
+    Biome,
+    Animal,
+    Civ,
+    Event,
+    Stats,
+    Draw,
 }
 
 pub(super) fn schedule() -> Schedule {
     let mut schedule = Schedule::new(PlanetSimulation);
-    // These stages share planet state and depend on the preceding stage's output.
-    schedule.add_systems(
+    schedule.configure_sets(
         (
-            begin_cycle,
-            atmo::sim_atmosphere,
-            civ_energy::update_civ_energy,
-            tile_event::advance,
-            buildings::advance,
-            heat_transfer::advance,
-            water::sim_water,
-            biome::sim_biome,
-            animal::sim_animal,
-            civ::sim_civs,
-            event::advance,
-            record_stats,
-            attach_tile_children.run_if(resource_exists::<InScreenTileRange>),
+            PlanetStage::BeginCycle,
+            PlanetStage::Atmosphere,
+            PlanetStage::CivEnergy,
+            PlanetStage::TileEvent,
+            PlanetStage::Buildings,
+            PlanetStage::HeatTransfer,
+            PlanetStage::Water,
+            PlanetStage::Biome,
+            PlanetStage::Animal,
+            PlanetStage::Civ,
+            PlanetStage::Event,
+            PlanetStage::Stats,
+            PlanetStage::Draw,
         )
             .chain(),
     );
+    schedule.add_systems((
+        begin_cycle.in_set(PlanetStage::BeginCycle),
+        atmo::sim_atmosphere.in_set(PlanetStage::Atmosphere),
+        civ_energy::update_civ_energy.in_set(PlanetStage::CivEnergy),
+        tile_event::advance.in_set(PlanetStage::TileEvent),
+        buildings::advance.in_set(PlanetStage::Buildings),
+        water::sim_water.in_set(PlanetStage::Water),
+        biome::sim_biome.in_set(PlanetStage::Biome),
+        animal::sim_animal.in_set(PlanetStage::Animal),
+        civ::sim_civs.in_set(PlanetStage::Civ),
+        event::advance.in_set(PlanetStage::Event),
+        record_stats.in_set(PlanetStage::Stats),
+        attach_tile_children
+            .run_if(resource_exists::<InScreenTileRange>)
+            .in_set(PlanetStage::Draw),
+    ));
     schedule
 }
 
@@ -106,6 +144,6 @@ mod tests {
         let bytes = rmp_serde::to_vec(app.world().resource::<Planet>()).unwrap();
         let restored: Planet = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!(restored.cycles, 3);
-        assert_eq!(restored.map.size(), (16, 8));
+        assert_eq!(restored.map.sides(), (16, 8));
     }
 }

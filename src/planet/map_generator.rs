@@ -6,8 +6,8 @@ use noise::{
 
 #[derive(Clone, Debug)]
 pub struct GenConf {
-    pub w: u32,
-    pub h: u32,
+    pub w: usize,
+    pub h: usize,
     pub max_height: f32,
     pub height_table: Vec<(f32, f32)>,
     pub height_map: Vec<f32>,

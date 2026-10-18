@@ -209,7 +209,7 @@ pub fn window_resize(
     if let Ok(primary) = primary.single()
         && let Some(e) = er.read().filter(|e| e.window == primary).last()
     {
-        let size = (e.width.round() as u32, e.height.round() as u32);
+        let size = (e.width.round() as usize, e.height.round() as usize);
         let mut window = conf.window.clone().unwrap_or(WindowConfig { size, maximized });
         // Keep the last windowed size while maximized so unmaximizing restores it.
         if !maximized {

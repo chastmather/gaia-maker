@@ -18,7 +18,7 @@ const GLOBAL_DATA_FILE_NAME: &str = "global.json";
 
 #[derive(Clone, Default, Debug, Resource, serde::Serialize, serde::Deserialize)]
 pub struct GlobalData {
-    pub latest_save_dir_file: Option<(String, bool, u32)>,
+    pub latest_save_dir_file: Option<(String, bool, usize)>,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -32,13 +32,13 @@ pub enum ManagePlanet {
     Load {
         sub_dir_name: String,
         auto: bool,
-        n: u32,
+        n: usize,
     },
     Delete {
         sub_dir_name: String,
         all: bool,
         auto: bool,
-        n: u32,
+        n: usize,
     },
 }
 
@@ -398,8 +398,8 @@ fn manage_planet(
 impl From<&Planet> for Centering {
     fn from(value: &Planet) -> Self {
         Centering::new(Vec2::new(
-            value.map.size().0 as f32 * TILE_SIZE / 2.0,
-            value.map.size().1 as f32 * TILE_SIZE / 2.0,
+            value.map.sides().0 as f32 * TILE_SIZE / 2.0,
+            value.map.sides().1 as f32 * TILE_SIZE / 2.0,
         ))
     }
 }

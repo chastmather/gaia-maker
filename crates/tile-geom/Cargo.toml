@@ -8,3 +8,4 @@ description = "Vendored 2D tile map geometry used by gaia-maker"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+derive_more ={ version = "2", features =["constructor"] }

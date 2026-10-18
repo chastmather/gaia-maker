@@ -123,7 +123,7 @@ impl Achievement {
                             false
                         })
                         .count()
-                        > (planet.map.size().0 * planet.map.size().1 / 2) as usize
+                        > (planet.map.sides().0 * planet.map.sides().1 / 2) as usize
             }
             Achievement::IndustrialRevolution => planet.map.iter().any(|tile| {
                 if let Some(Structure::Settlement(settlement)) = &tile.structure {
@@ -146,7 +146,7 @@ impl Achievement {
                     .iter()
                     .filter(|tile| matches!(tile.structure, Some(Structure::Settlement(_))))
                     .count()
-                    > (planet.map.size().0 * planet.map.size().1 / 2) as usize
+                    > (planet.map.sides().0 * planet.map.sides().1 / 2) as usize
                     && planet.civs.iter().map(|civ| civ.1.total_pop).sum::<f32>() > 7500000.0
             }
             Achievement::MagicalEnergy => planet.civs.iter().any(|(_, civ)| {

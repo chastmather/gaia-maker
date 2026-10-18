@@ -18,11 +18,11 @@ pub fn update_civ_energy(
     update_civ_domain(planet, sim, cache);
 
     // Update settlement congestion rate
-    let size = planet.map.size();
+    let size = planet.map.sides();
     let par_iter = cache.settlement_cr.iter_mut().enumerate();
     par_iter.for_each(|(i, settlement_cr)| {
         let p = Coords::from_index_size(i, size);
-        *settlement_cr = super::misc::calc_congestion_rate(p, planet.map.size(), |p| {
+        *settlement_cr = super::misc::calc_congestion_rate(p, planet.map.sides(), |p| {
             if matches!(planet.map[p].structure, Some(Structure::Settlement { .. })) {
                 1.0
             } else {

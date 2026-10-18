@@ -13,10 +13,10 @@ impl Planet {
 
     pub fn working_building_effect<'a>(
         &self,
-        p: Coords,
+        position: Coords,
         params: &'a Params,
     ) -> Option<&'a BuildingEffect> {
-        if let Some(structure) = &self.map[p].structure {
+        if let Some(structure) = &self.map[position].structure {
             params
                 .structures
                 .get(&structure.kind())
@@ -52,7 +52,7 @@ pub fn update(planet: &mut Planet, cache: &mut CycleCache, params: &Params) {
             }
             Some(BuildingEffect::AdjustSolarPower) => {
                 if let Some(BuildingControlValue::IncreaseRate(rate)) = control_value {
-                    planet.state.solar_power_multiplier += (rate as f32) / 100.0;
+                    planet.state.multiplier_add_assign(rate as f32 / 100.0);
                 }
             }
             _ => (),
@@ -143,7 +143,7 @@ fn process_building_on_tile(planet: &mut Planet, p: Coords, sim: &mut Sim, param
 
 fn update_working_buildings(
     planet: &Planet,
-    working_buildings: &mut FnvHashMap<BuildingKind, u32>,
+    working_buildings: &mut FnvHashMap<BuildingKind, usize>,
 ) {
     working_buildings.clear();
 

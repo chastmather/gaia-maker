@@ -7,7 +7,7 @@ pub fn advance_geological_event(planet: &mut Planet, sim: &mut Sim, params: &Par
         * params.event.volcanic_eruption_prob)
         .clamp(0.0, 1.0);
     if sim.rng.random_bool(prob) {
-        let (w, h) = planet.map.size();
+        let (w, h) = planet.map.sides();
         let p = Coords::new(
             sim.rng.random_range(0..w) as i32,
             sim.rng.random_range(0..h) as i32,

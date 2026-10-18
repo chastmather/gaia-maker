@@ -462,7 +462,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-fn direction(p: Coords, dest: Coords, w: u32) -> Coords {
+fn direction(p: Coords, dest: Coords, w: usize) -> Coords {
     let w = w as i32;
     let dest = [dest, dest + Coords::new(w, 0), dest + Coords::new(-w, 0)]
         .into_iter()
@@ -531,7 +531,7 @@ fn get_enemies(events: &Events, id: AnimalId) -> smallvec::SmallVec<[AnimalId; 2
     enemies
 }
 
-fn empty_war_id(planet: &Planet) -> u32 {
+fn empty_war_id(planet: &Planet) -> usize {
     'i_loop: for a in 0.. {
         for e in planet.events.in_progress_iter() {
             if let PlanetEvent::War(WarEvent { i, .. }) = &e.event
