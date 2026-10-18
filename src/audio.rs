@@ -2,7 +2,6 @@ use std::{collections::HashSet, time::Duration};
 
 use bevy::{asset::LoadState, ecs::system::SystemParam, prelude::*};
 use bevy_kira_audio::prelude::*;
-use crossbeam::atomic::AtomicCell;
 use serde::Deserialize;
 
 use crate::{
@@ -31,25 +30,29 @@ struct BgmState {
     path: String,
 }
 
+#[derive(Default, Resource)]
+pub struct SoundEffectState {
+    latest: Option<Handle<AudioInstance>>,
+    high_priority: Option<Handle<AudioInstance>>,
+}
+
 #[derive(SystemParam)]
 pub struct SoundEffectPlayer<'w> {
     sources: Res<'w, SoundEffectSources>,
     channel_se: Res<'w, AudioChannelSE>,
+    state: ResMut<'w, SoundEffectState>,
 }
 
-static LATEST_AUDIO_INSTANCE: AtomicCell<Option<Handle<AudioInstance>>> = AtomicCell::new(None);
-static HIGH_PRIORITY_SE_INSTANCE: AtomicCell<Option<Handle<AudioInstance>>> = AtomicCell::new(None);
-
 impl SoundEffectPlayer<'_> {
-    pub fn play(&self, s: &str) {
+    pub fn play(&mut self, s: &str) {
         self.play_with_priority(s, false);
     }
 
-    pub fn play_with_priority(&self, s: &str, high_priority: bool) {
+    pub fn play_with_priority(&mut self, s: &str, high_priority: bool) {
         if !high_priority
-            && let Some(handle) = HIGH_PRIORITY_SE_INSTANCE.take()
+            && let Some(handle) = self.state.high_priority.as_ref()
             && matches!(
-                self.channel_se.state(&handle),
+                self.channel_se.state(handle),
                 PlaybackState::Queued | PlaybackState::Playing { .. }
             )
         {
@@ -64,12 +67,12 @@ impl SoundEffectPlayer<'_> {
         self.channel_se.stop();
         let instance = self.channel_se.play(audio_source.clone()).handle();
         if high_priority {
-            HIGH_PRIORITY_SE_INSTANCE.store(Some(instance.clone()));
+            self.state.high_priority = Some(instance.clone());
         }
-        LATEST_AUDIO_INSTANCE.store(Some(instance));
+        self.state.latest = Some(instance);
     }
 
-    pub fn play_if_stopped(&self, s: &str) {
+    pub fn play_if_stopped(&mut self, s: &str) {
         if self.channel_se.is_playing_sound() {
             return;
         }
@@ -81,8 +84,8 @@ impl SoundEffectPlayer<'_> {
             return true;
         }
 
-        if let Some(handle) = LATEST_AUDIO_INSTANCE.take() {
-            matches!(self.channel_se.state(&handle), PlaybackState::Queued)
+        if let Some(handle) = self.state.latest.as_ref() {
+            matches!(self.channel_se.state(handle), PlaybackState::Queued)
         } else {
             false
         }
@@ -94,6 +97,7 @@ impl Plugin for GameAudioPlugin {
         app.add_plugins(AudioPlugin)
             .add_audio_channel::<SEChannel>()
             .init_resource::<BgmState>()
+            .init_resource::<SoundEffectState>()
             .add_systems(OnEnter(GameState::Running), stop_main_menu_bgm)
             .add_systems(
                 OnExit(GameState::AssetLoading),

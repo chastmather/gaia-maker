@@ -16,7 +16,7 @@ pub fn dialogs(
     mut update_draw: ResMut<UpdateDraw>,
     mut planet: ResMut<Planet>,
     params: Res<Params>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     let Some(dialog) = wos.dialogs.last() else {
         return;

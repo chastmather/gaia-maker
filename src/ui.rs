@@ -352,7 +352,7 @@ pub fn reset_window_open_state(
 
 fn check_windows_open_state(
     wos: Res<WindowsOpenState>,
-    se_player: crate::audio::SoundEffectPlayer,
+    mut se_player: crate::audio::SoundEffectPlayer,
     mut prev_wos: Local<WindowsOpenState>,
 ) {
     let mut opened = false;

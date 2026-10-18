@@ -21,7 +21,7 @@ pub fn animals_window(
     params: Res<Params>,
     textures: Res<UiTextures>,
     mut state: Local<Option<State>>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     if !wos.animals {
         return;
@@ -50,7 +50,7 @@ pub fn animals_window(
             ui.separator();
 
             ui.horizontal(|ui| {
-                select_panel(ui, state, &se_player);
+                select_panel(ui, state, &mut se_player);
                 ui.separator();
                 ui.vertical(|ui| {
                     contents(
@@ -60,7 +60,7 @@ pub fn animals_window(
                         &params,
                         &textures,
                         &mut cursor_mode,
-                        &se_player,
+                        &mut se_player,
                     );
                 });
             });
@@ -78,7 +78,7 @@ fn contents(
     params: &Params,
     textures: &UiTextures,
     cursor_mode: &mut CursorMode,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     ui.horizontal(|ui| {
         ui.add(egui::Image::new(
@@ -140,7 +140,7 @@ fn contents(
     });
 }
 
-fn select_panel(ui: &mut egui::Ui, state: &mut State, se_player: &SoundEffectPlayer) {
+fn select_panel(ui: &mut egui::Ui, state: &mut State, se_player: &mut SoundEffectPlayer) {
     let before = state.current;
     egui::ScrollArea::vertical()
         .min_scrolled_height(200.0)

@@ -30,7 +30,7 @@ pub fn toolbar(
     mut achievement_notification: ResMut<AchievementNotification>,
     (mut display_opts, mut update_draw): (ResMut<DisplayOpts>, ResMut<UpdateDraw>),
     (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Conf>),
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     mut right_ui_width: Local<f32>,
 ) {
     occupied_screen_space.reset();
@@ -63,7 +63,7 @@ pub fn toolbar(
                     &params,
                     &mut achievement_notification,
                     (&mut display_opts, &mut update_draw),
-                    &se_player,
+                    &mut se_player,
                     &mut right_ui_width,
                 );
             });
@@ -92,7 +92,7 @@ fn toolbar_ui(
     params: &Params,
     achievement_notification: &mut AchievementNotification,
     (display_opts, update_draw): (&mut DisplayOpts, &mut UpdateDraw),
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
     right_ui_width: &mut f32,
 ) {
     let panel_width = ui.max_rect().width();
@@ -271,7 +271,7 @@ fn build_menu(
     cursor_mode: &mut CursorMode,
     textures: &UiTextures,
     params: &Params,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("demolition")).clicked() {
         *cursor_mode = CursorMode::Demolition;
@@ -308,7 +308,7 @@ fn action_menu(
     cursor_mode: &mut CursorMode,
     textures: &UiTextures,
     params: &Params,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let pos_tooltip = ui.response().rect.right_top() + egui::Vec2::new(16.0, 0.0);
 
@@ -370,7 +370,7 @@ fn game_menu(
     app_exit_events: &mut MessageWriter<AppExit>,
     ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     next_game_state: &mut NextState<GameState>,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("save")).clicked() {
         ew_manage_planet.write(ManagePlanet::Save {
@@ -410,7 +410,7 @@ fn layers_menu(
     ui: &mut egui::Ui,
     display_opts: &mut DisplayOpts,
     update_draw: &mut UpdateDraw,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let old = *display_opts;
     if ui.checkbox(&mut display_opts.animals, t!("animal")).clicked() {

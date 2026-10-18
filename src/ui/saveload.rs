@@ -48,7 +48,7 @@ pub(super) fn load_window(
     mut wos: ResMut<WindowsOpenState>,
     mut save_load_state: ResMut<SaveLoadWindowState>,
     save_state: Res<SaveState>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     debug_assert!(!(wos.save && wos.load));
 
@@ -62,7 +62,7 @@ pub(super) fn load_window(
         &mut ew_manage_planet,
         &mut open_state,
         &save_state.current_save_sub_dir,
-        &se_player,
+        &mut se_player,
         &mut save_load_state,
     );
 
@@ -78,7 +78,7 @@ pub(super) fn show_load_window(
     ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     open_state: &mut bool,
     playing_name: &str,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
     state: &mut SaveLoadWindowState,
 ) {
     let SaveLoadWindowState {
@@ -286,7 +286,7 @@ impl DeleteModal {
         &self,
         ctx: &mut egui::Context,
         ew_manage_planet: &mut MessageWriter<ManagePlanet>,
-        se_player: &SoundEffectPlayer,
+        se_player: &mut SoundEffectPlayer,
         need_init: &mut NeedInit,
     ) -> bool {
         let mut close = false;

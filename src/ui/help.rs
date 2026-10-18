@@ -146,7 +146,7 @@ pub fn help_window(
     mut wos: ResMut<WindowsOpenState>,
     textures: Res<UiTextures>,
     params: Res<Params>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     mut current_item: Local<HelpItem>,
 ) {
     if !wos.help {

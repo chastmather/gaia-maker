@@ -14,7 +14,7 @@ pub fn tutorial_popup(
     mut save_state: ResMut<SaveState>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     textures: Res<UiTextures>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     let Some(tutorial_state) = &mut save_state.save_file_metadata.tutorial_state else {
         return;

@@ -26,7 +26,7 @@ pub fn space_buildings_window(
     >,
     textures: Res<UiTextures>,
     params: Res<Params>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     if !wos.space_building {
         return;
@@ -68,7 +68,7 @@ pub fn space_buildings_window(
                             &params,
                             params.building_attrs(kind),
                             window_width,
-                            &se_player,
+                            &mut se_player,
                         );
                     });
                 }
@@ -90,7 +90,7 @@ pub fn buildng_row(
     params: &Params,
     attrs: &BuildingAttrs,
     window_width: f32,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let build_max = attrs.build_max.unwrap();
     let cannot_build_reason = if build_max <= planet.space_building(kind).n {

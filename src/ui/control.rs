@@ -31,7 +31,7 @@ pub fn control_window(
     textures: Res<UiTextures>,
     mut current_panel: Local<Panel>,
     mut current_civ_id: Local<Option<AnimalId>>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     if !wos.control {
         return;
@@ -70,14 +70,14 @@ pub fn control_window(
             egui::ScrollArea::vertical()
                 .auto_shrink(egui::Vec2b::new(false, false))
                 .show(ui, |ui| match *current_panel {
-                    Panel::Planet => planet_control(ui, &textures, &mut planet, &se_player),
+                    Panel::Planet => planet_control(ui, &textures, &mut planet, &mut se_player),
                     Panel::Civilization => civ_control(
                         ui,
                         &textures,
                         &mut planet,
                         &params,
                         &mut current_civ_id,
-                        &se_player,
+                        &mut se_player,
                     ),
                 });
         })
@@ -91,7 +91,7 @@ fn planet_control(
     ui: &mut egui::Ui,
     textures: &UiTextures,
     planet: &mut Planet,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.spacing_mut().slider_width = SLIDER_WIDTH;
@@ -176,7 +176,7 @@ fn civ_control(
     planet: &mut Planet,
     params: &Params,
     current_civ_id: &mut Option<AnimalId>,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let x_tooltip = ui.response().rect.right_top().x + 3.0;
 

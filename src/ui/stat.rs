@@ -26,7 +26,7 @@ pub fn stat_window(
     params: Res<Params>,
     save_state: Res<SaveState>,
     textures: Res<UiTextures>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     mut current_panel: Local<Panel>,
     mut current_civ_id: Local<Option<AnimalId>>,
     mut current_graph_item: Local<GraphItem>,
@@ -95,7 +95,7 @@ pub fn stat_window(
                 ),
                 Panel::Atmosphere => atmo_stat(ui, &textures, &planet, &params),
                 Panel::Civilization => {
-                    civ_stat(ui, &textures, &planet, &mut current_civ_id, &se_player)
+                    civ_stat(ui, &textures, &planet, &mut current_civ_id, &mut se_player)
                 }
                 Panel::History => history_stat(
                     ui,
@@ -103,7 +103,7 @@ pub fn stat_window(
                     &mut current_graph_item,
                     &planet,
                     &params,
-                    &se_player,
+                    &mut se_player,
                 ),
             }
         })
@@ -242,7 +242,7 @@ fn civ_stat(
     textures: &UiTextures,
     planet: &Planet,
     current_civ_id: &mut Option<AnimalId>,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     if planet.civs.is_empty() {
         ui.label(t!("no-civilization"));
@@ -332,7 +332,7 @@ fn history_stat(
     item: &mut GraphItem,
     planet: &Planet,
     params: &Params,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let layout = egui::Layout::left_to_right(egui::Align::Min);
     ui.with_layout(layout, |ui| {

@@ -20,7 +20,7 @@ pub fn reports_window(
     mut ew_centering: MessageWriter<Centering>,
     textures: Res<UiTextures>,
     planet: Res<Planet>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut n_items_prev: Local<Option<usize>>,
 ) {

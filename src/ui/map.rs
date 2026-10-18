@@ -83,7 +83,7 @@ pub fn map_window(
         Local<MapLayer>,
     ),
     textures: Res<UiTextures>,
-    se_player: crate::audio::SoundEffectPlayer,
+    mut se_player: crate::audio::SoundEffectPlayer,
     mut legend: Local<Option<Legend>>,
 ) {
     *image_update_counter += 1;

@@ -38,7 +38,7 @@ fn cursor_action(
     params: Res<Params>,
     mut planet: ResMut<Planet>,
     mut wos: ResMut<WindowsOpenState>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     for e in er.read() {
         let CursorAction { p, .. } = *e;

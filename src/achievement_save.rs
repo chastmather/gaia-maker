@@ -82,7 +82,7 @@ fn check_periodic(
     mut unlocked_achievements: ResMut<UnlockedAchievements>,
     mut achievement_notification: ResMut<AchievementNotification>,
     mut sim: ResMut<Sim>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     time: Res<Time<Real>>,
 ) {
     if let Some(timer) = &mut achievement_notification.timer {

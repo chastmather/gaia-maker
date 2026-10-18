@@ -14,7 +14,7 @@ pub fn preferences_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut conf: ResMut<Conf>,
     mut ew_conf_change: MessageWriter<ConfChange>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     if !wos.preferences {
         return;

@@ -25,7 +25,7 @@ pub fn indicators(
     cursor_mode: Res<CursorMode>,
     (planet, textures, params, conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Conf>),
     diagnostics_store: Res<DiagnosticsStore>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
     mut last_hover_tile: Local<Option<Coords>>,
 ) {
     let ctx = egui_ctxs.ctx_mut().unwrap();
@@ -59,7 +59,7 @@ pub fn indicators(
                 &textures,
                 &mut current_layer,
                 &mut update_draw,
-                &se_player,
+                &mut se_player,
             );
         })
         .unwrap()
@@ -226,7 +226,7 @@ pub fn tile_info_indicators(
     textures: &UiTextures,
     current_layer: &mut OverlayLayerKind,
     update_draw: &mut UpdateDraw,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let layer = *current_layer;
     let tile = &planet.map[p];

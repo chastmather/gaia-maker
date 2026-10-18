@@ -54,7 +54,7 @@ pub fn new_planet(
     window: &mut bevy::window::Window,
     random_name_list_map: &crate::text_assets::RandomNameListMap,
     save_state: &SaveState,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     if let Some(cancelled) = super::saveload::check_save_limit(
         egui_ctxs.ctx_mut().unwrap(),
@@ -240,7 +240,7 @@ fn custom(
     ui: &mut egui::Ui,
     params: &Params,
     state: &mut MainMenuState,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) {
     let npp = &params.custom_planet;
     if ui

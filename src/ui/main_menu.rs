@@ -62,7 +62,7 @@ pub fn main_menu(
     mut window: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
     (textures, global_data, credits): (Res<UiTextures>, Res<GlobalData>, Res<Assets<CreditsAsset>>),
     random_name_list_map: Res<crate::text_assets::RandomNameListMap>,
-    se_player: SoundEffectPlayer,
+    mut se_player: SoundEffectPlayer,
 ) {
     if let Some(e) = er_manage_planet_error.read().next() {
         state.mode = MainMenuMode::Error;
@@ -107,7 +107,7 @@ pub fn main_menu(
                         ui.separator();
 
                         if let Some(lang) =
-                            language_selector(ui, crate::text_assets::get_lang(), &se_player)
+                            language_selector(ui, crate::text_assets::get_lang(), &mut se_player)
                         {
                             conf.lang = lang;
                             crate::text_assets::set_lang(lang);
@@ -146,7 +146,7 @@ pub fn main_menu(
                 &mut window.single_mut().unwrap(),
                 &random_name_list_map,
                 &save_state,
-                &se_player,
+                &mut se_player,
             );
         }
         MainMenuMode::Load => {
@@ -156,7 +156,7 @@ pub fn main_menu(
                 &mut ew_manage_planet,
                 &mut open_state,
                 &save_state.current_save_sub_dir,
-                &se_player,
+                &mut se_player,
                 &mut save_load_state,
             );
             if !open_state {
@@ -210,7 +210,7 @@ fn resume_ui(
 fn language_selector(
     ui: &mut egui::Ui,
     before: Lang,
-    se_player: &SoundEffectPlayer,
+    se_player: &mut SoundEffectPlayer,
 ) -> Option<Lang> {
     let mut selected = before;
     let response = egui::ComboBox::from_label("")
