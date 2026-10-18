@@ -1,4 +1,4 @@
-mod achivements;
+mod achievements;
 mod animals;
 mod control;
 mod debug_tools;
@@ -60,7 +60,7 @@ pub struct WindowsOpenState {
     pub help: bool,
     pub save: bool,
     pub load: bool,
-    pub achivements: bool,
+    pub achievements: bool,
     pub preferences: bool,
     pub debug_tools: bool,
     pub dialogs: Vec<Dialog>,
@@ -79,7 +79,7 @@ impl Default for WindowsOpenState {
             help: false,
             save: false,
             load: false,
-            achivements: false,
+            achievements: false,
             preferences: false,
             debug_tools: false,
             dialogs: Vec::new(),
@@ -149,7 +149,7 @@ impl Plugin for UiPlugin {
                     help::help_window,
                     saveload::load_window,
                     tutorial::tutorial_popup,
-                    achivements::achivements_window,
+                    achievements::achievements_window,
                     dialogs::error_popup,
                     dialogs::dialogs,
                     preferences::preferences_window,
@@ -389,7 +389,7 @@ impl WindowsOpenState {
             self.help,
             self.save,
             self.load,
-            self.achivements,
+            self.achievements,
             self.preferences,
             self.debug_tools,
         ]

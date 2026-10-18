@@ -72,7 +72,7 @@ pub fn map_window(
     mut wos: ResMut<WindowsOpenState>,
     mut ew_centering: MessageWriter<Centering>,
     mut need_update: ResMut<NeedUpdate>,
-    (planet, sim, params): (Res<Planet>, Res<Sim>, Res<Params>),
+    (planet, cache, params): (Res<Planet>, Res<CycleCache>, Res<Params>),
     color_materials: Res<ColorMaterials>,
     mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut screen: (Res<InScreenTileRange>, ResMut<OccupiedScreenSpace>),
@@ -125,14 +125,14 @@ pub fn map_window(
     let map_tex_handle = if let Some(map_tex_handle) = &mut *map_tex_handle {
         map_tex_handle
     } else {
-        let color_image = map_img(&planet, &sim, &params, *map_layer, &color_materials, m);
+        let color_image = map_img(&planet, &cache, &params, *map_layer, &color_materials, m);
         *map_tex_handle = Some(ctx.load_texture("map", color_image, egui::TextureOptions::NEAREST));
         map_tex_handle.as_mut().unwrap()
     };
 
     let switched = er_switch_planet.read().fold(false, |_, _| true);
     if *image_update_counter >= 60 || *map_layer != *before_map_layer || need_update.0 || switched {
-        let color_image = map_img(&planet, &sim, &params, *map_layer, &color_materials, m);
+        let color_image = map_img(&planet, &cache, &params, *map_layer, &color_materials, m);
         map_tex_handle.set(color_image, egui::TextureOptions::NEAREST);
         *before_map_layer = *map_layer;
         *image_update_counter = 0;
@@ -260,7 +260,7 @@ fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
 
 fn map_img(
     planet: &Planet,
-    sim: &Sim,
+    cache: &CycleCache,
     params: &Params,
     map_layer: MapLayer,
     color_materials: &ColorMaterials,
@@ -281,7 +281,7 @@ fn map_img(
                     Some(Structure::Settlement(settlement)) => CITY_COLORS[settlement.age as usize],
                     _ => terrain_color(tile, params),
                 },
-                MapLayer::Civilizations => match &sim.domain[(x, y)] {
+                MapLayer::Civilizations => match &cache.domain[(x, y)] {
                     Some((id, _)) => params.animals[id].color,
                     None => terrain_color(tile, params),
                 },

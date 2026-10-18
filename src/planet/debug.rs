@@ -29,7 +29,12 @@ pub(super) fn tile_log<F: FnOnce(Coords) -> T, T: ToString>(
     }
 }
 
-pub fn tile_debug_info(planet: &Planet, sim: &Sim, p: Coords) -> Vec<(&'static str, String)> {
+pub fn tile_debug_info(
+    planet: &Planet,
+    sim: &Sim,
+    cache: &CycleCache,
+    p: Coords,
+) -> Vec<(&'static str, String)> {
     let mut v = Vec::new();
 
     v.push(("height", format!("{:.1}", planet.map[p].height)));
@@ -90,7 +95,7 @@ pub fn tile_debug_info(planet: &Planet, sim: &Sim, p: Coords) -> Vec<(&'static s
             _ => "-".into(),
         },
     ));
-    v.push(("energy efficiency", format!("{:.1}", sim.energy_eff[p])));
+    v.push(("energy efficiency", format!("{:.1}", cache.energy_eff[p])));
 
     v
 }

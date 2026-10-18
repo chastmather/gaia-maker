@@ -39,9 +39,15 @@ impl TileEvents {
     }
 }
 
-pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+pub fn advance(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+) {
     let planet = &mut *planet;
     let sim = &mut *sim;
+    let cache = &*cache;
     let params = &*params;
     super::geological_event::advance_geological_event(planet, sim, params);
 
@@ -104,7 +110,7 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
         if let Some(TileEvent::SolarRay { remaining_cycles }) =
             tile_events.get_mut(TileEventKind::SolarRay)
         {
-            sim.new_achievements.insert(Achivement::PlanetSculpting);
+            sim.new_achievements.insert(Achievement::PlanetSculpting);
             *remaining_cycles -= 1;
             if *remaining_cycles == 0 {
                 tile_events.remove(TileEventKind::SolarRay);
@@ -182,7 +188,7 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
         }
     }
 
-    advance_vehicle(planet, sim, params);
+    advance_vehicle(planet, sim, cache, params);
     super::war::advance_troops(planet, sim, params);
 }
 
@@ -198,7 +204,7 @@ pub fn cause_tile_event(
             if let Some(Structure::Settlement(settlement)) = &mut planet.map[p].structure
                 && settlement.pop > 1000.0
             {
-                sim.new_achievements.insert(Achivement::HeavenlyFire);
+                sim.new_achievements.insert(Achievement::HeavenlyFire);
             }
 
             TileEvent::Fire
@@ -228,7 +234,7 @@ pub fn cause_tile_event(
     true
 }
 
-fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
     let mut moved_vehicles = Vec::new();
     let moved_counter_max = planet.map.size().0 as u16;
 
@@ -306,7 +312,7 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                 params,
                 params.sim.civ_temp_bonus[age as usize],
             );
-            if sim.settlement_cr[p]
+            if cache.settlement_cr[p]
                 < params.sim.base_settlement_spreading_threshold
                     * (planet.map[p].fertility / 100.0)
                     * cap_animal

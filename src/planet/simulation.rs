@@ -37,8 +37,13 @@ pub(super) fn schedule() -> Schedule {
     schedule
 }
 
-fn begin_cycle(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
-    planet.update(&mut sim, &params);
+fn begin_cycle(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
+    params: Res<Params>,
+) {
+    planet.update(&mut sim, &mut cache, &params);
     planet.cycles += 1;
     planet.res.apply_diff();
 }
@@ -75,10 +80,12 @@ mod tests {
         assert_eq!(planet.cycles, 0);
         assert_eq!(planet.stat.history().len(), 1);
         let sim = Sim::new(&planet, &params);
+        let cache = CycleCache::new(&planet);
         let mut app = App::new();
         app.add_plugins(SimulationPlugin)
             .insert_resource(planet)
             .insert_resource(sim)
+            .insert_resource(cache)
             .insert_resource(params);
 
         for cycle in 1..=3 {

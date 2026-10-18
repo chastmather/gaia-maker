@@ -59,7 +59,7 @@ assets/               # RON parameters, TOML configuration/text, images and audi
 ## Tech Stack
 
 - **Language**: Rust, edition 2024.
-- **Framework**: Bevy 0.19; bevy_egui 0.42; bevy_kira_audio 0.26.
+- **Framework**: Bevy 0.20; bevy_egui 0.43; bevy_kira_audio 0.27.
 - **Package Manager / Build Tool**: Cargo with a committed `Cargo.lock`.
 - **Data**: Serde, RON, TOML, MessagePack; `tile-geom` supplies grid geometry.
 - **Tests**: Rust unit tests inside source modules; headless Bevy apps/worlds.
@@ -69,7 +69,7 @@ assets/               # RON parameters, TOML configuration/text, images and audi
 
 - **Code Style**: Follow rustfmt and existing module conventions. Keep changes focused.
 - **Naming**: Rust snake_case functions/modules and PascalCase types. Preserve existing
-  serialized names and identifiers, including the `achivement` spelling.
+  serialized names, including legacy wire and save names kept for compatibility.
 - **Imports**: Explicit imports or the existing Bevy/domain preludes; avoid extra wrappers
   around APIs already provided by Bevy.
 - **Error Handling**: `anyhow` for fallible platform/persistence work, logging and game

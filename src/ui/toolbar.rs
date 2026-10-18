@@ -4,7 +4,7 @@ use strum::IntoEnumIterator;
 
 use crate::{
     GameSpeed, GameState,
-    achivement_save::AchivementNotification,
+    achievement_save::AchievementNotification,
     audio::SoundEffectPlayer,
     conf::Conf,
     draw::{DisplayOpts, UpdateDraw},
@@ -27,7 +27,7 @@ pub fn toolbar(
         MessageWriter<ManagePlanet>,
         ResMut<NextState<GameState>>,
     ),
-    mut achivement_notification: ResMut<AchivementNotification>,
+    mut achievement_notification: ResMut<AchievementNotification>,
     (mut display_opts, mut update_draw): (ResMut<DisplayOpts>, ResMut<UpdateDraw>),
     (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Conf>),
     se_player: SoundEffectPlayer,
@@ -61,7 +61,7 @@ pub fn toolbar(
                     &textures,
                     &planet,
                     &params,
-                    &mut achivement_notification,
+                    &mut achievement_notification,
                     (&mut display_opts, &mut update_draw),
                     &se_player,
                     &mut right_ui_width,
@@ -90,7 +90,7 @@ fn toolbar_ui(
     textures: &UiTextures,
     planet: &Planet,
     params: &Params,
-    achivement_notification: &mut AchivementNotification,
+    achievement_notification: &mut AchievementNotification,
     (display_opts, update_draw): (&mut DisplayOpts, &mut UpdateDraw),
     se_player: &SoundEffectPlayer,
     right_ui_width: &mut f32,
@@ -162,23 +162,23 @@ fn toolbar_ui(
         ui.add(egui::Separator::default().spacing(2.0).vertical());
 
         // Other windows
-        let resp = ui.add(super::image_button(textures.get("ui/icon-achivements")));
-        let resp = if let Some(achivement) = achivement_notification.achivement {
+        let resp = ui.add(super::image_button(textures.get("ui/icon-achievements")));
+        let resp = if let Some(achievement) = achievement_notification.achievement {
             resp.show_tooltip_ui(|ui| {
                 ui.set_width(200.0);
-                ui.strong(t!("new-achivement"));
+                ui.strong(t!("new-achievement"));
                 ui.horizontal(|ui| {
-                    ui.image(textures.get(format!("ui/achivement-{}", achivement.as_ref())));
-                    ui.label(t!("achivement", achivement.as_ref()));
+                    ui.image(textures.get(format!("ui/achievement-{}", achievement.as_ref())));
+                    ui.label(t!("achievement", achievement.as_ref()));
                 });
             });
             resp
         } else {
-            resp.on_hover_text(t!("achivements"))
+            resp.on_hover_text(t!("achievements"))
         };
         if resp.clicked() {
-            *achivement_notification = AchivementNotification::default();
-            wos.achivements = !wos.achivements;
+            *achievement_notification = AchievementNotification::default();
+            wos.achievements = !wos.achievements;
         }
 
         if button(ui, "ui/icon-help", "help") {

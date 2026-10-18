@@ -19,6 +19,7 @@ pub fn space_buildings_window(
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
     mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
     window: bevy::prelude::Query<
         &mut bevy::window::Window,
         bevy::prelude::With<bevy::window::PrimaryWindow>,
@@ -62,6 +63,7 @@ pub fn space_buildings_window(
                             kind,
                             &mut planet,
                             &mut sim,
+                            &mut cache,
                             &textures,
                             &params,
                             params.building_attrs(kind),
@@ -83,6 +85,7 @@ pub fn buildng_row(
     kind: SpaceBuildingKind,
     planet: &mut Planet,
     sim: &mut Sim,
+    cache: &mut CycleCache,
     textures: &UiTextures,
     params: &Params,
     attrs: &BuildingAttrs,
@@ -126,7 +129,7 @@ pub fn buildng_row(
             ui.add_enabled(false, egui::Button::new("+1"))
                 .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
         } else if ui.button("+1").clicked() {
-            planet.build_space_building(kind, sim, params);
+            planet.build_space_building(kind, sim, cache, params);
             se_player.play("build-space");
         }
 
@@ -138,7 +141,7 @@ pub fn buildng_row(
                 for _ in 0..5 {
                     if planet.buildable(attrs).is_ok() && build_max > planet.space_building(kind).n
                     {
-                        planet.build_space_building(kind, sim, params);
+                        planet.build_space_building(kind, sim, cache, params);
                     } else {
                         break;
                     }
@@ -150,11 +153,11 @@ pub fn buildng_row(
         if attrs.power < 0.0 {
             if n > 0 {
                 if ui.button("-1").clicked() {
-                    planet.demolish_space_building(kind, 1, sim, params);
+                    planet.demolish_space_building(kind, 1, sim, cache, params);
                     se_player.play("demolish");
                 }
                 if build_max >= 5 && ui.button("-5").clicked() {
-                    planet.demolish_space_building(kind, 5, sim, params);
+                    planet.demolish_space_building(kind, 5, sim, cache, params);
                     se_player.play("demolish");
                 }
             } else {

@@ -81,8 +81,10 @@ impl Planet {
 
         // Simulate before start
         let sim = Sim::new(&planet, params);
+        let cache = CycleCache::new(&planet);
         let mut world = World::new();
         world.insert_resource(planet);
+        world.insert_resource(cache);
         world.insert_resource(sim);
         world.insert_resource(params.clone());
         world.add_schedule(simulation::schedule());

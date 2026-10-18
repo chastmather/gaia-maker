@@ -27,10 +27,10 @@ impl Planet {
     }
 }
 
-pub fn update(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    update_working_buildings(planet, &mut sim.working_buildings);
+pub fn update(planet: &mut Planet, cache: &mut CycleCache, params: &Params) {
+    update_working_buildings(planet, &mut cache.working_buildings);
 
-    for (&kind, &n) in &sim.working_buildings {
+    for (&kind, &n) in &cache.working_buildings {
         if n == 0 {
             continue;
         }
@@ -60,11 +60,17 @@ pub fn update(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+pub fn advance(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+) {
     let planet = &mut *planet;
     let sim = &mut *sim;
+    let cache = &*cache;
     let params = &*params;
-    for (&kind, &n) in &sim.working_buildings {
+    for (&kind, &n) in &cache.working_buildings {
         if n == 0 {
             continue;
         }

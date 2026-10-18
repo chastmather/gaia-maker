@@ -34,6 +34,7 @@ fn cursor_action(
     mut update_draw: ResMut<UpdateDraw>,
     cursor_mode: Res<CursorMode>,
     mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
     params: Res<Params>,
     mut planet: ResMut<Planet>,
     mut wos: ResMut<WindowsOpenState>,
@@ -45,7 +46,7 @@ fn cursor_action(
         match *cursor_mode {
             CursorMode::Normal => (),
             CursorMode::Demolition => {
-                if planet.demolition(p, &mut sim, &params) {
+                if planet.demolition(p, &mut sim, &mut cache, &params) {
                     se_player.play("demolish");
                     update_draw.update();
                 }
@@ -78,13 +79,13 @@ fn cursor_action(
                 if planet.buildable(params.structures[&kind].as_ref()).is_ok() {
                     update_draw.update();
                     if planet.placeable(p) {
-                        planet.place(p, new_structure(kind), &mut sim, &params);
+                        planet.place(p, new_structure(kind), &mut sim, &mut cache, &params);
                         se_player.play("build");
                     }
                 }
             }
             CursorMode::TileEvent(kind) => {
-                if planet.cause_tile_event(p, kind, &mut sim, &params) {
+                if planet.cause_tile_event(p, kind, &mut sim, &mut cache, &params) {
                     update_draw.update();
                     let se = match kind {
                         TileEventKind::Fire => "fire",

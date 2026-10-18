@@ -4,16 +4,22 @@ use arrayvec::ArrayVec;
 use bevy::prelude::{Res, ResMut};
 
 /// Update some prerequired calculation results in Sim for civilization simulation
-pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+pub fn update_civ_energy(
+    planet: Res<Planet>,
+    mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
+    params: Res<Params>,
+) {
     let planet = &*planet;
     let sim = &mut *sim;
+    let cache = &mut *cache;
     let params = &*params;
     sim.civ_sum.reset(planet.civs.keys().copied());
-    update_civ_domain(planet, sim);
+    update_civ_domain(planet, sim, cache);
 
     // Update settlement congestion rate
     let size = planet.map.size();
-    let par_iter = sim.settlement_cr.iter_mut().enumerate();
+    let par_iter = cache.settlement_cr.iter_mut().enumerate();
     par_iter.for_each(|(i, settlement_cr)| {
         let p = Coords::from_index_size(i, size);
         *settlement_cr = super::misc::calc_congestion_rate(p, planet.map.size(), |p| {
@@ -26,7 +32,7 @@ pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<
     });
 
     // Update sparse energy source
-    sim.energy_wind_solar = linear_interpolation(
+    cache.energy_wind_solar = linear_interpolation(
         &params.sim.table_solar_constant_wind_solar,
         planet.basics.solar_constant,
     ) * sim.tile_area;
@@ -44,7 +50,7 @@ pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<
             } else {
                 0.0
             };
-        sim.energy_hydro_geothermal[p] =
+        cache.energy_hydro_geothermal[p] =
             linear_interpolation(&params.sim.table_rainfall_hydro, planet.map[p].rainfall)
                 * sim.tile_area
                 + geothermal;
@@ -52,7 +58,7 @@ pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<
 
     // Fossil fuel & gift energy
     for p in planet.map.iter_idx() {
-        let Some((id, _)) = sim.domain[p] else {
+        let Some((id, _)) = cache.domain[p] else {
             continue;
         };
         let sum_values = sim.civ_sum.get_mut(id);
@@ -89,24 +95,24 @@ pub fn update_civ_energy(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<
     }
 }
 
-pub fn update_civ_domain(planet: &Planet, sim: &mut Sim) {
-    sim.domain.fill(None);
+pub fn update_civ_domain(planet: &Planet, sim: &mut Sim, cache: &mut CycleCache) {
+    cache.domain.fill(None);
 
     for p in planet.map.iter_idx() {
         let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {
             continue;
         };
-        sim.domain[p] = Some((settlement.id, f32::INFINITY));
+        cache.domain[p] = Some((settlement.id, f32::INFINITY));
         sim.civ_sum.get_mut(settlement.id).total_pop_prev += settlement.pop as f64;
 
         for d in geom::CHEBYSHEV_DISTANCE_1_COORDS {
             if let Some(p_adj) = sim.convert_p_cyclic(p + *d) {
-                if let Some((_, weight)) = sim.domain[p_adj] {
+                if let Some((_, weight)) = cache.domain[p_adj] {
                     if settlement.pop > weight {
-                        sim.domain[p_adj] = Some((settlement.id, settlement.pop));
+                        cache.domain[p_adj] = Some((settlement.id, settlement.pop));
                     }
                 } else {
-                    sim.domain[p_adj] = Some((settlement.id, settlement.pop));
+                    cache.domain[p_adj] = Some((settlement.id, settlement.pop));
                 }
             }
         }
@@ -116,6 +122,7 @@ pub fn update_civ_domain(planet: &Planet, sim: &mut Sim) {
 pub fn process_settlement_energy(
     planet: &mut Planet,
     sim: &mut Sim,
+    cache: &mut CycleCache,
     p: Coords,
     settlement: &mut Settlement,
     params: &Params,
@@ -144,14 +151,14 @@ pub fn process_settlement_energy(
         if let Some(p_adj) = sim.convert_p_cyclic(p + *p_adj)
             && !matches!(planet.map[p_adj].structure, Some(Structure::Settlement(_)))
         {
-            surrounding_wind_solar += sim.energy_wind_solar;
-            surrounding_hydro_geothermal += sim.energy_hydro_geothermal[p_adj];
+            surrounding_wind_solar += cache.energy_wind_solar;
+            surrounding_hydro_geothermal += cache.energy_hydro_geothermal[p_adj];
         }
     }
     supply[EnergySource::SolarWind as usize] =
-        surrounding_wind_solar * (1.0 - cr) + sim.energy_wind_solar;
+        surrounding_wind_solar * (1.0 - cr) + cache.energy_wind_solar;
     supply[EnergySource::HydroGeothermal as usize] =
-        surrounding_hydro_geothermal * (1.0 - cr) + sim.energy_hydro_geothermal[p];
+        surrounding_hydro_geothermal * (1.0 - cr) + cache.energy_hydro_geothermal[p];
 
     // Calculate fossil fuel & gift energy supply
     let sum_values = sim.civ_sum.get_mut(animal_id);
@@ -238,7 +245,7 @@ pub fn process_settlement_energy(
     };
     sum_eff += remaining
         / (params.sim.energy_efficiency[age][EnergySource::Biomass as usize] * biomass_eff_factor);
-    sim.energy_eff[p] = demand / sum_eff;
+    cache.energy_eff[p] = demand / sum_eff;
 
     // Add waste energy consume
     for src in EnergySource::iter() {

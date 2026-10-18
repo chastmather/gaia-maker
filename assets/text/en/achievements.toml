@@ -1,4 +1,4 @@
-[achivement]
+[achievement]
 grasslands = "First Green"
 forests = "Forester"
 animals = "Animal Keeper"
@@ -24,7 +24,7 @@ deforestation = "Deforestation"
 heavenly-fire = "Heavenly Fire"
 three-way-deadlock = "Three-Way Deadlock"
 
-[achivement.desc]
+[achievement.desc]
 grasslands = "Spread grasslands to cover more than 10 tiles."
 forests = "Spread forests to cover more than 50 tiles."
 animals = "Introduce animal life onto the planet."

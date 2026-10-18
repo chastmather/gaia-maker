@@ -2,7 +2,7 @@ use fnv::FnvHashSet;
 use rand::distr::Distribution;
 use rand::rngs::SmallRng;
 
-use super::achivement::Achivement;
+use super::achievement::Achievement;
 use super::*;
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
@@ -50,20 +50,8 @@ pub struct Sim {
     pub fertility_value_and_effect: Array2d<(f32, f32)>,
     /// Biomass difference in the cycle
     pub diff_biomass: Array2d<f32>,
-    /// The number of working buildings
-    pub working_buildings: fnv::FnvHashMap<BuildingKind, u32>,
-    /// Hydro and geothermal energy source [GJ]
-    pub energy_hydro_geothermal: Array2d<f32>,
     /// Used to sum civilization values
     pub civ_sum: CivSum,
-    /// Wind and solar energy source [GJ]
-    pub energy_wind_solar: f32,
-    /// Civilization domain
-    pub domain: Array2d<Option<(AnimalId, f32)>>,
-    /// Energy efficiency
-    pub energy_eff: Array2d<f32>,
-    /// Settlement congestion rate
-    pub settlement_cr: Array2d<f32>,
     /// Biomass consumption by settlements
     pub biomass_consumption: Array2d<f32>,
     /// Count the number of settlements in war
@@ -71,7 +59,7 @@ pub struct Sim {
     /// War target settlements
     pub war_target_settlements: HashMap<AnimalId, (f32, Coords)>,
     /// New achievements
-    pub new_achievements: FnvHashSet<Achivement>,
+    pub new_achievements: FnvHashSet<Achievement>,
     /// Animal evolution table
     pub animal_evolution_table: AnimalEvolutionTable,
 }
@@ -115,13 +103,7 @@ impl Sim {
             humidity: Array2d::new(size.0, size.1, 0.0),
             fertility_value_and_effect: Array2d::new(size.0, size.1, (0.0, 0.0)),
             diff_biomass: Array2d::new(size.0, size.1, 0.0),
-            working_buildings: HashMap::default(),
-            energy_hydro_geothermal: Array2d::new(size.0, size.1, 0.0),
-            energy_wind_solar: 0.0,
             civ_sum: CivSum::default(),
-            domain: Array2d::new(size.0, size.1, None),
-            energy_eff: Array2d::new(size.0, size.1, 0.0),
-            settlement_cr: Array2d::new(size.0, size.1, 0.0),
             biomass_consumption: Array2d::new(size.0, size.1, 0.0),
             war_counter: FnvHashMap::default(),
             war_target_settlements: HashMap::default(),
@@ -141,6 +123,41 @@ impl Sim {
 
     pub fn coords_converter(&self) -> CoordsConverter {
         CoordsConverter(self.size)
+    }
+}
+
+/// Derived values rebuilt at the start of each cycle.
+///
+/// Every field has exactly one producer and is read only by later stages. They
+/// live outside [`Sim`] so that a stage's dependence on derived data shows up
+/// in its signature.
+#[derive(bevy::prelude::Resource)]
+pub struct CycleCache {
+    /// Civilization domain
+    pub domain: Array2d<Option<(AnimalId, f32)>>,
+    /// Settlement congestion rate
+    pub settlement_cr: Array2d<f32>,
+    /// The number of working buildings
+    pub working_buildings: fnv::FnvHashMap<BuildingKind, u32>,
+    /// Energy efficiency
+    pub energy_eff: Array2d<f32>,
+    /// Hydro and geothermal energy source [GJ]
+    pub energy_hydro_geothermal: Array2d<f32>,
+    /// Wind and solar energy source [GJ]
+    pub energy_wind_solar: f32,
+}
+
+impl CycleCache {
+    pub fn new(planet: &Planet) -> Self {
+        let size = planet.map.size();
+        Self {
+            domain: Array2d::new(size.0, size.1, None),
+            settlement_cr: Array2d::new(size.0, size.1, 0.0),
+            working_buildings: HashMap::default(),
+            energy_eff: Array2d::new(size.0, size.1, 0.0),
+            energy_hydro_geothermal: Array2d::new(size.0, size.1, 0.0),
+            energy_wind_solar: 0.0,
+        }
     }
 }
 

@@ -18,21 +18,34 @@ impl Planet {
         self.map[p].structure.is_none()
     }
 
-    pub fn place(&mut self, p: Coords, structure: Structure, sim: &mut Sim, params: &Params) {
+    pub fn place(
+        &mut self,
+        p: Coords,
+        structure: Structure,
+        sim: &mut Sim,
+        cache: &mut CycleCache,
+        params: &Params,
+    ) {
         assert!(self.placeable(p));
 
         let kind = structure.kind();
         self.map[p].structure = Some(structure);
 
         self.res.material -= params.structures[&kind].building.cost;
-        self.update(sim, params);
+        self.update(sim, cache, params);
     }
 
-    pub fn demolition(&mut self, p: Coords, sim: &mut Sim, params: &Params) -> bool {
+    pub fn demolition(
+        &mut self,
+        p: Coords,
+        sim: &mut Sim,
+        cache: &mut CycleCache,
+        params: &Params,
+    ) -> bool {
         let structure = &mut self.map[p].structure;
         if structure.is_some() && !matches!(structure, Some(Structure::Settlement(_))) {
             *structure = None;
-            self.update(sim, params);
+            self.update(sim, cache, params);
             true
         } else {
             false
@@ -43,6 +56,7 @@ impl Planet {
         &mut self,
         kind: impl Into<SpaceBuildingKind>,
         sim: &mut Sim,
+        cache: &mut CycleCache,
         params: &Params,
     ) {
         let kind = kind.into();
@@ -60,7 +74,7 @@ impl Planet {
                 }
             }
         }
-        self.update(sim, params);
+        self.update(sim, cache, params);
     }
 
     pub fn demolish_space_building(
@@ -68,6 +82,7 @@ impl Planet {
         kind: SpaceBuildingKind,
         n: u32,
         sim: &mut Sim,
+        cache: &mut CycleCache,
         params: &Params,
     ) {
         let building = self.space_building_mut(kind);
@@ -81,7 +96,7 @@ impl Planet {
             building.control = Default::default();
         }
 
-        self.update(sim, params);
+        self.update(sim, cache, params);
     }
 
     pub fn cause_tile_event(
@@ -89,13 +104,14 @@ impl Planet {
         p: Coords,
         kind: TileEventKind,
         sim: &mut Sim,
+        cache: &mut CycleCache,
         params: &Params,
     ) -> bool {
         let cost = params.event.tile_event_costs[&kind];
         if self.res.enough_to_consume(cost) {
             self.res.consume(cost);
             super::tile_event::cause_tile_event(self, p, kind, sim, params);
-            self.update(sim, params);
+            self.update(sim, cache, params);
             true
         } else {
             false

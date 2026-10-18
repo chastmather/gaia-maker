@@ -1,4 +1,3 @@
-use anyhow::Context;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, EnumIter};
@@ -42,7 +41,7 @@ fn on_change(mut er_conf_change: MessageReader<ConfChange>, conf: Option<Res<Con
 
 fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Conf>>) {
     let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
-        .and_then(|data| toml::from_str(&data).context("deserialize conf"))
+        .and_then(|data| anyhow::Context::context(toml::from_str(&data), "deserialize conf"))
     {
         Ok(conf) => conf,
         Err(e) => {

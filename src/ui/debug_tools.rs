@@ -28,6 +28,7 @@ pub fn debug_tools_window(
     mut save_state: ResMut<SaveState>,
     params: Res<Params>,
     sim: Res<Sim>,
+    cache: Res<CycleCache>,
     hover_tile: Query<&HoverTile>,
     (mut current_panel, mut map_panel, mut last_hover_tile): (
         Local<Panel>,
@@ -75,7 +76,7 @@ pub fn debug_tools_window(
             ui.separator();
 
             match *current_panel {
-                Panel::TileInfo => info_ui(ui, &planet, &sim, p),
+                Panel::TileInfo => info_ui(ui, &planet, &sim, &cache, p),
                 Panel::Sim => sim_ui(ui, &mut planet),
                 Panel::Map => map_panel.ui(ui, &mut planet, &mut cursor_mode, &params),
                 Panel::Planet => planet_ui(ui, &mut planet),
@@ -88,8 +89,8 @@ pub fn debug_tools_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, p: Coords) {
-    let tile_debug_info = crate::planet::debug::tile_debug_info(planet, sim, p);
+fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, cache: &CycleCache, p: Coords) {
+    let tile_debug_info = crate::planet::debug::tile_debug_info(planet, sim, cache, p);
     let tile_logs = crate::planet::debug::tile_logs();
 
     egui::Grid::new("tile_info_grid").striped(true).show(ui, |ui| {

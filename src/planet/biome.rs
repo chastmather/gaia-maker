@@ -8,9 +8,15 @@ use super::*;
 const FERTILITY_MAX: f32 = 100.0;
 const FERTILITY_MIN: f32 = 0.0;
 
-pub fn sim_biome(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+pub fn sim_biome(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+) {
     let planet = planet.as_mut();
     let sim = sim.as_mut();
+    let cache = &*cache;
     let size = planet.map.size();
     let map_iter_idx = planet.map.iter_idx();
     let coords_converter = sim.coords_converter();
@@ -158,7 +164,7 @@ pub fn sim_biome(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<P
             diff_to_max * params.sim.base_biomass_decrease_speed
         };
         let diff = (diff - sim.biomass_consumption[p] / density_to_mass).max(-biomass);
-        let diff = if diff > 0.0 && sim.domain[p].is_some() {
+        let diff = if diff > 0.0 && cache.domain[p].is_some() {
             diff * params.sim.biomass_increase_speed_factor_by_settlements
         } else {
             diff

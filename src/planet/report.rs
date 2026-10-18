@@ -102,7 +102,9 @@ pub enum ReportContent {
         pos: Coords,
         animal: AnimalId,
     },
-    EventAchiveCivilization {
+    // Historical name, kept so existing saves with this report still load.
+    #[serde(rename = "EventAchiveCivilization")]
+    EventAchieveCivilization {
         pos: Coords,
         animal: AnimalId,
     },
@@ -162,7 +164,7 @@ impl ReportContent {
     pub fn pos(&self) -> Option<Coords> {
         match self {
             Self::EventAnimalBorn { pos, .. }
-            | Self::EventAchiveCivilization { pos, .. }
+            | Self::EventAchieveCivilization { pos, .. }
             | Self::EventCivilized { pos, .. }
             | Self::EventCivAdvance { pos, .. }
             | Self::EventCivDecadence { pos, .. } => Some(*pos),
