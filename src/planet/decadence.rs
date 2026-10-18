@@ -97,7 +97,7 @@ pub fn sim_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         let (id, age) = {
             let tile = &mut planet.map[p];
             let Some(TileEvent::Decadence { cured }) =
-                tile.tile_events.get_mut(TileEventKind::Decadence)
+                tile.tile_events.find_mut(TileEventKind::Decadence)
             else {
                 continue;
             };

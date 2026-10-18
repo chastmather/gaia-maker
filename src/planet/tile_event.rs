@@ -2,12 +2,16 @@ use super::misc::ConstantDist;
 use super::*;
 use bevy::prelude::{Res, ResMut};
 
-#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize, derive_more::IntoIterator)]
 pub struct TileEvents(smallvec::SmallVec<[TileEvent; 4]>);
 
 impl TileEvents {
+    pub fn has_blocker(&self) -> bool {
+        self.0.iter().any(|t| t.is_blocker())
+    }
+
     pub fn insert(&mut self, tile_event: TileEvent) {
-        if let Some(e) = self.get_mut(tile_event.kind()) {
+        if let Some(e) = self.find_mut(tile_event.kind()) {
             *e = tile_event;
         } else {
             self.0.push(tile_event);
@@ -22,11 +26,11 @@ impl TileEvents {
         self.0.iter().any(|e| e.kind() == kind)
     }
 
-    pub fn get(&self, kind: TileEventKind) -> Option<&TileEvent> {
+    pub fn find(&self, kind: TileEventKind) -> Option<&TileEvent> {
         self.0.iter().find(|e| e.kind() == kind)
     }
 
-    pub fn get_mut(&mut self, kind: TileEventKind) -> Option<&mut TileEvent> {
+    pub fn find_mut(&mut self, kind: TileEventKind) -> Option<&mut TileEvent> {
         self.0.iter_mut().find(|e| e.kind() == kind)
     }
 
@@ -63,7 +67,7 @@ pub fn advance(
             tile_events.retain(|te| !te.is_settlement_event());
         }
 
-        if let Some(TileEvent::Fire) = tile_events.get_mut(TileEventKind::Fire) {
+        if let Some(TileEvent::Fire) = tile_events.find_mut(TileEventKind::Fire) {
             let biomass = tile.biomass;
             let burned_biomass = biomass * params.event.fire_burn_ratio;
             let biomass = biomass - burned_biomass;
@@ -85,7 +89,7 @@ pub fn advance(
         }
 
         if let Some(TileEvent::BlackDust { remaining_cycles }) =
-            tile_events.get_mut(TileEventKind::BlackDust)
+            tile_events.find_mut(TileEventKind::BlackDust)
         {
             let rainfall = tile.rainfall;
             let remaining_cycles_decrease =
@@ -98,7 +102,7 @@ pub fn advance(
         }
 
         if let Some(TileEvent::AerosolInjection { remaining_cycles }) =
-            tile_events.get_mut(TileEventKind::AerosolInjection)
+            tile_events.find_mut(TileEventKind::AerosolInjection)
         {
             *remaining_cycles -= 1;
             if *remaining_cycles == 0 {
@@ -108,7 +112,7 @@ pub fn advance(
         }
 
         if let Some(TileEvent::SolarRay { remaining_cycles }) =
-            tile_events.get_mut(TileEventKind::SolarRay)
+            tile_events.find_mut(TileEventKind::SolarRay)
         {
             sim.new_achievements.insert(Achievement::PlanetSculpting);
             *remaining_cycles -= 1;
@@ -148,7 +152,7 @@ pub fn advance(
 
         if let Some(TileEvent::War {
             i: id, offence_str, ..
-        }) = tile_events.get_mut(TileEventKind::War)
+        }) = tile_events.find_mut(TileEventKind::War)
         {
             if let Some(Structure::Settlement(settlement)) = &mut tile.structure {
                 let (damage, finished) =
@@ -167,7 +171,7 @@ pub fn advance(
         }
 
         if let Some(TileEvent::NuclearExplosion { remaining_cycles }) =
-            tile_events.get_mut(TileEventKind::NuclearExplosion)
+            tile_events.find_mut(TileEventKind::NuclearExplosion)
         {
             let biomass = tile.biomass;
             let burned_biomass = biomass * params.event.nuclear_explosion_biomass_burn_ratio;
@@ -247,7 +251,7 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, param
             moved_counter,
         }) = planet.map[p_prev]
             .tile_events
-            .get(TileEventKind::Vehicle)
+            .find(TileEventKind::Vehicle)
             .copied()
         else {
             continue;

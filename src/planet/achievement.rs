@@ -136,7 +136,7 @@ impl Achievement {
                 planet
                     .map
                     .iter()
-                    .filter(|tile| tile.tile_events.get(TileEventKind::Plague).is_some())
+                    .filter(|tile| tile.tile_events.find(TileEventKind::Plague).is_some())
                     .count()
                     > 1000
             }

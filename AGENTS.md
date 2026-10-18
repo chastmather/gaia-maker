@@ -18,6 +18,18 @@ simulation migration replaces the manual `Planet::advance` dispatcher with Bevy
 systems; further entity/component migration must account for spatial indexing,
 neighbor calculations, shared scratch buffers, and save compatibility.
 
+`src/lib.rs` holds the CLI, application plugins and game state and exposes
+`planet` as the public API; `src/main.rs` is a thin binary that calls
+`gaia_maker::run()`. The split exists so `benches/` can link the simulation:
+Cargo benchmark targets can use a package's library, not its binary.
+
+`Sim` holds long-lived simulation state (climate working set, RNG and
+accumulators). `CycleCache` holds values rebuilt at the start of each cycle:
+`domain`, `settlement_cr`, `working_buildings`, `energy_eff` and the two sparse
+energy fields. Each `CycleCache` field has exactly one producer; read-only
+stages take `Res<CycleCache>`. `Planet::update` takes both because the
+action-time path also rebuilds `domain` and `working_buildings`.
+
 ## Quick Start
 
 Run commands from the repository root:
@@ -25,7 +37,10 @@ Run commands from the repository root:
 - Fetch dependencies: `cargo fetch` (includes Git dependencies).
 - Run the game: `cargo run`.
 - Show command-line options: `cargo run -- --help`.
-- Run tests: `cargo test --bin gaia-maker`.
+- Run tests: `cargo test --lib` (the game logic is a library; `src/main.rs` is a thin entry point).
+- Run benchmarks: `cargo bench --bench sim_cycles`.
+- Regenerate benchmark fixtures: `cargo run --example generate_bench_fixtures`
+  (only when planet generation or the start-planet assets change).
 - Check compilation: `cargo check`.
 - Build a release executable: `cargo build --release`.
 - Format: `cargo fmt --all`.
@@ -39,7 +54,8 @@ outside this checkout; sandbox permissions may be needed for build commands.
 
 ```text
 src/
-├── main.rs           # CLI, application plugins, game state and speed
+├── lib.rs            # CLI, application plugins, game state and speed
+├── main.rs           # Binary entry point
 ├── planet.rs         # Serializable planet model and action-time updates
 ├── planet/           # Physics, ecology, civilizations and simulation schedule
 ├── manage_planet.rs  # Cycle gating, new/load/save/delete, reports and autosave
@@ -52,6 +68,8 @@ src/
 ├── platform/         # Native, WebAssembly and launcher integration
 └── saveload.rs       # Save format and save metadata
 assets/               # RON parameters, TOML configuration/text, images and audio
+benches/              # Criterion benchmark, shared loaders and committed planet fixtures
+examples/             # Benchmark fixture generator
 .cargo/config.toml    # Default asset root for Cargo launches
 .github/workflows/    # Compilation, tests, formatting and Clippy checks
 ```
@@ -63,6 +81,7 @@ assets/               # RON parameters, TOML configuration/text, images and audi
 - **Package Manager / Build Tool**: Cargo with a committed `Cargo.lock`.
 - **Data**: Serde, RON, TOML, MessagePack; `tile-geom` supplies grid geometry.
 - **Tests**: Rust unit tests inside source modules; headless Bevy apps/worlds.
+- **Benchmarks**: Criterion (`cargo bench`); fixtures are committed MessagePack planets.
 - **Lint / Format**: Clippy and rustfmt with root configuration files.
 
 ## Conventions
@@ -84,10 +103,14 @@ assets/               # RON parameters, TOML configuration/text, images and audi
 | File | Purpose |
 |------|---------|
 | `src/planet/simulation.rs` | Shared Bevy schedule and ordered cycle stages |
-| `src/planet/sim.rs` | Simulation scratch buffers, RNG and spatial conversion |
+| `src/planet/sim.rs` | Simulation state, `CycleCache`, RNG and spatial conversion |
 | `src/planet/new.rs` | Map generation, initial conditions and headless warm-up |
 | `src/planet/defs.rs` | Simulation types and parameter schema |
 | `src/manage_planet.rs` | Simulation timing and save/load lifecycle |
+| `benches/sim_cycles.rs` | Criterion cycle benchmark, one case per pre-built planet |
+| `benches/common/mod.rs` | Asset/fixture loading shared by the benchmark and generator |
+| `benches/fixtures/*.msgpack` | Committed deterministic `Planet` fixtures |
+| `examples/generate_bench_fixtures.rs` | Regenerates fixtures from `assets/start_planets` |
 | `assets/planet.params.ron` | Default physics, events and start parameters |
 | `assets/biomes/list.biomes.ron` | Biome attributes required by simulation |
 | `assets/structures/list.structures.ron` | Structure and building attributes |
@@ -106,10 +129,47 @@ assets/               # RON parameters, TOML configuration/text, images and audi
 ### Running Tests
 
 ```bash
-cargo test --bin gaia-maker
-cargo test --bin gaia-maker warmup_and_headless_cycles
-cargo test --bin gaia-maker gameplay_gates_cycles
+cargo test --lib
+cargo test --lib warmup_and_headless_cycles
+cargo test --lib gameplay_gates_cycles
 ```
+
+### Running Benchmarks
+
+The crate is a library plus a thin binary so `benches/` can link the shared
+simulation code. `benches/sim_cycles.rs` uses Criterion with `harness = false`.
+
+```bash
+cargo bench --bench sim_cycles
+```
+
+Each pre-built start planet in `assets/start_planets/` is a separate case
+(`planet/<id>`). Planets are loaded from committed MessagePack fixtures in
+`benches/fixtures/`, not generated at run time, so every run starts from a
+byte-identical state. `Sim::rng` is seeded with a fixed `SIM_SEED`.
+
+To compare a change:
+
+```bash
+cargo bench --bench sim_cycles -- --save-baseline before   # baseline revision
+cargo bench --bench sim_cycles -- --baseline before        # changed revision
+```
+
+Regenerate the fixtures only when planet generation or the start-planet assets
+change:
+
+```bash
+cargo run --example generate_bench_fixtures
+```
+
+Commit the regenerated files. The benchmark and the generator share
+`benches/common/mod.rs`. The benchmark reads `assets/animals` and
+`benches/fixtures` relative to the package root, so run Cargo from there.
+
+One entropy source remains: `process_biome_transition` creates a fresh
+OS-seeded RNG per tile (`src/planet/biome.rs`), so trajectories after the first
+cycle can still differ between runs. The fixtures and seeded `Sim::rng` remove
+the dominant cross-run variance.
 
 ### Debugging
 
@@ -144,3 +204,10 @@ and execute sequentially; more worker threads do not make this chain parallel.
   assets are separate from this checkout; observe the README licensing terms.
 - CI runs `cargo check`, `cargo test`, `cargo fmt --all -- --check`, and
   `cargo clippy -- -D warnings`.
+- Benchmark fixtures embed a serialized `Planet`. If `Planet`'s serde layout or
+  planet generation changes, regenerate `benches/fixtures`; otherwise the bench
+  fails to deserialize them.
+- `assets/start_planets/*` are parameter presets, not height maps. Terrain is
+  still Perlin-generated unless a fixture supplies `height_map`.
+- Simulation performance work should use the fixtures for a before/after
+  comparison rather than timing a single run.

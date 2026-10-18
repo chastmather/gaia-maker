@@ -99,7 +99,7 @@ pub fn sim_civs(
         let dn = params.sim.base_pop_growth_speed * settlement.pop * (1.0 - settlement.pop / cap);
 
         let dn = if dn > 0.0 {
-            if !settlement_blocked_by_tile_event(&planet.map[pos].tile_events) {
+            if !planet.map[pos].tile_events.has_blocker() {
                 let control = planet
                     .civs
                     .get(&animal_id)
@@ -255,7 +255,7 @@ fn spread_settlement(
             continue;
         };
         if !animal_attr.habitat.match_biome(planet.map[q].biome)
-            || settlement_blocked_by_tile_event(&planet.map[q].tile_events)
+            || planet.map[q].tile_events.has_blocker()
         {
             continue;
         }
@@ -290,6 +290,8 @@ fn spread_settlement(
         }));
     }
 }
+
+impl TileEvents {}
 
 fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params: &Params) {
     let age = settlement.age as usize;
@@ -470,19 +472,19 @@ pub fn civilize_animal(
     }
 }
 
-type SettlementBlockedByTileEventFn = fn(tile_events: &TileEvents) -> bool;
-
-fn settlement_blocked_by_tile_event(tile_events: &TileEvents) -> bool {
-    tile_events.list().iter().any(|tile_event| match tile_event {
-        TileEvent::Fire
-        | TileEvent::BlackDust { .. }
-        | TileEvent::War { .. }
-        | TileEvent::NuclearExplosion { .. }
-        | TileEvent::VolcanicEruption { .. }
-        | TileEvent::SolarRay { .. } => true,
-        TileEvent::Plague { cured, .. } => !cured,
-        _ => false,
-    })
+impl TileEvent {
+    pub fn is_blocker(&self) -> bool {
+        match self {
+            TileEvent::Fire
+            | TileEvent::BlackDust { .. }
+            | TileEvent::War { .. }
+            | TileEvent::NuclearExplosion { .. }
+            | TileEvent::VolcanicEruption { .. }
+            | TileEvent::SolarRay { .. } => true,
+            TileEvent::Plague { cured, .. } => !cured,
+            _ => false,
+        }
+    }
 }
 
 impl Settlement {

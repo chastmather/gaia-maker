@@ -353,7 +353,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     for p_prev in planet.map.iter_idx() {
         let tile = &mut planet.map[p_prev];
         let Some(TileEvent::Troop { id, str, dest, age }) =
-            tile.tile_events.get(TileEventKind::Troop).copied()
+            tile.tile_events.find(TileEventKind::Troop).copied()
         else {
             continue;
         };
@@ -397,7 +397,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                     i,
                     offence,
                     offence_str,
-                }) = &tile.tile_events.get(TileEventKind::War)
+                }) = &tile.tile_events.find(TileEventKind::War)
                 {
                     let (offence, offence_str) = if *offence == troop_id {
                         // Merge troop
@@ -424,7 +424,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                 }
             } else {
                 let (id, age, dest, str) = if let Some(TileEvent::Troop { id, age, str, dest }) =
-                    &tile.tile_events.get(TileEventKind::Troop)
+                    &tile.tile_events.find(TileEventKind::Troop)
                 {
                     if *id == troop_id {
                         // Merge troop

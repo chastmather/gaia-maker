@@ -30,7 +30,7 @@ pub fn sim_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
         }
 
         if let Some(TileEvent::Exodus { remaining_cycles }) =
-            planet.map[p].tile_events.get_mut(TileEventKind::Exodus)
+            planet.map[p].tile_events.find_mut(TileEventKind::Exodus)
         {
             *remaining_cycles -= 1;
 

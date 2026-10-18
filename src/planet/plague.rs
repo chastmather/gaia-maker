@@ -68,7 +68,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
             target_pop,
         }) = planet.map[p]
             .tile_events
-            .get_mut(TileEventKind::Plague)
+            .find_mut(TileEventKind::Plague)
             .copied()
         else {
             if settlement.age >= CivilizationAge::Industrial

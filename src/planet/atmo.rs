@@ -26,7 +26,7 @@ static GAS_MOLECULAR_WEIGHT: LazyLock<FnvHashMap<GasKind, f32>> = LazyLock::new(
 
 const AEROSOL_EQUILIBRIUM_TARGET: f32 = 1.0;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(bevy::prelude::Resource, Clone, Debug, Serialize, Deserialize)]
 pub struct Atmosphere {
     atm: f32,
     /// Gases mass [Mt]
@@ -79,7 +79,7 @@ impl Atmosphere {
     }
 
     pub fn set_mass(&mut self, kind: GasKind, value: f32) {
-        *self.mass.get_mut(&kind).unwrap() = value as f64;
+        *self.mass.get_mut(&kind).unwrap() = value as f64
     }
 
     pub fn add(&mut self, kind: GasKind, value: impl Into<f64>) {

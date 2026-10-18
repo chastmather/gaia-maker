@@ -22,7 +22,7 @@ pub fn advance_geological_event(planet: &mut Planet, sim: &mut Sim, params: &Par
             power,
         }) = planet.map[p]
             .tile_events
-            .get_mut(TileEventKind::VolcanicEruption)
+            .find_mut(TileEventKind::VolcanicEruption)
         {
             *remaining_cycles -= 1;
 
