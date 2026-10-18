@@ -27,7 +27,7 @@ where
     T: Send,
     R: Send + 'static,
 {
-    let width = data.sides().0 as usize;
+    let width = data.sides().0;
     if width == 0 {
         return Vec::new();
     }
@@ -40,7 +40,7 @@ where
     T: Sync,
     R: Send + 'static,
 {
-    let width = data.sides().0 as usize;
+    let width = data.sides().0;
     if width == 0 {
         return Vec::new();
     }
@@ -62,7 +62,7 @@ where
 {
     let size = a.sides();
     assert_eq!(b.sides(), size, "map_rows_mut2: size mismatch");
-    let width = size.0 as usize;
+    let width = size.0;
     if width == 0 || size.1 == 0 {
         return Vec::new();
     }

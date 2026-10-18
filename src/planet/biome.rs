@@ -205,7 +205,7 @@ fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
     let cycles = planet.cycles;
     let seed = sim.seed;
     let before_start = sim.before_start;
-    let width = planet.map.sides().0 as usize;
+    let width = planet.map.sides().0;
 
     let _ = super::par::map_rows_mut(&mut planet.map, |y, row| {
         for (x, tile) in row.iter_mut().enumerate() {

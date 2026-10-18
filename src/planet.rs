@@ -32,22 +32,24 @@ mod water;
 
 pub mod debug;
 
-pub use self::achievement::{ACHIEVEMENTS, Achievement, check_achievements};
-pub use self::atmo::Atmosphere;
-use self::civ::Civs;
-pub use self::defs::*;
-pub use self::event::*;
-pub use self::report::*;
-pub use self::requirement::Requirement;
-pub use self::resources::*;
-pub use self::sim::{CoordsConverter, CycleCache, Sim};
+pub use achievement::{ACHIEVEMENTS, Achievement, check_achievements};
+pub use atmo::Atmosphere;
+use civ::Civs;
+pub use defs::*;
+pub use event::*;
+pub use report::*;
+pub use requirement::Requirement;
+pub use resources::*;
+pub use sim::{CoordsConverter, CycleCache, Sim};
 #[cfg(test)]
-pub(crate) use self::simulation::test_params;
-pub use self::simulation::{PlanetSimulation, PlanetStage, SimulationPlugin};
-pub use self::stat::{Record, Stat};
-pub use self::tile_event::TileEvents;
-pub use self::water::*;
+pub(crate) use simulation::test_params;
+pub use simulation::{PlanetSimulation, PlanetStage, SimulationPlugin};
+pub use stat::{Record, Stat};
+pub use tile_event::TileEvents;
+pub use water::*;
 
+use bevy::prelude::{Deref, DerefMut};
+use derive_more::From;
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
 use misc::SymmetricalLinearDist;
@@ -104,12 +106,13 @@ pub struct Building {
     pub control: BuildingControlValue,
 }
 
-impl Building {
-    fn enabled(&self) -> usize {
-        match self.control {
-            BuildingControlValue::AlwaysEnabled => self.n,
-            BuildingControlValue::IncreaseRate(_) => self.n,
-        }
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource, Deref, DerefMut, From)]
+#[serde(transparent)]
+pub struct PlanetMap<T>(Array2d<T>);
+
+impl<T> PlanetMap<T> {
+    pub fn place(&mut self, p: Coords, new: T) {
+        self[p] = new
     }
 }
 
@@ -126,7 +129,7 @@ pub struct Planet {
     pub basics: Basics,
     pub state: State,
     pub res: Resources,
-    pub map: Array2d<Tile>,
+    pub map: PlanetMap<Tile>,
     pub atmo: Atmosphere,
     pub water: Water,
     pub space_buildings: FnvHashMap<SpaceBuildingKind, Building>,
@@ -147,8 +150,8 @@ impl Planet {
         self.res.reset_before_update();
         self.reset_solar_multiplier();
 
-        self::civ_energy::update_civ_domain(self, sim, cache);
-        self::buildings::update(self, cache, params);
+        civ_energy::update_civ_domain(self, sim, cache);
+        buildings::update(self, cache, params);
 
         self.apply_solar_multiplier();
 

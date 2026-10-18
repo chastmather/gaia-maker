@@ -45,7 +45,7 @@ impl Requirement {
                         tile.structure.as_ref().map(|structure| structure.kind()) == Some(*kind)
                     })
                     .count()
-                    >= *n as usize
+                    >= *n
             }
             Self::SpaceBuildingBuilt { kind, n } => planet.space_building(*kind).n >= *n,
             Self::BiomeTiles { biomes, n } => {
@@ -54,7 +54,7 @@ impl Requirement {
                     .iter()
                     .filter(|tile| biomes.contains(&tile.biome))
                     .count()
-                    >= *n as usize
+                    >= *n
             }
             Self::PartialPressureHigherThan { kind, value } => {
                 planet.atmo.partial_pressure(*kind) >= *value
@@ -65,7 +65,7 @@ impl Requirement {
                     .iter()
                     .filter(|tile| tile.animal.iter().any(|animal| animal.is_some()))
                     .count()
-                    >= *n as usize
+                    >= *n
             }
             Self::Settlements { n, animal_id } => {
                 planet
@@ -84,7 +84,7 @@ impl Requirement {
                         }
                     })
                     .count()
-                    >= *n as usize
+                    >= *n
             }
             Self::CivPopGrowthAdjust { range } => {
                 for civ in planet.civs.values() {

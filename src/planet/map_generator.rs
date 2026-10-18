@@ -42,13 +42,13 @@ fn from_height_map(conf: &GenConf) -> Option<Array2d<f32>> {
     if conf.height_map.is_empty() {
         return None;
     }
-    if conf.height_map.len() != (conf.w * conf.h) as usize {
+    if conf.height_map.len() != (conf.w * conf.h) {
         log::warn!("invalid length height_map");
         return None;
     }
 
     Some(Array2d::from_fn(conf.w, conf.h, |(x, y)| {
         let i = x + conf.w * y;
-        conf.height_map[i as usize]
+        conf.height_map[i]
     }))
 }

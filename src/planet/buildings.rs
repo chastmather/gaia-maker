@@ -148,7 +148,7 @@ fn update_working_buildings(
     working_buildings.clear();
 
     for kind in SpaceBuildingKind::iter() {
-        let n = planet.space_building(kind).enabled();
+        let n = planet.space_building(kind).n;
         working_buildings.insert(BuildingKind::Space(kind), n);
     }
 

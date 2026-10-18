@@ -18,6 +18,7 @@ impl Planet {
         for (p, height) in height_map.iter_with_idx() {
             map[p].height = *height;
         }
+        let map = map.into();
 
         let mut planet = Planet {
             cycles: 0,

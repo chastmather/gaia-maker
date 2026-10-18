@@ -303,7 +303,7 @@ fn map_img(
         .collect();
 
     egui::ColorImage {
-        size: [(w * m) as usize, (h * m) as usize],
+        size: [w * m, h * m],
         source_size: egui::vec2((w * m) as f32, (h * m) as f32),
         pixels,
     }
@@ -324,7 +324,7 @@ impl Legend {
             .iter()
             .enumerate()
             .map(|(i, colors)| {
-                let w = colors.len() as usize;
+                let w = colors.len();
                 let pixels = RectIter::new((0, 0), (w - 1, h - 1))
                     .map(|coords| {
                         let color = colors[coords.0 as usize].to_srgba();
@@ -337,7 +337,7 @@ impl Legend {
                     })
                     .collect();
                 let image = egui::ColorImage {
-                    size: [w as usize, h as usize],
+                    size: [w, h],
                     source_size: egui::vec2(w as f32, h as f32),
                     pixels,
                 };
