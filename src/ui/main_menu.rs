@@ -55,7 +55,7 @@ pub fn main_menu(
     ),
     params: Res<Params>,
     save_state: Res<SaveState>,
-    (mut conf, mut ew_conf_change): (ResMut<Config>, MessageWriter<ConfigChange>),
+    (mut conf, mut commands): (ResMut<Config>, Commands),
     mut app_exit_events: MessageWriter<AppExit>,
     (mut state, mut save_load_state): (ResMut<MainMenuState>, ResMut<SaveLoadWindowState>),
     mut logo_visibility: Query<&mut Visibility, With<crate::title_screen::TitleScreenLogo>>,
@@ -111,7 +111,7 @@ pub fn main_menu(
                         {
                             conf.lang = lang;
                             crate::text_assets::set_lang(lang);
-                            ew_conf_change.write_default();
+                            commands.trigger(ConfigChange);
                             state.new_planet.name = t!("new-planet");
                         }
                     });

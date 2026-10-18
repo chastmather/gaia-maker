@@ -94,21 +94,20 @@ impl Plugin for ManagePlanetPlugin {
 }
 
 fn load_global_data(mut command: Commands) {
-    let global_data =
-        match crate::platform::read_data_file(GLOBAL_DATA_FILE_NAME).and_then(|data| {
-            anyhow::Context::context(serde_json::from_str(&data), "deserialize global data")
-        }) {
-            Ok(global_data) => global_data,
-            Err(e) => {
-                log::warn!("cannot load global data: {:?}", e);
-                let global_data = GlobalData::default();
-                let s = serde_json::to_string(&global_data).unwrap();
-                if let Err(e) = crate::platform::write_data_file(GLOBAL_DATA_FILE_NAME, &s) {
-                    log::error!("cannot write global data: {:?}", e);
-                }
-                global_data
+    let global_data = match crate::platform::read_data_file(GLOBAL_DATA_FILE_NAME)
+        .and_then(|data| serde_json::from_str(&data).context("deserialize global data"))
+    {
+        Ok(global_data) => global_data,
+        Err(e) => {
+            log::warn!("cannot load global data: {:?}", e);
+            let global_data = GlobalData::default();
+            let s = serde_json::to_string(&global_data).unwrap();
+            if let Err(e) = crate::platform::write_data_file(GLOBAL_DATA_FILE_NAME, &s) {
+                log::error!("cannot write global data: {:?}", e);
             }
-        };
+            global_data
+        }
+    };
     command.insert_resource(global_data);
 }
 

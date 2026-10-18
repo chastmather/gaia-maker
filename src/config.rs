@@ -15,33 +15,28 @@ pub struct ConfigLoadSystemSet;
 
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ConfigChange>()
-            .add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Config>::new(&[
-                "conf.toml",
-            ]))
-            .add_systems(Update, on_change)
-            .add_systems(
-                OnExit(GameState::AssetLoading),
-                load_conf.in_set(ConfigLoadSystemSet),
-            );
+        app.add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Config>::new(&[
+            "conf.toml",
+        ]))
+        .add_observer(on_change)
+        .add_systems(
+            OnExit(GameState::AssetLoading),
+            load_conf.in_set(ConfigLoadSystemSet),
+        );
     }
 }
 
-fn on_change(mut er_conf_change: MessageReader<ConfigChange>, conf: Option<Res<Config>>) {
-    if let Some(conf) = conf
-        && er_conf_change.read().last().is_some()
-    {
-        let conf = toml::to_string(&*conf).unwrap();
-        if let Err(e) = crate::platform::write_data_file(CONF_FILE_NAME, &conf) {
-            log::error!("cannot save conf: {}", e);
-        }
-        log::info!("conf saved");
+fn on_change(_: On<ConfigChange>, If(config): If<Res<Config>>) {
+    let config = toml::to_string(&*config).unwrap();
+    if let Err(e) = crate::platform::write_data_file(CONF_FILE_NAME, &config) {
+        log::error!("cannot save conf: {}", e);
     }
+    log::info!("conf saved");
 }
 
 fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Config>>) {
     let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
-        .and_then(|data| anyhow::Context::context(toml::from_str(&data), "deserialize conf"))
+        .and_then(|data| toml::from_str(&data).context("deserialize config"))
     {
         Ok(conf) => conf,
         Err(e) => {
@@ -99,7 +94,7 @@ pub enum HighLow3 {
     High,
 }
 
-#[derive(Clone, Copy, Debug, Message)]
+#[derive(Clone, Copy, Debug, Event)]
 pub struct ConfigChange;
 
 impl Default for ConfigChange {

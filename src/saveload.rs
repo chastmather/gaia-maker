@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::io::Read;
 
-use anyhow::Result;
+use bevy::prelude::Result;
 use byteorder::ReadBytesExt;
 use bytes::BufMut;
 use regex::Regex;

@@ -1,6 +1,6 @@
 use std::{io::Write, path::PathBuf, sync::Arc};
 
-use anyhow::{Context, Result, anyhow};
+use bevy::prelude::{ContextExt, Result};
 
 use crate::{config::Config, saveload::SavedTime};
 
@@ -27,23 +27,20 @@ fn find_data_dir() -> Option<std::path::PathBuf> {
 
 /// Read file under the data directory
 pub fn read_data_file(file_name: &str) -> Result<String> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     std::fs::read_to_string(data_dir.join(file_name)).with_context(|| format!("read {file_name}"))
 }
 
 /// Write string data to a file under the data directory
 pub fn write_data_file(file_name: &str, content: &str) -> Result<()> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     std::fs::create_dir_all(data_dir)?;
     std::fs::write(data_dir.join(file_name), content)?;
     Ok(())
 }
 
 pub fn write_savefile(dir_name: &str, file_name: &str, data: &[u8]) -> Result<()> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     let save_dir_path = data_dir.join("saves").join(dir_name);
     std::fs::create_dir_all(&save_dir_path)?;
     let file_path = save_dir_path.join(file_name);
@@ -58,8 +55,7 @@ pub fn write_savefile(dir_name: &str, file_name: &str, data: &[u8]) -> Result<()
 }
 
 pub fn read_savefile(dir_name: &str, file_name: &str) -> Result<impl std::io::Read> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     let save_dir_path = data_dir.join("saves").join(dir_name);
     let file_path = save_dir_path.join(file_name);
 
@@ -72,8 +68,7 @@ pub fn read_savefile(dir_name: &str, file_name: &str) -> Result<impl std::io::Re
 }
 
 pub fn delete_savefile(dir_name: &str, file_name: &str) -> Result<()> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     let save_dir_path = data_dir.join("saves").join(dir_name);
     let file_path = save_dir_path.join(file_name);
     std::fs::remove_file(&file_path)
@@ -82,8 +77,7 @@ pub fn delete_savefile(dir_name: &str, file_name: &str) -> Result<()> {
 }
 
 pub fn delete_save_sub_dir(dir_name: &str) -> Result<()> {
-    let data_dir =
-        crate::platform::data_dir().ok_or_else(|| anyhow!("cannot get data directory path"))?;
+    let data_dir = crate::platform::data_dir().context("cannot get data directory path")?;
     let save_dir_path = data_dir.join("saves").join(dir_name);
     std::fs::remove_dir_all(&save_dir_path)
         .with_context(|| format!("remove \"{}\"", save_dir_path.display()))?;
@@ -92,7 +86,7 @@ pub fn delete_save_sub_dir(dir_name: &str) -> Result<()> {
 
 pub fn save_sub_dirs() -> Result<Vec<(SavedTime, String)>> {
     let saves_dir_path = crate::platform::data_dir()
-        .ok_or_else(|| anyhow!("cannot get data directory path"))?
+        .context("cannot get data directory path")?
         .join("saves");
     let mut dirs = Vec::new();
 
@@ -142,7 +136,7 @@ pub fn save_sub_dirs() -> Result<Vec<(SavedTime, String)>> {
 
 pub fn save_sub_dir_files(dir_name: &str) -> Result<Vec<String>> {
     let dir_path = crate::platform::data_dir()
-        .ok_or_else(|| anyhow!("cannot get data directory path"))?
+        .context("cannot get data directory path")?
         .join("saves")
         .join(dir_name);
     let mut files = Vec::new();
@@ -196,7 +190,7 @@ pub fn window_close() {}
 pub fn window_resize(
     mut er: bevy::prelude::MessageReader<bevy::window::WindowResized>,
     mut conf: Option<bevy::prelude::ResMut<Config>>,
-    mut ew_conf_change: bevy::prelude::MessageWriter<crate::config::ConfigChange>,
+    mut commands: bevy::prelude::Commands,
 ) {
     let Some(e) = er.read().last() else {
         return;
@@ -210,7 +204,7 @@ pub fn window_resize(
         size: (e.width as u32, e.height as u32),
         maximized,
     });
-    ew_conf_change.write_default();
+    commands.trigger(crate::config::ConfigChange);
 }
 
 impl super::PreferredWindowResolution {

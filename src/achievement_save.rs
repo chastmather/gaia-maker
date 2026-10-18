@@ -49,16 +49,12 @@ fn load_unlocked_achievement(mut command: Commands) {
     match crate::platform::read_data_file(ACHIEVEMENT_FILE_NAME)
         .or_else(|_| crate::platform::read_data_file(LEGACY_ACHIEVEMENT_FILE_NAME))
         .and_then(|data| {
-            anyhow::Context::context(
-                base64::prelude::BASE64_STANDARD.decode(data),
-                "invalid achievement data",
-            )
+            base64::prelude::BASE64_STANDARD
+                .decode(data)
+                .context("invalid achievement data")
         })
         .and_then(|data| {
-            anyhow::Context::context(
-                rmp_serde::from_slice::<Vec<u16>>(&data),
-                "deserialize achievement data",
-            )
+            rmp_serde::from_slice::<Vec<u16>>(&data).context("deserialize achievement data")
         }) {
         Ok(achievement_data) => {
             for achievement_number in achievement_data {

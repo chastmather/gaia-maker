@@ -13,7 +13,7 @@ pub fn preferences_window(
     mut wos: ResMut<WindowsOpenState>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut conf: ResMut<Config>,
-    mut ew_conf_change: MessageWriter<ConfigChange>,
+    mut commands: Commands,
     mut se_player: SoundEffectPlayer,
 ) {
     if !wos.preferences {
@@ -83,6 +83,6 @@ pub fn preferences_window(
     occupied_screen_space.push_egui_window_rect(rect);
 
     if *conf != conf_before_change {
-        ew_conf_change.write_default();
+        commands.trigger(ConfigChange);
     }
 }

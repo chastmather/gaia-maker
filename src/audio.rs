@@ -103,7 +103,7 @@ impl Plugin for GameAudioPlugin {
                 OnExit(GameState::AssetLoading),
                 init_volume.after(ConfigLoadSystemSet),
             )
-            .add_systems(Update, on_conf_change.run_if(in_state(GameState::Running)))
+            .add_observer(on_conf_change)
             .add_systems(
                 Update,
                 check_main_menu_bgm.run_if(in_state(GameState::MainMenu)),
@@ -316,15 +316,13 @@ fn init_volume(
 }
 
 fn on_conf_change(
-    mut er_conf_change: MessageReader<ConfigChange>,
+    _: On<ConfigChange>,
     conf: Res<Config>,
     channel_music: Res<AudioChannel<MainTrack>>,
     channel_se: Res<AudioChannelSE>,
 ) {
-    if er_conf_change.read().last().is_some() {
-        channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
-        channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
-    }
+    channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
+    channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
 }
 
 impl MusicList {
