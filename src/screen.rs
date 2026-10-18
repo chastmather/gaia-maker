@@ -83,7 +83,6 @@ impl Plugin for ScreenPlugin {
                     .run_if(in_state(GameState::Running))
                     .after(GameSystemSet::UpdateHoverTile),
             )
-            .add_systems(Update, crate::platform::window_resize)
             .add_systems(Update, keyboard_input.run_if(in_state(GameState::Running)));
     }
 }
@@ -476,17 +475,19 @@ fn on_resize(
     camera_query: Query<(&Projection, &Transform)>,
     screen: Res<OccupiedScreenSpace>,
 ) {
-    for _ in er.read() {
-        let transform = camera_query.single().unwrap().1;
-        let mut translation = transform.translation.xy();
-
-        let d = Vec2::new(
-            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
-        ) / 2.0;
-        translation += d;
-        ew_centering.write(Centering::new(translation));
+    if er.read().last().is_none() {
+        return;
     }
+
+    let transform = camera_query.single().unwrap().1;
+    let mut translation = transform.translation.xy();
+
+    let d = Vec2::new(
+        (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+        (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+    ) / 2.0;
+    translation += d;
+    ew_centering.write(Centering::new(translation));
 }
 
 fn keyboard_input(

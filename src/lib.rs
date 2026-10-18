@@ -62,22 +62,22 @@ pub fn run() {
     }
     crate::platform::window_open();
 
+    let config = config::Config::load();
+
     let mut window = Window {
         title: APP_NAME.into(),
         present_mode: PresentMode::Fifo,
         canvas: Some("#game-screen".into()),
         ..default()
     };
-    match crate::platform::PreferredWindowResolution::get() {
-        platform::PreferredWindowResolution::Size(w, h) => {
-            window.resolution = WindowResolution::new(w, h);
-        }
-        platform::PreferredWindowResolution::Maximized => {
-            window.set_maximized(true);
-        }
+    let preferred = platform::PreferredWindowResolution::get(&config);
+    window.resolution = WindowResolution::new(preferred.size.0, preferred.size.1);
+    if preferred.maximized {
+        window.set_maximized(true);
     }
 
     App::new()
+        .insert_resource(config)
         .add_plugins(AssetPlugin)
         .add_plugins(
             DefaultPlugins

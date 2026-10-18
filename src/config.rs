@@ -2,32 +2,30 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, EnumIter};
 
-use crate::GameState;
-use crate::{assets::UiAssets, text_assets::Lang};
+use crate::text_assets::Lang;
 
 pub const CONF_FILE_NAME: &str = "conf.toml";
+
+const DEFAULT_CONF: &str = include_str!("../assets/default.conf.toml");
 
 #[derive(Clone, Copy, Debug)]
 pub struct ConfigPlugin;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
-pub struct ConfigLoadSystemSet;
-
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Config>::new(&[
-            "conf.toml",
-        ]))
-        .add_systems(Update, on_change.run_if(resource_changed::<Config>))
-        .add_systems(
-            OnExit(GameState::AssetLoading),
-            load_configs.in_set(ConfigLoadSystemSet),
+        app.init_resource::<Config>().add_systems(
+            Update,
+            (
+                crate::platform::window_resize,
+                on_change.run_if(resource_changed::<Config>),
+            )
+                .chain(),
         );
     }
 }
 
 fn on_change(conf: Res<Config>) {
-    // `load_conf` inserting the resource also counts as a change; don't rewrite it.
+    // `init_resource` inserting the resource also counts as a change; don't rewrite it.
     if conf.is_added() {
         return;
     }
@@ -39,26 +37,11 @@ fn on_change(conf: Res<Config>) {
     log::info!("conf saved");
 }
 
-fn load_configs(mut command: Commands, ui_assets: Res<UiAssets>, config: Res<Assets<Config>>) {
-    let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
-        .and_then(|data| toml::from_str(&data).context("deserialize config error"))
-    {
-        Ok(conf) => conf,
-        Err(e) => {
-            log::info!("cannot load config: {}", e);
-            config.get(&ui_assets.default_conf).unwrap().clone()
-        }
-    };
-    let conf = crate::platform::modify_conf(conf);
-    crate::text_assets::set_lang(conf.lang);
-    command.insert_resource(conf);
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Asset, Resource, TypePath)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
 pub struct Config {
     pub lang: Lang,
     pub camera_move_speed: f32,
-    pub ui: UiConf,
+    pub ui: UiConfig,
     pub autosave_enabled: bool,
     pub autosave_cycle_duration: u64,
     pub autosave_max_files: usize,
@@ -70,20 +53,42 @@ pub struct Config {
     pub bgm_volume: u8,
     pub slow_speed_sim_duration_ms: u64,
     pub medium_speed_sim_duration_ms: u64,
-    pub window: Option<WindowConf>,
+    pub window: Option<WindowConfig>,
+}
+
+impl Config {
+    pub fn load() -> Self {
+        let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
+            .and_then(|data| toml::from_str(&data).context("deserialize config error"))
+        {
+            Ok(conf) => conf,
+            Err(e) => {
+                log::info!("cannot load config: {}", e);
+                toml::from_str(DEFAULT_CONF).expect("invalid default config")
+            }
+        };
+        let conf = crate::platform::modify_conf(conf);
+        crate::text_assets::set_lang(conf.lang);
+        conf
+    }
+}
+
+impl FromWorld for Config {
+    fn from_world(_world: &mut World) -> Self {
+        Self::load()
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Reflect)]
-pub struct UiConf {
+pub struct UiConfig {
     pub scale_factor: f32,
     pub font_scale: f32,
     pub reports_in_list: usize,
     pub min_sidebar_width: f32,
 }
 
-#[derive(Clone, PartialEq, Debug)]
-#[derive(Serialize, Deserialize, Asset, Resource, TypePath)]
-pub struct WindowConf {
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct WindowConfig {
     pub size: (u32, u32),
     #[serde(default)]
     pub maximized: bool,

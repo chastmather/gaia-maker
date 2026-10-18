@@ -4,12 +4,13 @@ use crate::{GameState, assets::*};
 use crate::{GameSystemSet, planet::*};
 use arrayvec::ArrayVec;
 use bevy::prelude::*;
-use geom::{Array2d, Coords, Direction, RectIter};
+use geom::{Coords, Direction, RectIter};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug)]
 pub struct DrawPlugin;
 
-#[derive(Clone, Copy, Default, Debug, Resource, Message)]
+#[derive(Clone, Copy, Default, Debug, Resource)]
 pub struct UpdateDraw {
     need_update: bool,
 }
@@ -46,7 +47,7 @@ enum AnimatedTextureSpeed {
     Slow,
 }
 
-#[derive(Debug, Component)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Component)]
 struct AnimatedTexture {
     speed: AnimatedTextureSpeed,
     n_frame: u8,
@@ -66,15 +67,13 @@ const CORNER_PIECE_GRID: [(usize, usize); 4] = [(0, 1), (0, 0), (1, 0), (1, 1)];
 
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<UpdateDraw>()
-            .init_resource::<UpdateDraw>()
+        app.init_resource::<UpdateDraw>()
             .init_resource::<DisplayOpts>()
-            .init_resource::<LayeredTexMap>()
             .init_resource::<AnimationCounter>()
             .add_systems(
                 Update,
                 (
-                    (update_layered_tex_map, spawn_map_textures).chain(),
+                    spawn_map_textures,
                     spawn_structure_textures,
                     spawn_animal_textures,
                     spawn_tile_animation_textures,
@@ -93,95 +92,98 @@ impl Plugin for DrawPlugin {
     }
 }
 
-#[derive(Resource)]
-pub struct LayeredTexMap {
-    biome: Array2d<ArrayVec<Biome, 9>>,
-}
+type TileKey = (i32, i32);
 
-impl Default for LayeredTexMap {
-    fn default() -> Self {
-        LayeredTexMap {
-            biome: Array2d::new(1, 1, ArrayVec::new()),
-        }
-    }
-}
-
-fn update_layered_tex_map(
-    update_draw: Res<UpdateDraw>,
-    params: Res<Params>,
-    planet: Res<Planet>,
-    mut ltm: ResMut<LayeredTexMap>,
+fn despawn_stale<K: Copy + Eq + std::hash::Hash, T>(
+    commands: &mut Commands,
+    drawn: &mut HashMap<K, T>,
+    seen: &HashSet<K>,
+    mut despawn: impl FnMut(&mut Commands, T),
 ) {
-    if !update_draw.need_update && !planet.is_changed() {
-        return;
-    }
-
-    let (w, h) = planet.map.size();
-    if ltm.biome.size() != (w, h) {
-        ltm.biome = Array2d::new(w, h, ArrayVec::new());
-    } else {
-        ltm.biome.fill(ArrayVec::new())
-    }
-    let tiles = &mut ltm.biome;
-
-    for &i in params.biomes.keys() {
-        for pos in RectIter::new((0, 0), (w - 1, h - 1)) {
-            let biome_i = planet.map[pos].biome;
-            if biome_i != i {
-                continue;
-            }
-
-            let tile_z = params.biomes[&biome_i].z;
-            tiles[pos].push(i);
-            for d in Direction::EIGHT_DIRS {
-                let p = coord_rotation_x(planet.map.size(), pos + d.as_coords());
-                if tiles.in_range(p) {
-                    let surround_tile_i = planet.map[p].biome;
-                    let z = params.biomes[&surround_tile_i].z;
-                    if z < tile_z && !tiles[pos].contains(&surround_tile_i) {
-                        tiles[pos].push(surround_tile_i);
-                    }
-                }
-            }
+    for key in drawn.keys().copied().collect::<Vec<_>>() {
+        if !seen.contains(&key)
+            && let Some(entry) = drawn.remove(&key)
+        {
+            despawn(commands, entry);
         }
     }
+}
+
+fn biome_layers_at(planet: &Planet, params: &Params, p: Coords) -> ArrayVec<Biome, 9> {
+    let converter = CoordsConverter::new(planet);
+    let mut layers = ArrayVec::new();
+    let biome = planet.map[p].biome;
+    layers.push(biome);
+    let z = params.biomes[&biome].z;
+    for d in Direction::EIGHT_DIRS {
+        let Some(q) = converter.conv(p + d.as_coords()) else {
+            continue;
+        };
+        let neighbor = planet.map[q].biome;
+        if params.biomes[&neighbor].z < z && !layers.contains(&neighbor) {
+            layers.push(neighbor);
+        }
+    }
+    layers
+}
+
+/// Biome layers for the visible window and its one-tile border.
+fn visible_biome_layers(
+    planet: &Planet,
+    params: &Params,
+    range: &InScreenTileRange,
+) -> HashMap<TileKey, ArrayVec<Biome, 9>> {
+    let mut layers = HashMap::new();
+    let converter = CoordsConverter::new(planet);
+    for y in (range.from.1 - 1)..=(range.to.1 + 1) {
+        for x in (range.from.0 - 1)..=(range.to.0 + 1) {
+            let Some(p) = converter.conv(Coords(x, y)) else {
+                continue;
+            };
+            layers
+                .entry((p.0, p.1))
+                .or_insert_with(|| biome_layers_at(planet, params, p));
+        }
+    }
+    layers
 }
 
 fn spawn_map_textures(
     mut commands: Commands,
     update_draw: Res<UpdateDraw>,
-    ltm: Res<LayeredTexMap>,
     params: Res<Params>,
+    planet: Res<Planet>,
     biome_textures: Res<BiomeTextures>,
     texture_handles: Res<TextureHandles>,
     in_screen_tile_range: Res<InScreenTileRange>,
     current_layer: Res<OverlayLayerKind>,
-    mut tex_entities: Local<Vec<Entity>>,
+    mut drawn: Local<HashMap<(i32, i32, Biome, u8), (Entity, usize)>>,
 ) {
     if !update_draw.need_update {
         return;
     }
 
-    for entity in tex_entities.iter() {
-        commands.entity(*entity).despawn();
-    }
-    tex_entities.clear();
-
     let monochrome = !matches!(*current_layer, OverlayLayerKind::None);
+    let layers = visible_biome_layers(&planet, &params, &in_screen_tile_range);
+    let converter = CoordsConverter::new(&planet);
+    let mut seen = HashSet::new();
 
-    // Spawn biome textures
     for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
-        let p = coord_rotation_x(ltm.biome.size(), p_screen);
-        for tile_idx in &ltm.biome[p] {
-            for (corner, corner_piece_grid) in CORNERS.into_iter().zip(CORNER_PIECE_GRID) {
+        let Some(p) = converter.conv(p_screen) else {
+            continue;
+        };
+        let Some(tile_layers) = layers.get(&(p.0, p.1)) else {
+            continue;
+        };
+
+        for tile_idx in tile_layers {
+            for (corner_i, (corner, corner_piece_grid)) in
+                CORNERS.into_iter().zip(CORNER_PIECE_GRID).enumerate()
+            {
                 let corner_index = corner_idx(
-                    |pos| {
-                        let pos = coord_rotation_x(ltm.biome.size(), pos);
-                        if ltm.biome.in_range(pos) {
-                            ltm.biome[pos].contains(tile_idx)
-                        } else {
-                            true
-                        }
+                    |pos| match converter.conv(pos) {
+                        Some(q) => layers.get(&(q.0, q.1)).is_some_and(|l| l.contains(tile_idx)),
+                        None => true,
                     },
                     p,
                     corner,
@@ -190,8 +192,24 @@ fn spawn_map_textures(
                 let grid_x = (corner_index % 3) * 2 + corner_piece_grid.0;
                 let grid_y =
                     (corner_index / 3) * 2 + corner_piece_grid.1 + if monochrome { 4 } else { 0 };
-
                 let index = grid_x + grid_y * 6;
+
+                let key = (p_screen.0, p_screen.1, *tile_idx, corner_i as u8);
+                seen.insert(key);
+
+                if let Some((entity, stored_index)) = drawn.get_mut(&key) {
+                    if *stored_index != index {
+                        *stored_index = index;
+                        commands.entity(*entity).insert(Sprite::from_atlas_image(
+                            biome_textures.get(*tile_idx),
+                            TextureAtlas {
+                                index,
+                                layout: texture_handles.biome_layouts[tile_idx].clone(),
+                            },
+                        ));
+                    }
+                    continue;
+                }
 
                 let x = p_screen.0 as f32 * TILE_SIZE
                     + PIECE_SIZE * ((corner.0 + 1) / 2) as f32
@@ -199,9 +217,8 @@ fn spawn_map_textures(
                 let y = p_screen.1 as f32 * TILE_SIZE
                     + PIECE_SIZE * ((corner.1 + 1) / 2) as f32
                     + PIECE_SIZE / 2.0;
-
                 let tile_asset = &params.biomes[tile_idx];
-                let id = commands
+                let entity = commands
                     .spawn((
                         Sprite::from_atlas_image(
                             biome_textures.get(*tile_idx),
@@ -213,10 +230,27 @@ fn spawn_map_textures(
                         Transform::from_xyz(x, y, tile_asset.z / 10.0),
                     ))
                     .id();
-                tex_entities.push(id);
+                drawn.insert(key, (entity, index));
             }
         }
     }
+
+    despawn_stale(&mut commands, &mut drawn, &seen, |commands, (entity, _)| {
+        commands.entity(entity).despawn();
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StructureVisual {
+    kind: StructureKind,
+    index: usize,
+    civ_icon: Option<AnimalId>,
+}
+
+struct DrawnStructure {
+    entity: Entity,
+    icon: Option<Entity>,
+    visual: StructureVisual,
 }
 
 fn spawn_structure_textures(
@@ -228,20 +262,19 @@ fn spawn_structure_textures(
     in_screen_tile_range: Res<InScreenTileRange>,
     planet: Res<Planet>,
     (current_layer, display_opts): (Res<OverlayLayerKind>, Res<DisplayOpts>),
-    mut tex_entities: Local<Vec<Entity>>,
+    mut drawn: Local<HashMap<TileKey, DrawnStructure>>,
 ) {
     if !update_draw.need_update {
         return;
     }
-    for entity in tex_entities.iter() {
-        commands.entity(*entity).despawn();
-    }
-    tex_entities.clear();
 
     let monochrome = !matches!(*current_layer, OverlayLayerKind::None);
+    let mut seen = HashSet::new();
 
     for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
-        let p = coord_rotation_x(planet.map.size(), p_screen);
+        let Some(p) = CoordsConverter::new(&planet).conv(p_screen) else {
+            continue;
+        };
         let tile = &planet.map[p];
         let Some(structure) = &tile.structure else {
             continue;
@@ -276,9 +309,26 @@ fn spawn_structure_textures(
             index
         };
 
+        let key = (p_screen.0, p_screen.1);
+        seen.insert(key);
+        let visual = StructureVisual {
+            kind,
+            index,
+            civ_icon,
+        };
+        if drawn.get(&key).is_some_and(|d| d.visual == visual) {
+            continue;
+        }
+        if let Some(old) = drawn.remove(&key) {
+            commands.entity(old.entity).despawn();
+            if let Some(icon) = old.icon {
+                commands.entity(icon).despawn();
+            }
+        }
+
         let x = p_screen.0 as f32 * TILE_SIZE + attrs.width as f32 / 2.0;
         let y = p_screen.1 as f32 * TILE_SIZE + attrs.height as f32 / 2.0;
-        let id = commands
+        let entity = commands
             .spawn((
                 Sprite::from_atlas_image(
                     structure_textures.get(kind),
@@ -290,13 +340,12 @@ fn spawn_structure_textures(
                 Transform::from_xyz(x, y, 300.0 - p.1 as f32 / 256.0),
             ))
             .id();
-        tex_entities.push(id);
 
-        if let Some(id) = civ_icon {
+        let icon = civ_icon.map(|id| {
             let t = &texture_handles.animals[&id];
             let x = x - (TILE_SIZE - t.width as f32) / 2.0;
             let y = y - (TILE_SIZE - t.height as f32) / 2.0;
-            let id = commands
+            commands
                 .spawn((
                     Sprite {
                         image: t.image.clone(),
@@ -308,10 +357,37 @@ fn spawn_structure_textures(
                     },
                     Transform::from_xyz(x, y, 410.0),
                 ))
-                .id();
-            tex_entities.push(id);
-        }
+                .id()
+        });
+
+        drawn.insert(
+            key,
+            DrawnStructure {
+                entity,
+                icon,
+                visual,
+            },
+        );
     }
+
+    despawn_stale(&mut commands, &mut drawn, &seen, |commands, d| {
+        commands.entity(d.entity).despawn();
+        if let Some(icon) = d.icon {
+            commands.entity(icon).despawn();
+        }
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AnimalVisual {
+    id: AnimalId,
+    ocean: bool,
+    monochrome: bool,
+}
+
+struct DrawnAnimal {
+    entity: Entity,
+    visual: AnimalVisual,
 }
 
 fn spawn_animal_textures(
@@ -322,27 +398,29 @@ fn spawn_animal_textures(
     planet: Res<Planet>,
     (current_layer, display_opts): (Res<OverlayLayerKind>, Res<DisplayOpts>),
     counter: Res<AnimationCounter>,
-    mut tex_entities: Local<Vec<Entity>>,
+    mut drawn: Local<HashMap<TileKey, DrawnAnimal>>,
 ) {
     if !update_draw.need_update {
         return;
     }
-    for entity in tex_entities.iter() {
-        commands.entity(*entity).despawn();
-    }
-    tex_entities.clear();
     if !display_opts.animals {
+        for (_, d) in drawn.drain() {
+            commands.entity(d.entity).despawn();
+        }
         return;
     }
 
     let monochrome = !matches!(*current_layer, OverlayLayerKind::None);
+    let mut seen = HashSet::new();
 
     for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
-        let p = coord_rotation_x(planet.map.size(), p_screen);
+        let Some(p) = CoordsConverter::new(&planet).conv(p_screen) else {
+            continue;
+        };
         let tile = &planet.map[p];
 
         if tile.structure.is_some() {
-            if matches!(planet.map[p].structure, Some(Structure::Settlement(_))) {
+            if matches!(tile.structure, Some(Structure::Settlement(_))) {
                 if display_opts.cities {
                     continue;
                 }
@@ -364,7 +442,21 @@ fn spawn_animal_textures(
             continue;
         };
 
-        let t = &texture_handles.animals[&animal.id];
+        let key = (p_screen.0, p_screen.1);
+        seen.insert(key);
+        let ocean = tile.biome == Biome::Ocean;
+        let visual = AnimalVisual {
+            id: animal.id,
+            ocean,
+            monochrome,
+        };
+        if drawn.get(&key).is_some_and(|d| d.visual == visual) {
+            continue;
+        }
+        if let Some(old) = drawn.remove(&key) {
+            commands.entity(old.entity).despawn();
+        }
+
         let animated_texture = AnimatedTexture {
             speed: AnimatedTextureSpeed::Slow,
             n_frame: 2,
@@ -372,12 +464,12 @@ fn spawn_animal_textures(
             monochrome_shift: 3,
         };
         let index = animated_texture.index(counter.slow, monochrome);
-
-        let alpha = if tile.biome == Biome::Ocean { 0.7 } else { 1.0 };
+        let alpha = if ocean { 0.7 } else { 1.0 };
+        let t = &texture_handles.animals[&visual.id];
 
         let x = (p_screen.0 as f32 + 0.5) * TILE_SIZE;
         let y = (p_screen.1 as f32 + 0.5) * TILE_SIZE;
-        let id = commands
+        let entity = commands
             .spawn((
                 Sprite {
                     image: t.image.clone(),
@@ -392,8 +484,24 @@ fn spawn_animal_textures(
                 animated_texture,
             ))
             .id();
-        tex_entities.push(id);
+        drawn.insert(key, DrawnAnimal { entity, visual });
     }
+
+    despawn_stale(&mut commands, &mut drawn, &seen, |commands, d| {
+        commands.entity(d.entity).despawn();
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TileAnimationVisual {
+    kind: TileEventKind,
+    animated_texture: AnimatedTexture,
+    monochrome: bool,
+}
+
+struct DrawnTileAnimation {
+    entity: Entity,
+    visual: TileAnimationVisual,
 }
 
 fn spawn_tile_animation_textures(
@@ -404,20 +512,19 @@ fn spawn_tile_animation_textures(
     planet: Res<Planet>,
     current_layer: Res<OverlayLayerKind>,
     counter: Res<AnimationCounter>,
-    mut tex_entities: Local<Vec<Entity>>,
+    mut drawn: Local<HashMap<TileKey, DrawnTileAnimation>>,
 ) {
     if !update_draw.need_update {
         return;
     }
-    for entity in tex_entities.iter() {
-        commands.entity(*entity).despawn();
-    }
-    tex_entities.clear();
 
     let monochrome = !matches!(*current_layer, OverlayLayerKind::None);
+    let mut seen = HashSet::new();
 
     for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
-        let p = coord_rotation_x(planet.map.size(), p_screen);
+        let Some(p) = CoordsConverter::new(&planet).conv(p_screen) else {
+            continue;
+        };
         let tile = &planet.map[p];
 
         let Some((_, tile_event)) = tile
@@ -432,15 +539,30 @@ fn spawn_tile_animation_textures(
         else {
             continue;
         };
-        let animated_texture = tile_event_texture(tile_event, tile);
-        let index = animated_texture.index(counter.fast, monochrome);
-        let Some(t) = texture_handles.tile_animations.get(tile_event.kind().as_ref()) else {
+        let kind = tile_event.kind();
+        let Some(t) = texture_handles.tile_animations.get(kind.as_ref()) else {
             continue;
         };
+        let animated_texture = tile_event_texture(tile_event, tile);
+        let visual = TileAnimationVisual {
+            kind,
+            animated_texture,
+            monochrome,
+        };
 
+        let key = (p_screen.0, p_screen.1);
+        seen.insert(key);
+        if drawn.get(&key).is_some_and(|d| d.visual == visual) {
+            continue;
+        }
+        if let Some(old) = drawn.remove(&key) {
+            commands.entity(old.entity).despawn();
+        }
+
+        let index = animated_texture.index(counter.fast, monochrome);
         let x = (p_screen.0 as f32 + 0.5) * TILE_SIZE;
         let y = (p_screen.1 as f32 + 0.5) * TILE_SIZE;
-        let id = commands
+        let entity = commands
             .spawn((
                 Sprite {
                     image: t.image.clone(),
@@ -454,8 +576,17 @@ fn spawn_tile_animation_textures(
                 animated_texture,
             ))
             .id();
-        tex_entities.push(id);
+        drawn.insert(key, DrawnTileAnimation { entity, visual });
     }
+
+    despawn_stale(&mut commands, &mut drawn, &seen, |commands, d| {
+        commands.entity(d.entity).despawn();
+    });
+}
+
+struct DrawnOverlay {
+    entity: Entity,
+    material: Handle<ColorMaterial>,
 }
 
 fn spawn_overlay_meshes(
@@ -466,46 +597,57 @@ fn spawn_overlay_meshes(
     in_screen_tile_range: Res<InScreenTileRange>,
     (planet, params): (Res<Planet>, Res<Params>),
     current_layer: Res<OverlayLayerKind>,
-    mut prev_layer: Local<OverlayLayerKind>,
     mut tile_mesh: Local<Option<Handle<Mesh>>>,
-    mut mesh_entities: Local<Vec<Entity>>,
+    mut drawn: Local<HashMap<TileKey, DrawnOverlay>>,
 ) {
-    if !update_draw.need_update && *current_layer == *prev_layer {
+    if !update_draw.need_update {
         return;
     }
 
-    for entity in mesh_entities.iter() {
-        commands.entity(*entity).despawn();
+    let mut seen = HashSet::new();
+
+    if *current_layer != OverlayLayerKind::None {
+        let tile_mesh = match tile_mesh.clone() {
+            Some(tile_mesh) => tile_mesh,
+            None => {
+                let handle = meshes.add(Mesh::from(Rectangle::new(TILE_SIZE, TILE_SIZE)));
+                *tile_mesh = Some(handle.clone());
+                handle
+            }
+        };
+
+        for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
+            let Some(p) = CoordsConverter::new(&planet).conv(p_screen) else {
+                continue;
+            };
+            let key = (p_screen.0, p_screen.1);
+            seen.insert(key);
+            let material = color_materials.get_handle(&planet, p, *current_layer, &params);
+
+            if let Some(d) = drawn.get_mut(&key) {
+                if d.material != material {
+                    d.material = material.clone();
+                    commands.entity(d.entity).insert(MeshMaterial2d(material));
+                }
+                continue;
+            }
+
+            let x = p_screen.0 as f32 * TILE_SIZE + TILE_SIZE / 2.0;
+            let y = p_screen.1 as f32 * TILE_SIZE + TILE_SIZE / 2.0;
+            let entity = commands
+                .spawn((
+                    Mesh2d(tile_mesh.clone()),
+                    MeshMaterial2d(material.clone()),
+                    Transform::from_xyz(x, y, 800.0),
+                ))
+                .id();
+            drawn.insert(key, DrawnOverlay { entity, material });
+        }
     }
-    mesh_entities.clear();
 
-    *prev_layer = *current_layer;
-    if *current_layer == OverlayLayerKind::None {
-        return;
-    }
-
-    let tile_mesh = if let Some(tile_mesh) = tile_mesh.clone() {
-        tile_mesh
-    } else {
-        *tile_mesh = Some(meshes.add(Mesh::from(Rectangle::new(TILE_SIZE, TILE_SIZE))));
-        tile_mesh.clone().unwrap()
-    };
-
-    for p_screen in RectIter::new(in_screen_tile_range.from, in_screen_tile_range.to) {
-        let p = coord_rotation_x(planet.map.size(), p_screen);
-
-        let x = p_screen.0 as f32 * TILE_SIZE + TILE_SIZE / 2.0;
-        let y = p_screen.1 as f32 * TILE_SIZE + TILE_SIZE / 2.0;
-
-        let id = commands
-            .spawn((
-                Mesh2d(tile_mesh.clone()),
-                MeshMaterial2d(color_materials.get_handle(&planet, p, *current_layer, &params)),
-                Transform::from_xyz(x, y, 800.0),
-            ))
-            .id();
-        mesh_entities.push(id);
-    }
+    despawn_stale(&mut commands, &mut drawn, &seen, |commands, d| {
+        commands.entity(d.entity).despawn();
+    });
 }
 
 fn update_animation(
@@ -545,18 +687,6 @@ fn corner_idx<F: Fn(Coords) -> bool>(f: F, pos: Coords, corner: Coords) -> usize
 
 fn reset_update_draw(mut update_draw: ResMut<UpdateDraw>) {
     update_draw.need_update = false;
-}
-
-fn coord_rotation_x(size: (u32, u32), p: Coords) -> Coords {
-    let w = size.0 as i32;
-    let new_x = if p.0 < 0 {
-        p.0 + (-p.0 / w + 1) * w
-    } else if p.0 >= w {
-        p.0 - (p.0 / w) * w
-    } else {
-        p.0
-    };
-    Coords(new_x, p.1)
 }
 
 fn tile_event_order_key(tile_event: &TileEvent) -> u32 {

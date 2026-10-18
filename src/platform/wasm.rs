@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
 
-use crate::{conf::Conf, saveload::SavedTime};
+use crate::{config::Config, saveload::SavedTime};
 
 pub const SAVE_DIRS_LIMIT: bool = true;
 
@@ -151,7 +151,7 @@ fn get_web_storage() -> Result<web_sys::Storage> {
     Ok(storage)
 }
 
-pub fn modify_conf(mut conf: Conf) -> Conf {
+pub fn modify_conf(mut conf: Config) -> Config {
     conf.autosave_max_files = 1;
     conf.manual_max_files = 1;
     conf
@@ -227,7 +227,7 @@ pub fn window_resize(
 }
 
 impl super::PreferredWindowResolution {
-    pub fn get() -> Self {
+    pub fn get(_conf: &Config) -> Self {
         let Some(w) = web_sys::window() else {
             return Self::default();
         };
@@ -237,7 +237,10 @@ impl super::PreferredWindowResolution {
         let Some(height) = w.inner_height().ok().and_then(|height| height.as_f64()) else {
             return Self::default();
         };
-        Self::Size(width as u32, height as u32)
+        Self {
+            size: (width as u32, height as u32),
+            maximized: false,
+        }
     }
 }
 

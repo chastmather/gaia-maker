@@ -1,14 +1,13 @@
 use bevy::prelude::*;
 
-use crate::{GameState, draw::UpdateDraw};
+use crate::GameState;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TitleScreenPlugin;
 
 impl Plugin for TitleScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<UpdateDraw>()
-            .add_systems(Startup, setup_title_screen)
+        app.add_systems(Startup, setup_title_screen)
             .add_systems(OnEnter(GameState::MainMenu), enter_title_screen)
             .add_systems(OnExit(GameState::MainMenu), exit_title_screen)
             .add_systems(Update, on_resize.run_if(in_state(GameState::MainMenu)));

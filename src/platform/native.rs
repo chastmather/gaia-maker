@@ -1,8 +1,15 @@
 use std::{io::Write, path::PathBuf, sync::Arc};
 
-use bevy::prelude::{ContextExt, Result};
+use bevy::{
+    prelude::{ContextExt, Entity, Local, MessageReader, Query, Res, ResMut, Result, With},
+    time::{Real, Time, Timer},
+    window::{PrimaryWindow, WindowResized},
+};
 
-use crate::{config::Config, saveload::SavedTime};
+use crate::{
+    config::{Config, WindowConfig},
+    saveload::SavedTime,
+};
 
 static DATA_DIR: std::sync::LazyLock<Option<std::path::PathBuf>> =
     std::sync::LazyLock::new(find_data_dir);
@@ -187,44 +194,58 @@ pub fn window_open() {}
 
 pub fn window_close() {}
 
+const WINDOW_CONFIG_SAVE_DELAY_SECS: f32 = 0.4;
+
 pub fn window_resize(
-    mut er: bevy::prelude::MessageReader<bevy::window::WindowResized>,
-    mut conf: Option<bevy::prelude::ResMut<Config>>,
+    mut er: MessageReader<WindowResized>,
+    primary: Query<Entity, With<PrimaryWindow>>,
+    mut conf: ResMut<Config>,
+    mut pending: Local<Option<(Timer, WindowConfig)>>,
+    time: Res<Time<Real>>,
 ) {
-    let Some(e) = er.read().last() else {
-        return;
-    };
-    let Some(conf) = &mut conf else {
-        return;
-    };
     let maximized = bevy::winit::WINIT_WINDOWS
         .with_borrow(|windows| windows.windows.values().any(|w| w.is_maximized()));
-    conf.window = Some(crate::config::WindowConf {
-        size: (e.width as u32, e.height as u32),
-        maximized,
-    });
+
+    if let Ok(primary) = primary.single()
+        && let Some(e) = er.read().filter(|e| e.window == primary).last()
+    {
+        let size = (e.width.round() as u32, e.height.round() as u32);
+        let mut window = conf.window.clone().unwrap_or(WindowConfig { size, maximized });
+        // Keep the last windowed size while maximized so unmaximizing restores it.
+        if !maximized {
+            window.size = size;
+        }
+        window.maximized = maximized;
+
+        if conf.window.as_ref() == Some(&window) {
+            *pending = None;
+        } else if let Some((timer, pending_window)) = pending.as_mut() {
+            timer.reset();
+            *pending_window = window;
+        } else {
+            *pending = Some((
+                Timer::from_seconds(WINDOW_CONFIG_SAVE_DELAY_SECS, bevy::time::TimerMode::Once),
+                window,
+            ));
+        }
+    }
+
+    if let Some((timer, window)) = pending.as_mut()
+        && timer.tick(time.delta()).just_finished()
+    {
+        conf.window = Some(window.clone());
+        *pending = None;
+    }
 }
 
 impl super::PreferredWindowResolution {
-    pub fn get() -> Self {
-        match crate::platform::read_data_file(crate::config::CONF_FILE_NAME)
-            .and_then(|data| toml::from_str(&data).context("deserialize conf"))
-        {
-            Ok(conf) => {
-                if let Some(window_conf) = modify_conf(conf).window {
-                    if window_conf.maximized {
-                        Self::Maximized
-                    } else {
-                        Self::Size(window_conf.size.0, window_conf.size.1)
-                    }
-                } else {
-                    Self::default()
-                }
-            }
-            Err(e) => {
-                log::info!("cannot load config: {}", e);
-                Self::default()
-            }
+    pub fn get(conf: &Config) -> Self {
+        match &conf.window {
+            Some(window) => Self {
+                size: (window.size.0.max(1), window.size.1.max(1)),
+                maximized: window.maximized,
+            },
+            None => Self::default(),
         }
     }
 }

@@ -5,15 +5,17 @@ mod native;
 mod wasm;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PreferredWindowResolution {
-    Size(u32, u32),
-    #[allow(unused)]
-    Maximized,
+pub struct PreferredWindowResolution {
+    pub size: (u32, u32),
+    pub maximized: bool,
 }
 
 impl Default for PreferredWindowResolution {
     fn default() -> Self {
-        Self::Size(1600, 900)
+        Self {
+            size: (1600, 900),
+            maximized: false,
+        }
     }
 }
 

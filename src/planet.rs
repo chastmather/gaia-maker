@@ -40,7 +40,7 @@ pub use self::event::*;
 pub use self::report::*;
 pub use self::requirement::Requirement;
 pub use self::resources::*;
-pub use self::sim::{CycleCache, Sim};
+pub use self::sim::{CoordsConverter, CycleCache, Sim};
 #[cfg(test)]
 pub(crate) use self::simulation::test_params;
 pub use self::simulation::{PlanetSimulation, SimulationPlugin};

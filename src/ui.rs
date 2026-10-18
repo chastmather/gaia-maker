@@ -179,11 +179,10 @@ fn reset_ime(mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>)
 
 fn setup_fonts(
     mut egui_ctxs: EguiContexts,
-    conf: Res<Assets<Config>>,
+    conf: Res<Config>,
     ui_assets: Res<UiAssets>,
     gunzip_bin: Res<Assets<GunzipBin>>,
 ) {
-    let conf = conf.get(&ui_assets.default_conf).unwrap().clone();
     egui_ctxs
         .ctx_mut()
         .unwrap()

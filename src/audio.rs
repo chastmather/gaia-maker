@@ -5,10 +5,7 @@ use bevy_kira_audio::prelude::*;
 use serde::Deserialize;
 
 use crate::{
-    GameState,
-    assets::SoundEffectSources,
-    config::{Config, ConfigLoadSystemSet},
-    manage_planet::ManagePlanetSystemSet,
+    GameState, assets::SoundEffectSources, config::Config, manage_planet::ManagePlanetSystemSet,
     planet::Planet,
 };
 
@@ -99,10 +96,7 @@ impl Plugin for GameAudioPlugin {
             .init_resource::<BgmState>()
             .init_resource::<SoundEffectState>()
             .add_systems(OnEnter(GameState::Running), stop_main_menu_bgm)
-            .add_systems(
-                OnExit(GameState::AssetLoading),
-                init_volume.after(ConfigLoadSystemSet),
-            )
+            .add_systems(OnExit(GameState::AssetLoading), init_volume)
             .add_systems(Update, on_conf_change.run_if(resource_changed::<Config>))
             .add_systems(
                 Update,
