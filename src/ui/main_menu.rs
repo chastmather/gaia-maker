@@ -13,6 +13,7 @@ use crate::tutorial::TUTORIAL_PLANET;
 
 use super::UiTextures;
 use super::new_planet::NewPlanetState;
+use super::saveload::SaveLoadWindowState;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum MainMenuMode {
@@ -56,7 +57,7 @@ pub fn main_menu(
     save_state: Res<SaveState>,
     (mut conf, mut ew_conf_change): (ResMut<Conf>, MessageWriter<ConfChange>),
     mut app_exit_events: MessageWriter<AppExit>,
-    mut state: ResMut<MainMenuState>,
+    (mut state, mut save_load_state): (ResMut<MainMenuState>, ResMut<SaveLoadWindowState>),
     mut logo_visibility: Query<&mut Visibility, With<crate::title_screen::TitleScreenLogo>>,
     mut window: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
     (textures, global_data, credits): (Res<UiTextures>, Res<GlobalData>, Res<Assets<CreditsAsset>>),
@@ -156,6 +157,7 @@ pub fn main_menu(
                 &mut open_state,
                 &save_state.current_save_sub_dir,
                 &se_player,
+                &mut save_load_state,
             );
             if !open_state {
                 state.mode = MainMenuMode::Menu;

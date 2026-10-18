@@ -1,5 +1,3 @@
-use std::sync::Mutex;
-
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -29,23 +27,26 @@ struct DeleteModal {
     time: Option<SavedTime>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum NeedInit {
     None,
     Files,
+    #[default]
     All,
 }
 
-static WINDOW_STATE: std::sync::LazyLock<Mutex<WindowState>> =
-    std::sync::LazyLock::new(Mutex::default);
-static NEED_INIT: crossbeam::atomic::AtomicCell<NeedInit> =
-    crossbeam::atomic::AtomicCell::new(NeedInit::All);
+#[derive(Default, Debug, Resource)]
+pub(super) struct SaveLoadWindowState {
+    window: WindowState,
+    need_init: NeedInit,
+}
 
-pub fn load_window(
+pub(super) fn load_window(
     mut egui_ctxs: EguiContexts,
     mut ew_manage_planet: MessageWriter<ManagePlanet>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
+    mut save_load_state: ResMut<SaveLoadWindowState>,
     save_state: Res<SaveState>,
     se_player: SoundEffectPlayer,
 ) {
@@ -62,6 +63,7 @@ pub fn load_window(
         &mut open_state,
         &save_state.current_save_sub_dir,
         &se_player,
+        &mut save_load_state,
     );
 
     if open_state {
@@ -71,25 +73,28 @@ pub fn load_window(
     }
 }
 
-pub fn show_load_window(
+pub(super) fn show_load_window(
     ctx: &mut egui::Context,
     ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     open_state: &mut bool,
     playing_name: &str,
     se_player: &SoundEffectPlayer,
+    state: &mut SaveLoadWindowState,
 ) {
-    let mut ws_guard = WINDOW_STATE.lock().unwrap();
-    let ws: &mut WindowState = &mut ws_guard;
+    let SaveLoadWindowState {
+        window: ws,
+        need_init,
+    } = state;
 
     if let Some(delete_modal) = &ws.delete_modal
-        && delete_modal.show(ctx, ew_manage_planet, se_player)
+        && delete_modal.show(ctx, ew_manage_planet, se_player, need_init)
     {
         ws.delete_modal = None;
         return;
     }
 
-    if NEED_INIT.load() != NeedInit::None {
-        if NEED_INIT.load() == NeedInit::All {
+    if *need_init != NeedInit::None {
+        if *need_init == NeedInit::All {
             ws.current_sub_dir = playing_name.to_owned();
             ws.dirs = crate::platform::save_sub_dirs()
                 .map_err(|e| {
@@ -105,7 +110,7 @@ pub fn show_load_window(
             ws.planet_name = planet_name;
             ws.file_list = list;
         }
-        NEED_INIT.store(NeedInit::None);
+        *need_init = NeedInit::None;
     }
 
     let mut selected = None;
@@ -271,7 +276,7 @@ pub fn show_load_window(
     }
     if !*open_state {
         ws.delete = false;
-        NEED_INIT.store(NeedInit::All);
+        *need_init = NeedInit::All;
     }
 }
 
@@ -282,6 +287,7 @@ impl DeleteModal {
         ctx: &mut egui::Context,
         ew_manage_planet: &mut MessageWriter<ManagePlanet>,
         se_player: &SoundEffectPlayer,
+        need_init: &mut NeedInit,
     ) -> bool {
         let mut close = false;
 
@@ -305,11 +311,11 @@ impl DeleteModal {
                     });
                     close = true;
 
-                    NEED_INIT.store(if self.all {
+                    *need_init = if self.all {
                         NeedInit::All
                     } else {
                         NeedInit::Files
-                    });
+                    };
                     se_player.play("select-item");
                 }
                 if ui.button(t!("cancel")).clicked() {

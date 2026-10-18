@@ -117,6 +117,7 @@ impl Plugin for UiPlugin {
             .init_resource::<WindowsOpenState>()
             .init_resource::<OverlayLayerKind>()
             .init_resource::<map::NeedUpdate>()
+            .init_resource::<saveload::SaveLoadWindowState>()
             .add_systems(
                 OnExit(GameState::AssetLoading),
                 (setup_fonts, load_textures, setup_style).after(crate::assets::AssetsListSystemSet),
