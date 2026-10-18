@@ -200,6 +200,11 @@ impl CivSum {
     }
 }
 
+/// Per-civilization accumulators rebuilt each cycle.
+///
+/// `total_pop` and `total_energy_consumption` are `f64` because they sum many
+/// settlement values before being written back to the `f32` fields on
+/// `Civilization`.
 #[derive(Clone, Default, Debug)]
 pub struct CivSumValues {
     pub total_pop: f64,

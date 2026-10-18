@@ -1,3 +1,20 @@
+//! Loading and runtime assembly of game assets.
+//!
+//! RON assets are registered by filename suffix (`*.params.ron`, `*.biomes.ron`,
+//! `*.structures.ron`, `*.start_planet.ron`, `*.animal.ron`, `*.music.ron`, and
+//! `*.credits.ron`) and the RON asset wrappers are deserialize-only. Their schema
+//! lives in `planet::defs`; `Params` is assembled from `planet.params.ron` plus
+//! the separate biome, structure, start-planet, and animal assets.
+//!
+//! RON does not encode float width: the target Rust type selects `f32` or `f64`,
+//! so changing a plain numeric field from one to the other does not require
+//! editing the assets. The format contracts are field names, enum spellings,
+//! fixed array lengths derived from enum `LEN` constants, and the units imposed
+//! by serde adapters such as `Celsius` and `Percent`.
+//!
+//! `Atmosphere` and the rest of `Planet` are not asset types; their serde layout
+//! is used by saves and benchmark fixtures instead.
+
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -77,10 +94,15 @@ pub struct UiAssets {
     pub tile_colored: Handle<Image>,
 }
 
+/// `assets/planet.params.ron`; a transparent wrapper over `Params`.
 #[derive(Clone, Debug, Deserialize, Asset, TypePath)]
 #[serde(transparent)]
 pub struct ParamsAsset(Params);
 
+/// Biome attributes keyed by kebab-case name (`"temperate-forest"`).
+///
+/// The string key is asset-specific: `Biome` serializes as its numeric repr when
+/// stored in `Planet`.
 #[serde_as]
 #[derive(Clone, Debug, Deserialize, Asset, TypePath)]
 #[serde(transparent)]

@@ -114,6 +114,7 @@ pub fn advance_rainfall_calc(planet: &mut Planet, sim: &mut Sim, params: &Params
         std::mem::swap(&mut sim.vapor, &mut sim.vapor_new);
     }
 
+    // f64 accumulator: `Stat` stores the resulting average as f32.
     let mut sum_rainfall = 0.0;
 
     // Set calculated new rainfall

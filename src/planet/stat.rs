@@ -4,6 +4,10 @@ use super::*;
 
 use serde::{Deserialize, Serialize};
 
+/// Planet-wide statistics.
+///
+/// These values are stored as `f32`; the reduction loops that produce them
+/// accumulate in `f64` and narrow once here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Stat {
     pub average_air_temp: f32,

@@ -103,6 +103,7 @@ pub fn sim_biome(
         }
     });
 
+    // f64 accumulator: this feeds the atmosphere nitrogen adjustment below.
     let mut sum_diff = 0.0;
     for (tile, (new_value, _)) in planet
         .map
@@ -119,6 +120,7 @@ pub fn sim_biome(
 
     // Biomass
     calc_biomass_consumption_dist_by_settlements(planet, sim);
+    // f64 accumulators: `Stat` stores the resulting totals as f32.
     let mut sum_biomass = 0.0;
     let mut sum_buried_carbon = 0.0;
     let density_to_mass = sim.biomass_density_to_mass();

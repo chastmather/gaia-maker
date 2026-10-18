@@ -135,7 +135,8 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
         tile.sea_temp = heat_amount / sim.sea_heat_cap[p];
     });
 
-    // Heat transfer between atmosphere and sea
+    // Heat transfer between atmosphere and sea.
+    // f64 accumulators: `Stat` stores the resulting averages as f32.
     let mut sum_sea_temp = 0.0;
     let mut n_sea_tile = 0;
     for p in map_iter_idx {

@@ -1,3 +1,4 @@
+use bevy::ecs::world::FromWorld;
 use bevy::prelude::{Res, ResMut};
 use std::sync::LazyLock;
 
@@ -26,10 +27,19 @@ static GAS_MOLECULAR_WEIGHT: LazyLock<FnvHashMap<GasKind, f32>> = LazyLock::new(
 
 const AEROSOL_EQUILIBRIUM_TARGET: f32 = 1.0;
 
-#[derive(bevy::prelude::Resource, Clone, Debug, Serialize, Deserialize)]
+/// Atmospheric gas masses and derived state.
+///
+/// This is part of `Planet` and is serialized by saves and benchmark fixtures, not
+/// loaded from the RON assets.
+#[derive(bevy::prelude::Resource, FromWorld, Clone, Debug, Serialize, Deserialize)]
 pub struct Atmosphere {
     atm: f32,
-    /// Gases mass [Mt]
+    /// Gases mass [Mt].
+    ///
+    /// `f64` is deliberate: total mass is ~10^9 Mt, while small per-tile carbon
+    /// and nitrogen fluxes can be below 1 Mt. `f32` spacing at that magnitude is
+    /// up to hundreds of Mt, so those fluxes would be rounded away. Accessors
+    /// narrow to `f32` at the boundary.
     mass: FnvHashMap<GasKind, f64>,
     /// Gass mole ratio
     pub mole_ratio: FnvHashMap<GasKind, f32>,

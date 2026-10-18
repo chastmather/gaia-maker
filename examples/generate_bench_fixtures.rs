@@ -7,9 +7,10 @@
 //! cargo run --example generate_bench_fixtures
 //! ```
 //!
-//! The output is committed. Re-run only when planet generation or the start
-//! planet assets change; the benchmark exists to compare simulation work, not to
-//! benchmark generation.
+//! The output is committed. Re-run when planet generation, the start planet
+//! assets, or `Planet`'s serde layout changes (the MessagePack fixtures embed the
+//! serialized `Planet`, including `Atmosphere`'s f64 gas masses). The benchmark
+//! exists to compare simulation work, not to benchmark generation.
 
 #[path = "../benches/common/mod.rs"]
 #[allow(dead_code)] // shared with the benchmark, which uses more of it

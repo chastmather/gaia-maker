@@ -1,5 +1,26 @@
+//! Simulation definitions and the RON asset schema.
+//!
+//! `Params`, `StartPlanet`, `BiomeAttrs`, `StructureAttrs`, and `AnimalAttr` are
+//! deserialized directly from `assets/*.ron`. Keep these parts of the schema in
+//! sync with those files:
+//!
+//! - struct field names (structs do not use `rename_all`),
+//! - enum spellings (`snake_case`, `kebab-case`, or variant names),
+//! - fixed-length arrays whose lengths come from `CivilizationAge::LEN`,
+//!   `EnergySource::LEN`, `AnimalSize::LEN`, or `SettlementState::LEN`.
+//!
+//! RON does not encode float width; the target Rust type selects `f32` or `f64`.
+//! `f32` is the default for simulation state and parameters. `f64` is reserved for
+//! a large dynamic range (atmosphere mass), cross-tile accumulation, or an
+//! external API such as `rand::Rng::random_bool`. The `f64` probability fields
+//! below are therefore an API convenience, not a precision policy.
+//!
+//! There is no asset version field. Compatibility relies on `#[serde(default)]`,
+//! optional fields, and updating the assets when a required field changes.
+
 use std::collections::{BTreeMap, HashMap};
 
+use bevy::ecs::{resource::Resource, world::FromWorld};
 use fnv::FnvHashMap;
 use geom::Coords;
 use num_derive::FromPrimitive;
@@ -18,7 +39,7 @@ pub const RAINFALL_DURATION: f32 = 360.0;
 
 pub type AnimalId = arrayvec::ArrayString<20>;
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Resource, FromWorld, Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Basics {
     /// Planet name
     #[serde(default)]
@@ -569,6 +590,10 @@ pub struct ExodusEvent {
     pub id: AnimalId,
 }
 
+/// Top-level schema of `assets/planet.params.ron`.
+///
+/// `biomes`, `structures`, `start_planets`, and `animals` are skipped here and
+/// assembled from their own assets by `assets::create_assets_list`.
 #[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Params {
     pub sim: SimParams,
@@ -597,12 +622,17 @@ impl Params {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Initial conditions for a generated planet.
+///
+/// `atmo` matches the f64 atmosphere-mass calculation; the start-planet ranges
+/// that override it are f32 (`StartPlanet`) and are widened when sampled.
+#[derive(Resource, FromWorld, Clone, Debug, Serialize, Deserialize)]
 pub struct StartParams {
     pub basics: Basics,
     pub size: (u32, u32),
     pub difference_in_elevation: f32,
     pub material: f32,
+    /// Gas amounts [atm]. Presets provide f32 ranges; see the type-level note.
     pub atmo: FnvHashMap<GasKind, f64>,
     pub water_volume: f32,
     pub space_buildings: FnvHashMap<SpaceBuildingKind, u32>,
@@ -625,6 +655,10 @@ pub struct InitialBuriedCarbon {
     pub scattering: f32,
 }
 
+/// Simulation tuning from `sim` in `assets/planet.params.ron`.
+///
+/// `f64` probability fields are passed directly to `Rng::random_bool`, which takes
+/// `f64`; `f32` probability fields are cast at the call site.
 #[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SimParams {
@@ -881,6 +915,10 @@ pub struct SimParams {
     pub garrison_troop_str_remaing_rate: f32,
 }
 
+/// Event tuning from `event` in `assets/planet.params.ron`.
+///
+/// As in `SimParams`, `f64` probability fields are an artifact of
+/// `Rng::random_bool`'s signature rather than a precision requirement.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EventParams {
     /// Animal civilize cost
@@ -1051,6 +1089,13 @@ pub struct HistoryParams {
     pub interval_cycles: u64,
 }
 
+/// A preset from `assets/start_planets/*.start_planet.ron`.
+///
+/// Optional fields use `unwrap_or_skip`, so RON files contain the bare value
+/// rather than `Some(...)`; omission means `None` and falls back to
+/// `default_start_params` where applicable. If `height_map` is non-empty it must
+/// contain exactly `default_start_params.size.0 * default_start_params.size.1`
+/// values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StartPlanet {
     pub id: String,

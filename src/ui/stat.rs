@@ -421,6 +421,7 @@ pub enum GraphItem {
 }
 
 impl GraphItem {
+    /// egui's plot API uses `f64`, so simulation values are widened for display.
     fn record_to_value(&self, record: Option<&Record>) -> f64 {
         match self {
             Self::AverageAirTemperature => record

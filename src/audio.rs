@@ -270,6 +270,11 @@ struct MusicItem {
 #[serde(transparent)]
 pub struct MusicListAsset(Vec<MusicListAssetItem>);
 
+/// An item in `assets/music/list.music.ron`.
+///
+/// Optional fields use `unwrap_or_skip`, so RON files contain bare values.
+/// Durations are seconds and `f64` to match `Duration::from_secs_f64`; RON does
+/// not encode the width, so this is not an asset-format constraint.
 #[derive(Clone, Debug, Deserialize)]
 struct MusicListAssetItem {
     kind: MusicKind,

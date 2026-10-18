@@ -25,6 +25,7 @@ pub fn generate(config: GenConf) -> Array2d<f32> {
         .build();
 
     Array2d::from_fn(config.w, config.h, |(x, y)| {
+        // `noise` works in f64; terrain storage is f32 by design.
         let h = (map_builder.get_value(x as _, y as _) as f32 + 1.0) * 0.5; // Convert to 0.0..1.0
 
         let h = if config.height_table.is_empty() {

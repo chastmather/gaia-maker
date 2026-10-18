@@ -3,6 +3,10 @@ use serde_with::{DeserializeAs, SerializeAs};
 
 use super::defs::KELVIN_CELSIUS;
 
+/// Serde adapter for values authored in Celsius and stored in Kelvin.
+///
+/// Implemented for `f32` only because the parameter schema is `f32`. Changing an
+/// annotated field to `f64` requires an `f64` implementation of this adapter.
 #[derive(Clone, Copy, Debug)]
 pub struct Celsius;
 
@@ -32,6 +36,9 @@ impl<'de> DeserializeAs<'de, f32> for Celsius {
     }
 }
 
+/// Serde adapter for values authored on a 0..100 scale and stored as 0..1.
+///
+/// Implemented for `f32` only; an `f64` field needs a matching adapter.
 #[derive(Clone, Copy, Debug)]
 pub struct Percent;
 
