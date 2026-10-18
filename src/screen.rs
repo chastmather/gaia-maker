@@ -1,7 +1,6 @@
 use crate::action::CursorAction;
 use crate::assets::UiAssets;
 use crate::config::Config;
-use crate::draw::UpdateDraw;
 use crate::ui::WindowsOpenState;
 use crate::{GameSpeed, GameState, GameSystemSet, planet::*};
 use bevy::window::{PrimaryWindow, WindowResized};
@@ -240,7 +239,6 @@ fn mouse_event(
 
 fn centering(
     mut er_centering: MessageReader<Centering>,
-    mut update_draw: ResMut<UpdateDraw>,
     screen: Res<OccupiedScreenSpace>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut in_screen_tile_range: ResMut<InScreenTileRange>,
@@ -253,8 +251,6 @@ fn centering(
     };
 
     for e in er_centering.read() {
-        update_draw.update();
-
         if let Some(diff_scale) = e.1 {
             *camera_scale_num = (*camera_scale_num + diff_scale).clamp(-1, 2);
         }

@@ -2,7 +2,6 @@ use bevy::prelude::*;
 use geom::Coords;
 
 use crate::audio::SoundEffectPlayer;
-use crate::draw::UpdateDraw;
 use crate::planet::debug::PlanetDebug;
 use crate::planet::*;
 use crate::screen::{CauseEventKind, CursorMode};
@@ -31,7 +30,6 @@ impl Plugin for ActionPlugin {
 
 fn cursor_action(
     mut er: MessageReader<CursorAction>,
-    mut update_draw: ResMut<UpdateDraw>,
     cursor_mode: Res<CursorMode>,
     mut sim: ResMut<Sim>,
     mut cache: ResMut<CycleCache>,
@@ -48,7 +46,6 @@ fn cursor_action(
             CursorMode::Demolition => {
                 if planet.demolition(p, &mut sim, &mut cache, &params) {
                     se_player.play("demolish");
-                    update_draw.update();
                 }
             }
             CursorMode::Civilize => {
@@ -56,7 +53,6 @@ fn cursor_action(
                     && let Some(id) = planet.get_civilizable_animal(p, &params)
                 {
                     if planet.civs.contains_key(&id) {
-                        update_draw.update();
                         let age = CivilizationAge::Stone;
                         planet.place_settlement(
                             p,
@@ -76,17 +72,15 @@ fn cursor_action(
                 }
             }
             CursorMode::Build(kind) => {
-                if planet.buildable(params.structures[&kind].as_ref()).is_ok() {
-                    update_draw.update();
-                    if planet.placeable(p) {
-                        planet.place(p, new_structure(kind), &mut sim, &mut cache, &params);
-                        se_player.play("build");
-                    }
+                if planet.buildable(params.structures[&kind].as_ref()).is_ok()
+                    && planet.placeable(p)
+                {
+                    planet.place(p, new_structure(kind), &mut sim, &mut cache, &params);
+                    se_player.play("build");
                 }
             }
             CursorMode::TileEvent(kind) => {
                 if planet.cause_tile_event(p, kind, &mut sim, &mut cache, &params) {
-                    update_draw.update();
                     let se = match kind {
                         TileEventKind::Fire => "fire",
                         TileEventKind::BlackDust => "black-dust",
@@ -103,21 +97,17 @@ fn cursor_action(
             }
             CursorMode::SpawnAnimal(animal_id) => {
                 if planet.animal_spawnable(p, animal_id, &params) {
-                    update_draw.update();
                     planet.spawn_animal(p, animal_id, &params);
                     se_player.play("spawn-animal");
                 }
             }
             CursorMode::EditBiome(biome) => {
-                update_draw.update();
                 planet.edit_biome(p, biome);
             }
             CursorMode::ChangeHeight(value) => {
-                update_draw.update();
                 planet.change_height(p, value, &mut sim, &params);
             }
             CursorMode::PlaceSettlement(id, age) => {
-                update_draw.update();
                 planet.place_settlement(
                     p,
                     Settlement {
@@ -128,20 +118,17 @@ fn cursor_action(
                     },
                 );
             }
-            CursorMode::CauseEvent(kind) => {
-                update_draw.update();
-                match kind {
-                    CauseEventKind::Decadence => {
-                        planet.cause_decadence(p, &mut sim, &params);
-                    }
-                    CauseEventKind::CivilWar => {
-                        planet.cause_civil_war(p, &mut sim, &params);
-                    }
-                    CauseEventKind::NuclearExplsion => {
-                        planet.cause_nuclear_explosion(p, &mut sim, &params);
-                    }
+            CursorMode::CauseEvent(kind) => match kind {
+                CauseEventKind::Decadence => {
+                    planet.cause_decadence(p, &mut sim, &params);
                 }
-            }
+                CauseEventKind::CivilWar => {
+                    planet.cause_civil_war(p, &mut sim, &params);
+                }
+                CauseEventKind::NuclearExplsion => {
+                    planet.cause_nuclear_explosion(p, &mut sim, &params);
+                }
+            },
         }
     }
 }

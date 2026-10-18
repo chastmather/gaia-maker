@@ -7,7 +7,7 @@ use crate::{
     achievement_save::AchievementNotification,
     audio::SoundEffectPlayer,
     config::Config,
-    draw::{DisplayOpts, UpdateDraw},
+    draw::DisplayOpts,
     manage_planet::ManagePlanet,
     planet::{Params, Planet, StructureKind},
     screen::{CursorMode, OccupiedScreenSpace},
@@ -28,12 +28,13 @@ pub fn toolbar(
         ResMut<NextState<GameState>>,
     ),
     mut achievement_notification: ResMut<AchievementNotification>,
-    (mut display_opts, mut update_draw): (ResMut<DisplayOpts>, ResMut<UpdateDraw>),
+    mut display_opts: ResMut<DisplayOpts>,
     (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Config>),
     mut se_player: SoundEffectPlayer,
     mut right_ui_width: Local<f32>,
 ) {
     occupied_screen_space.reset();
+    let mut edited_display_opts = *display_opts;
 
     let ctx = egui_ctxs.ctx_mut().unwrap();
     let mut viewport_ui = egui::Ui::new(
@@ -62,7 +63,7 @@ pub fn toolbar(
                     &planet,
                     &params,
                     &mut achievement_notification,
-                    (&mut display_opts, &mut update_draw),
+                    &mut edited_display_opts,
                     &mut se_player,
                     &mut right_ui_width,
                 );
@@ -73,6 +74,7 @@ pub fn toolbar(
         .rect
         .height();
 
+    display_opts.set_if_neq(edited_display_opts);
     occupied_screen_space.toolbar_height = height;
     occupied_screen_space.occupied_top = height * conf.ui.scale_factor;
 }
@@ -91,7 +93,7 @@ fn toolbar_ui(
     planet: &Planet,
     params: &Params,
     achievement_notification: &mut AchievementNotification,
-    (display_opts, update_draw): (&mut DisplayOpts, &mut UpdateDraw),
+    display_opts: &mut DisplayOpts,
     se_player: &mut SoundEffectPlayer,
     right_ui_width: &mut f32,
 ) {
@@ -146,7 +148,7 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-layers"))
                 .ui(ui, |ui| {
-                    layers_menu(ui, display_opts, update_draw, se_player);
+                    layers_menu(ui, display_opts, se_player);
                 })
                 .0
                 .clicked()
@@ -409,10 +411,8 @@ fn game_menu(
 fn layers_menu(
     ui: &mut egui::Ui,
     display_opts: &mut DisplayOpts,
-    update_draw: &mut UpdateDraw,
     se_player: &mut SoundEffectPlayer,
 ) {
-    let old = *display_opts;
     if ui.checkbox(&mut display_opts.animals, t!("animal")).clicked() {
         se_player.play("select-item");
     }
@@ -430,9 +430,5 @@ fn layers_menu(
         .clicked()
     {
         se_player.play("select-item");
-    }
-
-    if *display_opts != old {
-        update_draw.update();
     }
 }

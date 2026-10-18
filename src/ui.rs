@@ -39,7 +39,6 @@ use crate::{
     config::Config,
     gz::GunzipBin,
     manage_planet::{ManagePlanetError, SwitchPlanet},
-    overlay::OverlayLayerKind,
     planet::AnimalId,
     screen::{CursorMode, OccupiedScreenSpace},
 };
@@ -115,7 +114,6 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default())
             .init_resource::<WindowsOpenState>()
-            .init_resource::<OverlayLayerKind>()
             .init_resource::<map::NeedUpdate>()
             .init_resource::<saveload::SaveLoadWindowState>()
             .add_systems(

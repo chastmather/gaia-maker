@@ -9,11 +9,12 @@ pub struct OverlayPlugin;
 
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, prepare_color_materials);
+        app.init_state::<OverlayLayerKind>()
+            .add_systems(Startup, prepare_color_materials);
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, AsRefStr, EnumIter, Resource)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, AsRefStr, EnumIter, States)]
 #[strum(serialize_all = "kebab-case")]
 pub enum OverlayLayerKind {
     #[default]

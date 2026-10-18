@@ -5,7 +5,6 @@ use geom::Coords;
 use crate::{
     audio::SoundEffectPlayer,
     config::Config,
-    draw::UpdateDraw,
     overlay::OverlayLayerKind,
     planet::{Cost, KELVIN_CELSIUS, Params, Planet, Structure, TileEvent},
     screen::{CursorMode, HoverTile, OccupiedScreenSpace},
@@ -19,8 +18,8 @@ pub const TILE_INFO_INDICATOR_WIDTH: f32 = 196.0;
 pub fn indicators(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut current_layer: ResMut<OverlayLayerKind>,
-    mut update_draw: ResMut<UpdateDraw>,
+    current_layer: Res<State<OverlayLayerKind>>,
+    mut next_layer: ResMut<NextState<OverlayLayerKind>>,
     hover_tile: Query<&HoverTile>,
     cursor_mode: Res<CursorMode>,
     (planet, textures, params, conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Config>),
@@ -44,6 +43,7 @@ pub fn indicators(
     }
 
     let p = hover_tile.0.unwrap_or(last_hover_tile.unwrap());
+    let mut selected_layer = *current_layer.get();
     let rect = egui::Window::new("hover-tile-indicator")
         .vscroll(false)
         .resizable(false)
@@ -57,14 +57,16 @@ pub fn indicators(
                 p,
                 &planet,
                 &textures,
-                &mut current_layer,
-                &mut update_draw,
+                &mut selected_layer,
                 &mut se_player,
             );
         })
         .unwrap()
         .response
         .rect;
+    if selected_layer != *current_layer.get() {
+        next_layer.set(selected_layer);
+    }
     occupied_screen_space.push_egui_window_rect(rect);
     y += rect.height();
 
@@ -225,10 +227,8 @@ pub fn tile_info_indicators(
     planet: &Planet,
     textures: &UiTextures,
     current_layer: &mut OverlayLayerKind,
-    update_draw: &mut UpdateDraw,
     se_player: &mut SoundEffectPlayer,
 ) {
-    let layer = *current_layer;
     let tile = &planet.map[p];
     ui.horizontal(|ui| {
         if ui
@@ -311,10 +311,6 @@ pub fn tile_info_indicators(
             ui.image(textures.get(icon)).on_hover_text(&s);
             ui.label(label).on_hover_text(s);
         });
-    }
-
-    if layer != *current_layer {
-        update_draw.update();
     }
 
     ui.separator();

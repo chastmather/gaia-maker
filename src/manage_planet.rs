@@ -3,7 +3,6 @@ use std::time::Duration;
 use bevy::prelude::*;
 
 use crate::config::Config;
-use crate::draw::UpdateDraw;
 use crate::saveload::SavedTime;
 use crate::screen::{Centering, HoverTile};
 use crate::tutorial::{TUTORIAL_PLANET, TutorialState};
@@ -66,10 +65,6 @@ impl Plugin for ManagePlanetPlugin {
                 (load_global_data, set_save_state),
             )
             .add_systems(OnEnter(GameState::MainMenu), reset_save_state)
-            .add_systems(
-                OnEnter(GameState::Running),
-                start_sim.in_set(GameSystemSet::StartSim),
-            )
             .add_systems(
                 FixedUpdate,
                 update
@@ -153,10 +148,6 @@ fn reset_save_state(mut save_state: ResMut<SaveState>) {
     save_state.change_current("", false);
 }
 
-fn start_sim(mut update_draw: ResMut<UpdateDraw>) {
-    update_draw.update();
-}
-
 fn update(
     (mut planet, mut sim): (ResMut<Planet>, ResMut<Sim>),
     mut cache: ResMut<CycleCache>,
@@ -236,10 +227,7 @@ fn finish_simulation(
     mut planet: ResMut<Planet>,
     params: Res<Params>,
     conf: Res<Config>,
-    time: Res<Time<Real>>,
-    mut update_draw: ResMut<UpdateDraw>,
     mut ew_manage_planet: MessageWriter<ManagePlanet>,
-    mut last_update_draw: Local<Duration>,
 ) {
     if !advance {
         return;
@@ -250,17 +238,6 @@ fn finish_simulation(
             auto: true,
             _new_name: None,
         });
-    }
-
-    let refresh_frame = match conf.screen_refresh_rate {
-        crate::config::HighLow3::Low => 7,
-        crate::config::HighLow3::Medium => 15,
-        crate::config::HighLow3::High => 30,
-    };
-    let now = time.elapsed();
-    if now - *last_update_draw > Duration::from_millis(1000 / refresh_frame) {
-        *last_update_draw = now;
-        update_draw.update();
     }
 }
 
@@ -451,7 +428,6 @@ mod tests {
             .init_resource::<GameSpeed>()
             .init_resource::<Time<Real>>()
             .init_resource::<WindowsOpenState>()
-            .init_resource::<UpdateDraw>()
             .add_message::<SwitchPlanet>()
             .add_message::<ManagePlanet>()
             .add_systems(

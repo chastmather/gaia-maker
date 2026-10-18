@@ -4,7 +4,6 @@ use bevy_egui::{EguiContexts, egui};
 use super::{Dialog, OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
-    draw::UpdateDraw,
     manage_planet::ManagePlanetError,
     planet::{Params, Planet},
 };
@@ -13,7 +12,6 @@ pub fn dialogs(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
-    mut update_draw: ResMut<UpdateDraw>,
     mut planet: ResMut<Planet>,
     params: Res<Params>,
     mut se_player: SoundEffectPlayer,
@@ -36,7 +34,6 @@ pub fn dialogs(
             if ui.button(t!("ok")).clicked() {
                 planet.civilize_animal(*p, *id, &params);
                 close = true;
-                update_draw.update();
                 se_player.play_with_priority("civilize", true);
             }
             if ui.button(t!("cancel")).clicked() {

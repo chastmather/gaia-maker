@@ -135,7 +135,6 @@ pub enum GameSpeed {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub enum GameSystemSet {
     Draw,
-    StartSim,
     UpdateHoverTile,
 }
 

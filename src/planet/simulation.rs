@@ -1,6 +1,8 @@
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
 
 use super::*;
+use crate::draw::attach_tile_children;
+use crate::screen::InScreenTileRange;
 
 /// One complete planet cycle, shared by gameplay and pre-game warm-up.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
@@ -31,6 +33,7 @@ pub(super) fn schedule() -> Schedule {
             civ::sim_civs,
             event::advance,
             record_stats,
+            attach_tile_children.run_if(resource_exists::<InScreenTileRange>),
         )
             .chain(),
     );
