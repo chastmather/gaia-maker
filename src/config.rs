@@ -18,30 +18,35 @@ impl Plugin for ConfigPlugin {
         app.add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Config>::new(&[
             "conf.toml",
         ]))
-        .add_observer(on_change)
+        .add_systems(Update, on_change.run_if(resource_changed::<Config>))
         .add_systems(
             OnExit(GameState::AssetLoading),
-            load_conf.in_set(ConfigLoadSystemSet),
+            load_configs.in_set(ConfigLoadSystemSet),
         );
     }
 }
 
-fn on_change(_: On<ConfigChange>, If(config): If<Res<Config>>) {
-    let config = toml::to_string(&*config).unwrap();
-    if let Err(e) = crate::platform::write_data_file(CONF_FILE_NAME, &config) {
+fn on_change(conf: Res<Config>) {
+    // `load_conf` inserting the resource also counts as a change; don't rewrite it.
+    if conf.is_added() {
+        return;
+    }
+
+    let conf = toml::to_string(&*conf).unwrap();
+    if let Err(e) = crate::platform::write_data_file(CONF_FILE_NAME, &conf) {
         log::error!("cannot save conf: {}", e);
     }
     log::info!("conf saved");
 }
 
-fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Config>>) {
+fn load_configs(mut command: Commands, ui_assets: Res<UiAssets>, config: Res<Assets<Config>>) {
     let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
-        .and_then(|data| toml::from_str(&data).context("deserialize config"))
+        .and_then(|data| toml::from_str(&data).context("deserialize config error"))
     {
         Ok(conf) => conf,
         Err(e) => {
             log::info!("cannot load config: {}", e);
-            conf.get(&ui_assets.default_conf).unwrap().clone()
+            config.get(&ui_assets.default_conf).unwrap().clone()
         }
     };
     let conf = crate::platform::modify_conf(conf);
@@ -92,13 +97,4 @@ pub enum HighLow3 {
     Low,
     Medium,
     High,
-}
-
-#[derive(Clone, Copy, Debug, Event)]
-pub struct ConfigChange;
-
-impl Default for ConfigChange {
-    fn default() -> Self {
-        ConfigChange
-    }
 }

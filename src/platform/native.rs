@@ -190,7 +190,6 @@ pub fn window_close() {}
 pub fn window_resize(
     mut er: bevy::prelude::MessageReader<bevy::window::WindowResized>,
     mut conf: Option<bevy::prelude::ResMut<Config>>,
-    mut commands: bevy::prelude::Commands,
 ) {
     let Some(e) = er.read().last() else {
         return;
@@ -204,7 +203,6 @@ pub fn window_resize(
         size: (e.width as u32, e.height as u32),
         maximized,
     });
-    commands.trigger(crate::config::ConfigChange);
 }
 
 impl super::PreferredWindowResolution {

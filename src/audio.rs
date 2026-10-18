@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::{
     GameState,
     assets::SoundEffectSources,
-    config::{Config, ConfigChange, ConfigLoadSystemSet},
+    config::{Config, ConfigLoadSystemSet},
     manage_planet::ManagePlanetSystemSet,
     planet::Planet,
 };
@@ -103,7 +103,7 @@ impl Plugin for GameAudioPlugin {
                 OnExit(GameState::AssetLoading),
                 init_volume.after(ConfigLoadSystemSet),
             )
-            .add_observer(on_conf_change)
+            .add_systems(Update, on_conf_change.run_if(resource_changed::<Config>))
             .add_systems(
                 Update,
                 check_main_menu_bgm.run_if(in_state(GameState::MainMenu)),
@@ -316,7 +316,6 @@ fn init_volume(
 }
 
 fn on_conf_change(
-    _: On<ConfigChange>,
     conf: Res<Config>,
     channel_music: Res<AudioChannel<MainTrack>>,
     channel_se: Res<AudioChannelSE>,
