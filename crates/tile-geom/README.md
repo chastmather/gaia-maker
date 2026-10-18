@@ -1,0 +1,17 @@
+# tile-geom (vendored)
+
+Vendored from <https://github.com/garkimasera/tile-geom> at commit
+`ed1a5750f0e0638ea9c261b1502fb907fb6c1e48`, MIT licensed (see `LICENSE`).
+
+Local changes relative to upstream:
+
+- Removed the unused `pathfinding` module and its `PathFinding` BFS helper.
+- Removed the `rayon` module and the `rayon` dependency. Parallel iteration is
+  driven through Bevy's task pool instead.
+- Removed `Coords::FromStr`, `CoordsParseError`, and the `thiserror`
+  dependency (unused by gaia-maker).
+- Added `Array2d::as_slice`/`as_mut_slice` and `AsRef<[T]>`/`AsMut<[T]>` so
+  grid storage can be processed in chunks by `bevy_tasks::ParallelSliceMut`.
+
+The serialized layout of `Array2d` and `Coords` is unchanged so existing saves
+and benchmark fixtures remain loadable.

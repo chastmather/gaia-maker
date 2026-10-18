@@ -1,4 +1,5 @@
 use fnv::FnvHashSet;
+use rand::RngExt;
 use rand::distr::Distribution;
 use rand::rngs::SmallRng;
 
@@ -10,6 +11,8 @@ use std::f32::consts::PI;
 /// Holds data for simulation
 #[derive(bevy::prelude::Resource)]
 pub struct Sim {
+    /// Base seed for deterministic per-tile RNG streams
+    pub seed: u64,
     /// Fast rng for simulation
     pub rng: SmallRng,
     /// Before start simulation or not
@@ -82,8 +85,12 @@ impl Sim {
             vapor[p] = planet.map[p].vapor;
         }
 
+        let mut rng = misc::get_rng();
+        let seed: u64 = rng.random();
+
         Sim {
-            rng: misc::get_rng(),
+            rng,
+            seed,
             before_start: false,
             size,
             tile_area,

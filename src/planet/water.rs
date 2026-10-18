@@ -55,60 +55,68 @@ pub fn update_sea_level(planet: &mut Planet, sim: &Sim, params: &Params) {
 }
 
 fn target_function(planet: &Planet, sim: &Sim, assumed_sea_level: f32) -> f32 {
-    let mut v = 0.0;
+    let tile_area = sim.tile_area;
+    let row_sums = super::par::map_rows(&planet.map, |_, row| {
+        row.iter()
+            .map(|tile| {
+                if tile.height < assumed_sea_level {
+                    (assumed_sea_level - tile.height) * tile_area
+                } else {
+                    0.0
+                }
+            })
+            .sum::<f32>()
+    });
 
-    for p in planet.map.iter_idx() {
-        let h = planet.map[p].height;
-
-        if h < assumed_sea_level {
-            v += (assumed_sea_level - h) * sim.tile_area;
-        }
-    }
-
-    v - planet.water.sea_water_volume()
+    row_sums.into_iter().sum::<f32>() - planet.water.sea_water_volume()
 }
 
 pub fn advance_rainfall_calc(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     let map_iter_idx = planet.map.iter_idx();
-    let size = planet.map.size();
     let coords_converter = sim.coords_converter();
 
     // Calculate new vapor amount of tiles
     for _ in 0..params.sim.n_loop_vapor_calc {
-        let par_iter = sim.vapor_new.iter_mut().enumerate();
-        par_iter.for_each(|(i, vapor_new)| {
-            let p = Coords::from_index_size(i, size);
-            let biome = planet.map[p].biome;
-            let building_effect = planet.working_building_effect(p, params);
+        let vapor = &sim.vapor;
+        let vapor_new = &mut sim.vapor_new;
+        let _ = super::par::map_rows_mut(vapor_new, |y, row| {
+            for (x, vapor_new) in row.iter_mut().enumerate() {
+                let p = Coords::new(x as i32, y as i32);
+                let biome = planet.map[p].biome;
+                let building_effect = planet.working_building_effect(p, params);
 
-            if biome == Biome::Ocean {
-                *vapor_new =
-                    linear_interpolation(&params.sim.ocean_vaporization_table, planet.map[p].temp)
-                        / RAINFALL_DURATION;
-            } else if let Some(BuildingEffect::Vapor { value }) = building_effect {
-                *vapor_new = value / RAINFALL_DURATION;
-            } else {
-                let adjacent_tile_flow: f32 = Direction::FOUR_DIRS
-                    .into_iter()
-                    .map(|dir| {
-                        if let Some(adjacent_tile) = coords_converter.conv(p + dir.as_coords()) {
-                            let diff_height =
-                                (planet.map[adjacent_tile].height - planet.map[p].height).max(0.0);
-                            let d = params.sim.vapor_diffusion_factor
-                                / (1.0
-                                    + diff_height
-                                        * params.sim.coeff_vapor_diffusion_adjust_by_h_diff);
-                            let delta_vapor = (sim.vapor[adjacent_tile] - sim.vapor[p]).max(0.0);
-                            0.5 * d * delta_vapor
-                        } else {
-                            0.0
-                        }
-                    })
-                    .sum();
-                let loss = sim.vapor[p]
-                    * params.sim.vapor_loss_ratio
-                    * (1.0 - params.biomes[&biome].revaporization_ratio);
-                *vapor_new = sim.vapor[p] + adjacent_tile_flow - loss;
+                if biome == Biome::Ocean {
+                    *vapor_new = linear_interpolation(
+                        &params.sim.ocean_vaporization_table,
+                        planet.map[p].temp,
+                    ) / RAINFALL_DURATION;
+                } else if let Some(BuildingEffect::Vapor { value }) = building_effect {
+                    *vapor_new = value / RAINFALL_DURATION;
+                } else {
+                    let adjacent_tile_flow: f32 = Direction::FOUR_DIRS
+                        .into_iter()
+                        .map(|dir| {
+                            if let Some(adjacent_tile) = coords_converter.conv(p + dir.as_coords())
+                            {
+                                let diff_height = (planet.map[adjacent_tile].height
+                                    - planet.map[p].height)
+                                    .max(0.0);
+                                let d = params.sim.vapor_diffusion_factor
+                                    / (1.0
+                                        + diff_height
+                                            * params.sim.coeff_vapor_diffusion_adjust_by_h_diff);
+                                let delta_vapor = (vapor[adjacent_tile] - vapor[p]).max(0.0);
+                                0.5 * d * delta_vapor
+                            } else {
+                                0.0
+                            }
+                        })
+                        .sum();
+                    let loss = vapor[p]
+                        * params.sim.vapor_loss_ratio
+                        * (1.0 - params.biomes[&biome].revaporization_ratio);
+                    *vapor_new = vapor[p] + adjacent_tile_flow - loss;
+                }
             }
         });
         std::mem::swap(&mut sim.vapor, &mut sim.vapor_new);

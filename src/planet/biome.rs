@@ -202,74 +202,81 @@ pub fn sim_biome(
 }
 
 fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
-    planet.map.iter_mut().for_each(|tile| {
-        let mut rng = misc::get_rng();
-        let current_biome = tile.biome;
-        let current_priority = if check_requirements(tile, current_biome, params) {
-            params.biomes[&current_biome].priority
-        } else {
-            0
-        };
+    let cycles = planet.cycles;
+    let seed = sim.seed;
+    let before_start = sim.before_start;
+    let width = planet.map.size().0 as usize;
 
-        if current_biome.is_sea() {
-            let sea_ice_temp = params.biomes[&Biome::SeaIce].requirements.temp.1;
-            let next_biome = if tile.temp < sea_ice_temp {
-                Biome::SeaIce
+    let _ = super::par::map_rows_mut(&mut planet.map, |y, row| {
+        for (x, tile) in row.iter_mut().enumerate() {
+            let mut rng = misc::get_tile_rng(seed, cycles, y * width + x);
+            let current_biome = tile.biome;
+            let current_priority = if check_requirements(tile, current_biome, params) {
+                params.biomes[&current_biome].priority
             } else {
-                Biome::Ocean
+                0
             };
-            if current_biome != next_biome {
-                let transition_probability = if sim.before_start {
-                    params.sim.before_start_biome_transition_probability
+
+            if current_biome.is_sea() {
+                let sea_ice_temp = params.biomes[&Biome::SeaIce].requirements.temp.1;
+                let next_biome = if tile.temp < sea_ice_temp {
+                    Biome::SeaIce
                 } else {
-                    1.0 / params.biomes[&next_biome].mean_transition_time
+                    Biome::Ocean
                 };
-                if rng.random_bool(transition_probability as f64) {
-                    tile.biome = next_biome;
+                if current_biome != next_biome {
+                    let transition_probability = if before_start {
+                        params.sim.before_start_biome_transition_probability
+                    } else {
+                        1.0 / params.biomes[&next_biome].mean_transition_time
+                    };
+                    if rng.random_bool(transition_probability as f64) {
+                        tile.biome = next_biome;
+                    }
                 }
+                continue;
             }
-            return;
-        }
 
-        if tile.ice >= params.sim.ice_thickness_of_ice_sheet {
-            if current_biome != Biome::IceSheet {
-                tile.biome = Biome::IceSheet;
-            }
-            return;
-        }
-
-        let Some((_, next_biome)) = Biome::iter()
-            .filter_map(|biome| {
-                let priority = params.biomes[&biome].priority;
-                if biome != current_biome
-                    && priority > current_priority
-                    && check_requirements(tile, biome, params)
-                {
-                    Some((priority, biome))
-                } else {
-                    None
+            if tile.ice >= params.sim.ice_thickness_of_ice_sheet {
+                if current_biome != Biome::IceSheet {
+                    tile.biome = Biome::IceSheet;
                 }
-            })
-            .max_by_key(|(priority, _)| *priority)
-        else {
-            return;
-        };
+                continue;
+            }
 
-        // Specific tile events cause biome transition
-        let transition_probability = if tile.tile_events.list().iter().any(|tile_event| {
-            matches!(
-                tile_event,
-                TileEvent::Fire | TileEvent::NuclearExplosion { .. }
-            )
-        }) {
-            1.0
-        } else if sim.before_start {
-            params.sim.before_start_biome_transition_probability
-        } else {
-            1.0 / params.biomes[&next_biome].mean_transition_time
-        };
-        if rng.random_bool(transition_probability as f64) {
-            tile.biome = next_biome;
+            let Some((_, next_biome)) = Biome::iter()
+                .filter_map(|biome| {
+                    let priority = params.biomes[&biome].priority;
+                    if biome != current_biome
+                        && priority > current_priority
+                        && check_requirements(tile, biome, params)
+                    {
+                        Some((priority, biome))
+                    } else {
+                        None
+                    }
+                })
+                .max_by_key(|(priority, _)| *priority)
+            else {
+                continue;
+            };
+
+            // Specific tile events cause biome transition
+            let transition_probability = if tile.tile_events.list().iter().any(|tile_event| {
+                matches!(
+                    tile_event,
+                    TileEvent::Fire | TileEvent::NuclearExplosion { .. }
+                )
+            }) {
+                1.0
+            } else if before_start {
+                params.sim.before_start_biome_transition_probability
+            } else {
+                1.0 / params.biomes[&next_biome].mean_transition_time
+            };
+            if rng.random_bool(transition_probability as f64) {
+                tile.biome = next_biome;
+            }
         }
     });
 }

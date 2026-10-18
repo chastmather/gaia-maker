@@ -23,10 +23,8 @@
 //! The files are committed, so every run starts from a byte-identical planet.
 //! Together with the fixed [`SIM_SEED`], this makes runs comparable.
 //!
-//! One entropy source remains: `process_biome_transition` creates a fresh
-//! OS-seeded RNG per tile (`src/planet/biome.rs`), so the trajectory after the
-//! first cycle can still differ between runs. The starting state and all other
-//! RNG use are fixed.
+//! Per-tile RNG streams are derived from [`SIM_SEED`] and the cycle, so runs are
+//! reproducible, including biome transitions.
 //!
 //! ## Comparing builds
 //!
@@ -55,6 +53,7 @@ fn build_app(params: &Params, template: &Planet) -> App {
 
     let mut sim = Sim::new(&planet, params);
     sim.rng = SmallRng::seed_from_u64(SIM_SEED);
+    sim.seed = SIM_SEED;
     let cache = CycleCache::new(&planet);
 
     let mut app = App::new();

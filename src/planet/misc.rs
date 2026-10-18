@@ -157,6 +157,17 @@ pub fn get_rng() -> SmallRng {
     rand::rngs::SmallRng::from_rng(&mut thread_rng)
 }
 
+/// Deterministic RNG stream for one tile in one cycle.
+///
+/// Tile-local loops can derive independent streams without sharing mutable RNG
+/// state, which keeps their output independent of execution order.
+pub fn get_tile_rng(seed: u64, cycle: u64, index: usize) -> SmallRng {
+    let mixed = seed
+        ^ cycle.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (index as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    SmallRng::seed_from_u64(mixed)
+}
+
 impl rand::distr::Distribution<f32> for SymmetricalLinearDist {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> f32 {
         let r: f32 = rng.random_range(0.0..=1.0);
@@ -168,5 +179,21 @@ impl rand::distr::Distribution<f32> for SymmetricalLinearDist {
         };
 
         self.mean + self.d * x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::RngExt;
+
+    #[test]
+    fn tile_rng_is_deterministic_and_indexed() {
+        let a: u64 = get_tile_rng(42, 7, 3).random();
+        let b: u64 = get_tile_rng(42, 7, 3).random();
+        let c: u64 = get_tile_rng(42, 7, 4).random();
+
+        assert_eq!(a, b);
+        assert_ne!(a, c);
     }
 }

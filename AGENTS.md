@@ -23,8 +23,8 @@ neighbor calculations, shared scratch buffers, and save compatibility.
 `gaia_maker::run()`. The split exists so `benches/` can link the simulation:
 Cargo benchmark targets can use a package's library, not its binary.
 
-`Sim` holds long-lived simulation state (climate working set, RNG and
-accumulators). `CycleCache` holds values rebuilt at the start of each cycle:
+`Sim` holds long-lived simulation state (climate working set, RNG seed and
+streams, and accumulators). `CycleCache` holds values rebuilt at the start of each cycle:
 `domain`, `settlement_cr`, `working_buildings`, `energy_eff` and the two sparse
 energy fields. Each `CycleCache` field has exactly one producer; read-only
 stages take `Res<CycleCache>`. `Planet::update` takes both because the
@@ -69,6 +69,7 @@ src/
 └── saveload.rs       # Save format and save metadata
 assets/               # RON parameters, TOML configuration/text, images and audio
 benches/              # Criterion benchmark, shared loaders and committed planet fixtures
+crates/tile-geom/     # Vendored grid geometry (MIT); see its README for local changes
 examples/             # Benchmark fixture generator
 .cargo/config.toml    # Default asset root for Cargo launches
 .github/workflows/    # Compilation, tests, formatting and Clippy checks
@@ -79,7 +80,7 @@ examples/             # Benchmark fixture generator
 - **Language**: Rust, edition 2024.
 - **Framework**: Bevy 0.20; bevy_egui 0.43; bevy_kira_audio 0.27.
 - **Package Manager / Build Tool**: Cargo with a committed `Cargo.lock`.
-- **Data**: Serde, RON, TOML, MessagePack; `tile-geom` supplies grid geometry.
+- **Data**: Serde, RON, TOML, MessagePack; the vendored `crates/tile-geom` supplies grid geometry.
 - **Tests**: Rust unit tests inside source modules; headless Bevy apps/worlds.
 - **Benchmarks**: Criterion (`cargo bench`); fixtures are committed MessagePack planets.
 - **Lint / Format**: Clippy and rustfmt with root configuration files.
@@ -103,7 +104,8 @@ examples/             # Benchmark fixture generator
 | File | Purpose |
 |------|---------|
 | `src/planet/simulation.rs` | Shared Bevy schedule and ordered cycle stages |
-| `src/planet/sim.rs` | Simulation state, `CycleCache`, RNG and spatial conversion |
+| `src/planet/sim.rs` | Simulation state, `CycleCache`, RNG seed and spatial conversion |
+| `src/planet/par.rs` | Row-chunked `Array2d` iteration on Bevy's `ComputeTaskPool` |
 | `src/planet/new.rs` | Map generation, initial conditions and headless warm-up |
 | `src/planet/defs.rs` | Simulation types and parameter schema |
 | `src/manage_planet.rs` | Simulation timing and save/load lifecycle |
@@ -166,10 +168,10 @@ Commit the regenerated files. The benchmark and the generator share
 `benches/common/mod.rs`. The benchmark reads `assets/animals` and
 `benches/fixtures` relative to the package root, so run Cargo from there.
 
-One entropy source remains: `process_biome_transition` creates a fresh
-OS-seeded RNG per tile (`src/planet/biome.rs`), so trajectories after the first
-cycle can still differ between runs. The fixtures and seeded `Sim::rng` remove
-the dominant cross-run variance.
+`Sim::seed` seeds deterministic per-tile RNG streams (see
+`misc::get_tile_rng`), so `process_biome_transition` is reproducible across runs
+and independent of execution order. The benchmark overrides both `Sim::rng` and
+`Sim::seed` with `SIM_SEED`.
 
 ### Debugging
 
@@ -179,8 +181,9 @@ cargo run -- --log-file /tmp/gaia-maker.log
 ```
 
 The CLI also supports `--num-threads` and `--launcher-port`. The thread option
-configures Bevy task pools. Simulation stages currently share mutable resources
-and execute sequentially; more worker threads do not make this chain parallel.
+configures Bevy task pools. Tile loops use row-chunked tasks on
+`ComputeTaskPool`; the cycle stages themselves still share mutable resources and
+execute sequentially.
 
 ## Environment Variables
 
@@ -207,6 +210,8 @@ and execute sequentially; more worker threads do not make this chain parallel.
 - Benchmark fixtures embed a serialized `Planet`. If `Planet`'s serde layout or
   planet generation changes, regenerate `benches/fixtures`; otherwise the bench
   fails to deserialize them.
+- `crates/tile-geom` is vendored. Keep the serde layout of `Array2d` and `Coords`
+  unchanged, or existing saves and benchmark fixtures will stop deserializing.
 - `assets/start_planets/*` are parameter presets, not height maps. Terrain is
   still Perlin-generated unless a fixture supplies `height_map`.
 - Simulation performance work should use the fixtures for a before/after

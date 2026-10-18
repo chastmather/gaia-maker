@@ -19,22 +19,24 @@ pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Par
     calc_insolation(planet, sim, params);
 
     // Calculate heat capacity of tiles
-    let par_iter = sim
-        .atmo_heat_cap
-        .iter_mut()
-        .zip(sim.sea_heat_cap.iter_mut())
-        .enumerate();
-    par_iter.for_each(|(i, (atmo_heat_cap, sea_heat_cap))| {
-        let p = Coords::from_index_size(i, size);
-        let surface_heat_cap = match planet.map[p].biome {
-            Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth,
-            _ => params.sim.land_surface_heat_cap,
-        };
-        *atmo_heat_cap = air_heat_cap_per_tile + surface_heat_cap * sim.tile_area;
+    let tile_area = sim.tile_area;
+    let _ = super::par::map_rows_mut2(
+        &mut sim.atmo_heat_cap,
+        &mut sim.sea_heat_cap,
+        |y, atmo_row, sea_row| {
+            for (x, (atmo_heat_cap, sea_heat_cap)) in atmo_row.iter_mut().zip(sea_row).enumerate() {
+                let p = Coords::new(x as i32, y as i32);
+                let surface_heat_cap = match planet.map[p].biome {
+                    Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth,
+                    _ => params.sim.land_surface_heat_cap,
+                };
+                *atmo_heat_cap = air_heat_cap_per_tile + surface_heat_cap * tile_area;
 
-        let deep_layer_thickness = deep_sea_layer_thickness(p, planet, params);
-        *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness * sim.tile_area;
-    });
+                let deep_layer_thickness = deep_sea_layer_thickness(p, planet, params);
+                *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness * tile_area;
+            }
+        },
+    );
 
     // Calculate albedo of tiles
     let cloud_albedo = planet.cloud_albedo(params);

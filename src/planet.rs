@@ -17,6 +17,7 @@ mod map_generator;
 mod misc;
 mod monitoring;
 mod new;
+mod par;
 mod plague;
 mod report;
 mod requirement;
