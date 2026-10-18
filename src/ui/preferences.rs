@@ -5,15 +5,15 @@ use strum::IntoEnumIterator;
 use super::{OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
-    conf::{Conf, ConfChange, HighLow3},
+    config::{Config, ConfigChange, HighLow3},
 };
 
 pub fn preferences_window(
     mut egui_ctxs: EguiContexts,
     mut wos: ResMut<WindowsOpenState>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut conf: ResMut<Conf>,
-    mut ew_conf_change: MessageWriter<ConfChange>,
+    mut conf: ResMut<Config>,
+    mut ew_conf_change: MessageWriter<ConfigChange>,
     mut se_player: SoundEffectPlayer,
 ) {
     if !wos.preferences {

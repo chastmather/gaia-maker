@@ -8,26 +8,26 @@ use crate::{assets::UiAssets, text_assets::Lang};
 pub const CONF_FILE_NAME: &str = "conf.toml";
 
 #[derive(Clone, Copy, Debug)]
-pub struct ConfPlugin;
+pub struct ConfigPlugin;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
-pub struct ConfLoadSystemSet;
+pub struct ConfigLoadSystemSet;
 
-impl Plugin for ConfPlugin {
+impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ConfChange>()
-            .add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Conf>::new(&[
+        app.add_message::<ConfigChange>()
+            .add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Config>::new(&[
                 "conf.toml",
             ]))
             .add_systems(Update, on_change)
             .add_systems(
                 OnExit(GameState::AssetLoading),
-                load_conf.in_set(ConfLoadSystemSet),
+                load_conf.in_set(ConfigLoadSystemSet),
             );
     }
 }
 
-fn on_change(mut er_conf_change: MessageReader<ConfChange>, conf: Option<Res<Conf>>) {
+fn on_change(mut er_conf_change: MessageReader<ConfigChange>, conf: Option<Res<Config>>) {
     if let Some(conf) = conf
         && er_conf_change.read().last().is_some()
     {
@@ -39,7 +39,7 @@ fn on_change(mut er_conf_change: MessageReader<ConfChange>, conf: Option<Res<Con
     }
 }
 
-fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Conf>>) {
+fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Config>>) {
     let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
         .and_then(|data| anyhow::Context::context(toml::from_str(&data), "deserialize conf"))
     {
@@ -55,7 +55,7 @@ fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<C
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Asset, Resource, TypePath)]
-pub struct Conf {
+pub struct Config {
     pub lang: Lang,
     pub camera_move_speed: f32,
     pub ui: UiConf,
@@ -100,10 +100,10 @@ pub enum HighLow3 {
 }
 
 #[derive(Clone, Copy, Debug, Message)]
-pub struct ConfChange;
+pub struct ConfigChange;
 
-impl Default for ConfChange {
+impl Default for ConfigChange {
     fn default() -> Self {
-        ConfChange
+        ConfigChange
     }
 }

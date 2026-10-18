@@ -7,7 +7,7 @@ use bytes::BufMut;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::{conf::Conf, planet::Planet, tutorial::TutorialState};
+use crate::{config::Config, planet::Planet, tutorial::TutorialState};
 
 pub const SAVE_FILE_EXTENSION: &str = "planet";
 
@@ -281,7 +281,7 @@ pub fn check_save_dir_name_dup(save_state: &SaveState, name: String) -> String {
     }
 }
 
-pub fn check_save_files_limit(save_state: &mut SaveState, conf: &Conf) {
+pub fn check_save_files_limit(save_state: &mut SaveState, conf: &Config) {
     if save_state.auto_save_files.len() > conf.autosave_max_files
         && let Some(min) = save_state.auto_save_files.pop_first()
     {

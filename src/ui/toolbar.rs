@@ -6,7 +6,7 @@ use crate::{
     GameSpeed, GameState,
     achievement_save::AchievementNotification,
     audio::SoundEffectPlayer,
-    conf::Conf,
+    config::Config,
     draw::{DisplayOpts, UpdateDraw},
     manage_planet::ManagePlanet,
     planet::{Params, Planet, StructureKind},
@@ -29,7 +29,7 @@ pub fn toolbar(
     ),
     mut achievement_notification: ResMut<AchievementNotification>,
     (mut display_opts, mut update_draw): (ResMut<DisplayOpts>, ResMut<UpdateDraw>),
-    (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Conf>),
+    (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Config>),
     mut se_player: SoundEffectPlayer,
     mut right_ui_width: Local<f32>,
 ) {

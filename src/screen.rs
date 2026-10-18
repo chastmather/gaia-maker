@@ -1,6 +1,6 @@
 use crate::action::CursorAction;
 use crate::assets::UiAssets;
-use crate::conf::Conf;
+use crate::config::Config;
 use crate::draw::UpdateDraw;
 use crate::ui::WindowsOpenState;
 use crate::{GameSpeed, GameState, GameSystemSet, planet::*};
@@ -147,7 +147,7 @@ pub fn setup_cursor(
 
 fn set_scale_factor_to_occupied_screen_space(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    conf: Res<Conf>,
+    conf: Res<Config>,
 ) {
     occupied_screen_space.scale_factor = conf.ui.scale_factor;
 }
@@ -496,7 +496,7 @@ fn keyboard_input(
     mut speed: ResMut<GameSpeed>,
     camera_query: Query<(&Projection, &mut Transform)>,
     screen: Res<OccupiedScreenSpace>,
-    conf: Res<Conf>,
+    conf: Res<Config>,
     mut old_gamespeed: Local<GameSpeed>,
 ) {
     if !wos.dialogs.is_empty() {

@@ -2,7 +2,7 @@ use std::{io::Write, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result, anyhow};
 
-use crate::{conf::Conf, saveload::SavedTime};
+use crate::{config::Config, saveload::SavedTime};
 
 static DATA_DIR: std::sync::LazyLock<Option<std::path::PathBuf>> =
     std::sync::LazyLock::new(find_data_dir);
@@ -178,7 +178,7 @@ pub fn save_sub_dir_files(dir_name: &str) -> Result<Vec<String>> {
     Ok(files)
 }
 
-pub fn modify_conf(conf: Conf) -> Conf {
+pub fn modify_conf(conf: Config) -> Config {
     conf
 }
 
@@ -195,8 +195,8 @@ pub fn window_close() {}
 
 pub fn window_resize(
     mut er: bevy::prelude::MessageReader<bevy::window::WindowResized>,
-    mut conf: Option<bevy::prelude::ResMut<Conf>>,
-    mut ew_conf_change: bevy::prelude::MessageWriter<crate::conf::ConfChange>,
+    mut conf: Option<bevy::prelude::ResMut<Config>>,
+    mut ew_conf_change: bevy::prelude::MessageWriter<crate::config::ConfigChange>,
 ) {
     let Some(e) = er.read().last() else {
         return;
@@ -206,7 +206,7 @@ pub fn window_resize(
     };
     let maximized = bevy::winit::WINIT_WINDOWS
         .with_borrow(|windows| windows.windows.values().any(|w| w.is_maximized()));
-    conf.window = Some(crate::conf::WindowConf {
+    conf.window = Some(crate::config::WindowConf {
         size: (e.width as u32, e.height as u32),
         maximized,
     });
@@ -215,7 +215,7 @@ pub fn window_resize(
 
 impl super::PreferredWindowResolution {
     pub fn get() -> Self {
-        match crate::platform::read_data_file(crate::conf::CONF_FILE_NAME)
+        match crate::platform::read_data_file(crate::config::CONF_FILE_NAME)
             .and_then(|data| toml::from_str(&data).context("deserialize conf"))
         {
             Ok(conf) => {

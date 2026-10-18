@@ -2,7 +2,7 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_egui::{EguiContexts, egui};
 
 use crate::{
-    conf::Conf,
+    config::Config,
     planet::{Cost, Params, Planet},
     screen::{CursorMode, OccupiedScreenSpace},
 };
@@ -11,7 +11,7 @@ use super::UiTextures;
 
 pub fn hover_tile_tooltip(
     mut egui_ctxs: EguiContexts,
-    (planet, textures, params, _conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Conf>),
+    (planet, textures, params, _conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Config>),
     window: Query<&Window, With<PrimaryWindow>>,
     cursor_mode: Res<CursorMode>,
     occupied_screen_space: Res<OccupiedScreenSpace>,

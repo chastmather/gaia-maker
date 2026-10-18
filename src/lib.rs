@@ -11,7 +11,7 @@ mod achievement_save;
 mod action;
 mod assets;
 mod audio;
-mod conf;
+mod config;
 mod draw;
 mod gz;
 mod image_assets;
@@ -54,7 +54,6 @@ struct Args {
 /// Builds and runs the game.
 pub fn run() {
     let args = Args::parse();
-    // crate::platform::init_rayon(args.num_threads);
     if let Some(log_file) = args.log_file {
         crate::platform::init_log_file(log_file);
     }
@@ -99,7 +98,7 @@ pub fn run() {
         .add_plugins(text_assets::TextAssetsPlugin)
         .add_plugins(image_assets::ImageAssetsPlugin)
         .init_state::<GameState>()
-        .add_plugins(conf::ConfPlugin)
+        .add_plugins(config::ConfigPlugin)
         .add_plugins(assets::AssetsPlugin)
         .add_plugins(overlay::OverlayPlugin)
         .add_plugins(screen::ScreenPlugin)

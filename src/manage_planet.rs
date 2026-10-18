@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::conf::Conf;
+use crate::config::Config;
 use crate::draw::UpdateDraw;
 use crate::saveload::SavedTime;
 use crate::screen::{Centering, HoverTile};
@@ -167,7 +167,7 @@ fn update(
     hover_tile: Query<&HoverTile>,
     time: Res<Time<Real>>,
     wos: Res<WindowsOpenState>,
-    conf: Res<Conf>,
+    conf: Res<Config>,
     (mut last_advance_planet, mut last_frame, mut delay_counter): (
         Local<Duration>,
         Local<Duration>,
@@ -236,7 +236,7 @@ fn finish_simulation(
     In(advance): In<bool>,
     mut planet: ResMut<Planet>,
     params: Res<Params>,
-    conf: Res<Conf>,
+    conf: Res<Config>,
     time: Res<Time<Real>>,
     mut update_draw: ResMut<UpdateDraw>,
     mut ew_manage_planet: MessageWriter<ManagePlanet>,
@@ -254,9 +254,9 @@ fn finish_simulation(
     }
 
     let refresh_frame = match conf.screen_refresh_rate {
-        crate::conf::HighLow3::Low => 7,
-        crate::conf::HighLow3::Medium => 15,
-        crate::conf::HighLow3::High => 30,
+        crate::config::HighLow3::Low => 7,
+        crate::config::HighLow3::Medium => 15,
+        crate::config::HighLow3::High => 30,
     };
     let now = time.elapsed();
     if now - *last_update_draw > Duration::from_millis(1000 / refresh_frame) {
@@ -283,7 +283,7 @@ fn manage_planet(
     mut save_state: ResMut<SaveState>,
     res_maybe_initialized: (
         Option<Res<Params>>,
-        Option<Res<Conf>>,
+        Option<Res<Config>>,
         Option<ResMut<GlobalData>>,
     ),
 ) {
@@ -438,7 +438,7 @@ mod tests {
         let planet = Planet::new(&params.default_start_params, &params);
         let sim = Sim::new(&planet, &params);
         let cache = CycleCache::new(&planet);
-        let mut conf: Conf = toml::from_str(include_str!("../assets/default.conf.toml")).unwrap();
+        let mut conf: Config = toml::from_str(include_str!("../assets/default.conf.toml")).unwrap();
         conf.autosave_enabled = true;
         conf.autosave_cycle_duration = 1;
         conf.slow_speed_sim_duration_ms = 10;
@@ -539,7 +539,7 @@ mod tests {
                 ron::from_str::<Params>(include_str!("../assets/planet.params.ron")).unwrap(),
             )
             .insert_resource(
-                toml::from_str::<Conf>(include_str!("../assets/default.conf.toml")).unwrap(),
+                toml::from_str::<Config>(include_str!("../assets/default.conf.toml")).unwrap(),
             )
             .init_resource::<GlobalData>();
         app.world_mut().write_message(ManagePlanet::Save {

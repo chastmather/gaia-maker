@@ -5,7 +5,7 @@ use strum::IntoEnumIterator;
 
 use crate::assets::CreditsAsset;
 use crate::audio::SoundEffectPlayer;
-use crate::conf::{Conf, ConfChange};
+use crate::config::{Config, ConfigChange};
 use crate::manage_planet::{GlobalData, ManagePlanet, ManagePlanetError, SaveState};
 use crate::planet::Params;
 use crate::text_assets::Lang;
@@ -55,7 +55,7 @@ pub fn main_menu(
     ),
     params: Res<Params>,
     save_state: Res<SaveState>,
-    (mut conf, mut ew_conf_change): (ResMut<Conf>, MessageWriter<ConfChange>),
+    (mut conf, mut ew_conf_change): (ResMut<Config>, MessageWriter<ConfigChange>),
     mut app_exit_events: MessageWriter<AppExit>,
     (mut state, mut save_load_state): (ResMut<MainMenuState>, ResMut<SaveLoadWindowState>),
     mut logo_visibility: Query<&mut Visibility, With<crate::title_screen::TitleScreenLogo>>,

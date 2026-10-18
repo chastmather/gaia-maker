@@ -36,7 +36,7 @@ pub fn image_button(image: SizedTexture) -> egui::Button<'static> {
 use crate::{
     GameState,
     assets::UiAssets,
-    conf::Conf,
+    config::Config,
     gz::GunzipBin,
     manage_planet::{ManagePlanetError, SwitchPlanet},
     overlay::OverlayLayerKind,
@@ -179,7 +179,7 @@ fn reset_ime(mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>)
 
 fn setup_fonts(
     mut egui_ctxs: EguiContexts,
-    conf: Res<Assets<Conf>>,
+    conf: Res<Assets<Config>>,
     ui_assets: Res<UiAssets>,
     gunzip_bin: Res<Assets<GunzipBin>>,
 ) {

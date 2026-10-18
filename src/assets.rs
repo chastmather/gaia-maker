@@ -31,7 +31,7 @@ use strum::{AsRefStr, IntoEnumIterator};
 
 use crate::GameState;
 use crate::audio::MusicListAsset;
-use crate::conf::Conf;
+use crate::config::Config;
 use crate::gz::GunzipBin;
 use crate::planet::*;
 
@@ -81,7 +81,7 @@ impl Plugin for AssetsPlugin {
 #[derive(Debug, Resource, AssetCollection)]
 pub struct UiAssets {
     #[asset(path = "default.conf.toml")]
-    pub default_conf: Handle<Conf>,
+    pub default_conf: Handle<Config>,
     #[asset(path = "fonts/Mplus2-SemiBold.otf.gz")]
     pub font: Handle<GunzipBin>,
     #[asset(path = "ui", collection(mapped, typed))]

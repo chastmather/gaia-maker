@@ -4,7 +4,7 @@ use geom::Coords;
 
 use crate::{
     audio::SoundEffectPlayer,
-    conf::Conf,
+    config::Config,
     draw::UpdateDraw,
     overlay::OverlayLayerKind,
     planet::{Cost, KELVIN_CELSIUS, Params, Planet, Structure, TileEvent},
@@ -23,7 +23,7 @@ pub fn indicators(
     mut update_draw: ResMut<UpdateDraw>,
     hover_tile: Query<&HoverTile>,
     cursor_mode: Res<CursorMode>,
-    (planet, textures, params, conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Conf>),
+    (planet, textures, params, conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Config>),
     diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
     mut last_hover_tile: Local<Option<Coords>>,
