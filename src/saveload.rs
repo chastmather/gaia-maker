@@ -316,8 +316,7 @@ pub fn save_file_name(auto: bool, n: u32) -> String {
 
 impl SavedTime {
     pub fn now() -> Self {
-        let time = chrono::Local::now().to_string();
-        Self(time.split_once('.').unwrap().0.into()) // Get "YYYY-MM-DD hh:mm:ss"
+        Self(crate::time::format_utc(std::time::SystemTime::now()))
     }
 }
 
@@ -329,13 +328,6 @@ impl std::fmt::Display for SavedTime {
 
 impl From<std::time::SystemTime> for SavedTime {
     fn from(value: std::time::SystemTime) -> Self {
-        let time: chrono::DateTime<chrono::Local> = value.into();
-        Self::from(time)
-    }
-}
-
-impl From<chrono::DateTime<chrono::Local>> for SavedTime {
-    fn from(value: chrono::DateTime<chrono::Local>) -> Self {
-        Self(value.format("%Y-%m-%d %H:%M:%S").to_string())
+        Self(crate::time::format_utc(value))
     }
 }

@@ -275,8 +275,8 @@ pub fn log_plugin_custom_layer(_app: &mut bevy::prelude::App) -> Option<bevy::lo
             let mut file = LOG_FILE.get().unwrap().clone();
             let mut message = None;
             event.record(&mut CaptureLayerVisitor(&mut message));
-            let now: chrono::DateTime<chrono::Local> = chrono::Local::now();
-            let _ = write!(file, "{}", now.format("%Y-%m-%dT%H:%M:%S"));
+            let now = crate::time::format_utc_iso(std::time::SystemTime::now());
+            let _ = write!(file, "{now}");
             let _ = write!(file, " {}", event.metadata().level());
             if let Some(message) = message {
                 let _ = write!(file, " {message}");

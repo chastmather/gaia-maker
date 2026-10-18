@@ -22,6 +22,7 @@ mod platform;
 mod saveload;
 mod screen;
 mod text;
+mod time;
 mod title_screen;
 mod tutorial;
 mod ui;
