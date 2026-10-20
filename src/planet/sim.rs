@@ -2,6 +2,7 @@ use fnv::FnvHashSet;
 use rand::RngExt;
 use rand::distr::Distribution;
 use rand::rngs::SmallRng;
+use strum::EnumCount;
 
 use super::achievement::Achievement;
 use super::*;
@@ -216,7 +217,7 @@ impl CivSum {
 pub struct CivSumValues {
     pub total_pop: f64,
     pub total_pop_prev: f64,
-    pub total_settlement: [usize; CivilizationAge::LEN],
+    pub total_settlement: [usize; CivilizationAge::COUNT],
     pub total_energy_consumption: [f64; EnergySource::LEN],
     pub fossil_fuel_src_tiles: BTreeMap<ordered_float::NotNan<f32>, Coords>,
     pub fossil_fuel_supply: f32,

@@ -1,4 +1,4 @@
-use super::misc::{bisection, linear_interpolation};
+use super::misc::bisection;
 use super::*;
 use bevy::prelude::{Res, ResMut};
 use geom::Direction;
@@ -86,10 +86,8 @@ pub fn advance_rainfall_calc(planet: &mut Planet, sim: &mut Sim, params: &Params
                 let building_effect = planet.working_building_effect(p, params);
 
                 if biome == Biome::Ocean {
-                    *vapor_new = linear_interpolation(
-                        &params.sim.ocean_vaporization_table,
-                        planet.map[p].temp,
-                    ) / RAINFALL_DURATION;
+                    *vapor_new = params.sim.ocean_vaporization_table.sample(planet.map[p].temp)
+                        / RAINFALL_DURATION;
                 } else if let Some(BuildingEffect::Vapor { value }) = building_effect {
                     *vapor_new = value / RAINFALL_DURATION;
                 } else {
@@ -158,7 +156,7 @@ pub fn snow_calc(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         } else {
             let a = tile.rainfall + 0.1 * -(t - KELVIN_CELSIUS);
             debug_assert!(a >= 0.0);
-            let ice_limit = linear_interpolation(&params.sim.ice_thickness_limit_table, a);
+            let ice_limit = params.sim.ice_thickness_limit_table.sample(a);
             let mass = tile.rainfall * params.sim.fallen_snow_factor;
             if ice_limit > tile.ice + mass {
                 tile.ice += mass;

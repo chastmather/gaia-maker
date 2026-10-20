@@ -68,7 +68,7 @@ pub fn record_stats(planet: &mut Planet, params: &Params) {
     let mut pop = fnv::FnvHashMap::default();
     for p in planet.map.iter_idx() {
         if let Some(Structure::Settlement(settlement)) = &planet.map[p].structure {
-            *pop.entry(settlement.id).or_default() += settlement.pop;
+            *pop.entry(settlement.id).or_default() += f32::from(settlement.pop);
         }
     }
 

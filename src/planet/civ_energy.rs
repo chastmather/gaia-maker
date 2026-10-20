@@ -1,4 +1,3 @@
-use super::misc::linear_interpolation;
 use super::*;
 use arrayvec::ArrayVec;
 use bevy::prelude::{Res, ResMut};
@@ -32,10 +31,11 @@ pub fn update_civ_energy(
     });
 
     // Update sparse energy source
-    cache.energy_wind_solar = linear_interpolation(
-        &params.sim.table_solar_constant_wind_solar,
-        planet.basics.solar_constant,
-    ) * sim.tile_area;
+    cache.energy_wind_solar = params
+        .sim
+        .table_solar_constant_wind_solar
+        .sample(planet.basics.solar_constant)
+        * sim.tile_area;
 
     let geothermal_per_tile = planet.basics.geothermal_power
         * params.sim.available_geothermal_ratio
@@ -51,8 +51,7 @@ pub fn update_civ_energy(
                 0.0
             };
         cache.energy_hydro_geothermal[p] =
-            linear_interpolation(&params.sim.table_rainfall_hydro, planet.map[p].rainfall)
-                * sim.tile_area
+            params.sim.table_rainfall_hydro.sample(planet.map[p].rainfall) * sim.tile_area
                 + geothermal;
     }
 
@@ -103,16 +102,16 @@ pub fn update_civ_domain(planet: &Planet, sim: &mut Sim, cache: &mut CycleCache)
             continue;
         };
         cache.domain[p] = Some((settlement.id, f32::INFINITY));
-        sim.civ_sum.get_mut(settlement.id).total_pop_prev += settlement.pop as f64;
+        sim.civ_sum.get_mut(settlement.id).total_pop_prev += f64::from(settlement.pop);
 
         for d in geom::CHEBYSHEV_DISTANCE_1_COORDS {
             if let Some(p_adj) = sim.convert_p_cyclic(p + *d) {
                 if let Some((_, weight)) = cache.domain[p_adj] {
-                    if settlement.pop > weight {
-                        cache.domain[p_adj] = Some((settlement.id, settlement.pop));
+                    if f32::from(settlement.pop) > weight {
+                        cache.domain[p_adj] = Some((settlement.id, settlement.pop.into()));
                     }
                 } else {
-                    cache.domain[p_adj] = Some((settlement.id, settlement.pop));
+                    cache.domain[p_adj] = Some((settlement.id, settlement.pop.into()));
                 }
             }
         }
@@ -128,20 +127,20 @@ pub fn process_settlement_energy(
     params: &Params,
     cr: f32,
 ) {
-    let age = settlement.age as usize;
+    let age = settlement.age;
     let animal_id = settlement.id;
 
-    let mut limit_by_control = [0.0; EnergySource::LEN];
+    let mut limit_by_control = ByEnergySource::from([0.0; EnergySource::LEN]);
     for src in EnergySource::iter() {
         if let Some(civ_control) = planet.civs.get(&animal_id).map(|civ| &civ.civ_control) {
-            limit_by_control[src as usize] =
+            limit_by_control[src] =
                 civ_control.energy_weight.get(&src).copied().unwrap_or_default() as f32 / 100.0;
         }
     }
 
-    let demand = settlement.pop * params.sim.energy_demand_per_pop[age];
-    let mut supply = [0.0; EnergySource::LEN];
-    let mut consume = [0.0; EnergySource::LEN];
+    let demand = f32::from(settlement.pop) * params.sim.energy_demand_per_pop[age];
+    let mut supply = ByEnergySource::from([0.0; EnergySource::LEN]);
+    let mut consume = ByEnergySource::from([0.0; EnergySource::LEN]);
 
     // Calculate sparse energy supply
     let mut surrounding_wind_solar = 0.0;
@@ -155,16 +154,15 @@ pub fn process_settlement_energy(
             surrounding_hydro_geothermal += cache.energy_hydro_geothermal[p_adj];
         }
     }
-    supply[EnergySource::SolarWind as usize] =
-        surrounding_wind_solar * (1.0 - cr) + cache.energy_wind_solar;
-    supply[EnergySource::HydroGeothermal as usize] =
+    supply[EnergySource::SolarWind] = surrounding_wind_solar * (1.0 - cr) + cache.energy_wind_solar;
+    supply[EnergySource::HydroGeothermal] =
         surrounding_hydro_geothermal * (1.0 - cr) + cache.energy_hydro_geothermal[p];
 
     // Calculate fossil fuel & gift energy supply
     let sum_values = sim.civ_sum.get_mut(animal_id);
-    let a = settlement.pop / sum_values.total_pop_prev.max(1.0) as f32;
-    supply[EnergySource::FossilFuel as usize] = sum_values.fossil_fuel_supply * a;
-    supply[EnergySource::Gift as usize] = sum_values.gift_supply * a;
+    let a = f32::from(settlement.pop) / sum_values.total_pop_prev.max(1.0) as f32;
+    supply[EnergySource::FossilFuel] = sum_values.fossil_fuel_supply * a;
+    supply[EnergySource::Gift] = sum_values.gift_supply * a;
 
     // Calculate nuclear energy supply
     let a = match settlement.age {
@@ -174,12 +172,12 @@ pub fn process_settlement_energy(
         CivilizationAge::EarlySpace => 1.0,
         _ => 0.0,
     };
-    supply[EnergySource::Nuclear as usize] = demand * a;
+    supply[EnergySource::Nuclear] = demand * a;
 
     // Calculate energy distribution
     let high_eff_biomass_supply = demand
-        * params.sim.high_efficiency_limit_by_demand[EnergySource::Biomass as usize]
-        * limit_by_control[EnergySource::Biomass as usize];
+        * params.sim.high_efficiency_limit_by_demand[EnergySource::Biomass]
+        * limit_by_control[EnergySource::Biomass];
 
     let src_without_biomass = [
         EnergySource::Gift,
@@ -188,11 +186,11 @@ pub fn process_settlement_energy(
         EnergySource::FossilFuel,
         EnergySource::SolarWind,
     ];
-    let mut v: ArrayVec<(usize, f32, f32), { (EnergySource::LEN - 1) * 2 }> = ArrayVec::new();
+    let mut v: ArrayVec<(EnergySource, f32, f32), { (EnergySource::LEN - 1) * 2 }> =
+        ArrayVec::new();
     let mut high_eff_wind_solar = 0.0;
     for src in src_without_biomass {
-        let src = src as usize;
-        debug_assert!(supply[src] >= 0.0, "{}", src);
+        debug_assert!(supply[src] >= 0.0, "{:?}", src);
         let eff = params.sim.energy_efficiency[age][src];
         let high_eff = params.sim.energy_high_efficiency[age][src];
         if high_eff > 0.0 {
@@ -203,7 +201,7 @@ pub fn process_settlement_energy(
             let normal_supply = supply[src] - high_eff_supply;
             v.push((src, high_eff, high_eff_supply));
             v.push((src, eff, normal_supply));
-            if src == EnergySource::SolarWind as usize {
+            if src == EnergySource::SolarWind {
                 high_eff_wind_solar = high_eff_supply;
             }
         } else {
@@ -216,9 +214,9 @@ pub fn process_settlement_energy(
     let mut sum_eff = 0.0;
 
     remaining -= high_eff_biomass_supply;
-    sum_eff += high_eff_biomass_supply
-        / params.sim.energy_high_efficiency[age][EnergySource::Biomass as usize];
-    consume[EnergySource::Biomass as usize] = high_eff_biomass_supply;
+    sum_eff +=
+        high_eff_biomass_supply / params.sim.energy_high_efficiency[age][EnergySource::Biomass];
+    consume[EnergySource::Biomass] = high_eff_biomass_supply;
 
     for (src, eff, supply) in v {
         let demand_limit =
@@ -231,33 +229,32 @@ pub fn process_settlement_energy(
             sum_eff += a / eff;
         }
     }
-    consume[EnergySource::Biomass as usize] += remaining;
+    consume[EnergySource::Biomass] += remaining;
     let biomass_eff_factor = if planet.map[p].biome.is_land() {
-        linear_interpolation(
-            &params.sim.biomass_energy_efficiency_density_factor_table,
-            planet.map[p].biomass,
-        )
+        params
+            .sim
+            .biomass_energy_efficiency_density_factor_table
+            .sample(planet.map[p].biomass)
     } else {
-        linear_interpolation(
-            &params.sim.biomass_energy_efficiency_sea_fertility_factor_table,
-            planet.map[p].fertility,
-        )
+        params
+            .sim
+            .biomass_energy_efficiency_sea_fertility_factor_table
+            .sample(planet.map[p].fertility)
     };
-    sum_eff += remaining
-        / (params.sim.energy_efficiency[age][EnergySource::Biomass as usize] * biomass_eff_factor);
+    sum_eff +=
+        remaining / (params.sim.energy_efficiency[age][EnergySource::Biomass] * biomass_eff_factor);
     cache.energy_eff[p] = demand / sum_eff;
 
     // Add waste energy consume
     for src in EnergySource::iter() {
-        let src = src as usize;
         let req = demand * params.sim.energy_source_waste_by_age[age][src];
         let supply = supply[src] - consume[src];
-        let supply = if src == EnergySource::Gift as usize {
+        let supply = if src == EnergySource::Gift {
             supply * limit_by_control[src]
         } else {
             supply
         };
-        if src == 0 || supply > req {
+        if src == EnergySource::Biomass || supply > req {
             consume[src] += req;
         } else {
             consume[src] += supply.max(0.0);
@@ -267,19 +264,16 @@ pub fn process_settlement_energy(
     // Record
     let sum_values = sim.civ_sum.get_mut(animal_id);
     for src in EnergySource::iter() {
-        sum_values.total_energy_consumption[src as usize] += consume[src as usize] as f64;
+        sum_values.total_energy_consumption[src as usize] += consume[src] as f64;
     }
 
     // Calculate biomass consumption
-    let impact_on_biomass: f32 = params
-        .sim
-        .energy_source_biomass_impact
-        .iter()
-        .enumerate()
-        .map(|(src, a)| {
-            if src == EnergySource::Biomass as usize {
+    let impact_on_biomass: f32 = EnergySource::iter()
+        .map(|src| {
+            let a = params.sim.energy_source_biomass_impact[src];
+            if src == EnergySource::Biomass {
                 a * (consume[src] - high_eff_biomass_supply).max(0.0)
-            } else if src == EnergySource::SolarWind as usize {
+            } else if src == EnergySource::SolarWind {
                 params.sim.high_efficiency_wind_solar_biomass_impact
                     * high_eff_wind_solar.max(consume[src])
                     + a * (consume[src] - high_eff_wind_solar).max(0.0)

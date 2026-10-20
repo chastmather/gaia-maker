@@ -238,7 +238,7 @@ fn mouse_event(
     }
 }
 
-fn centering(
+pub(crate) fn centering(
     mut er_centering: MessageReader<Centering>,
     screen: Res<OccupiedScreenSpace>,
     window: Query<&Window, With<PrimaryWindow>>,

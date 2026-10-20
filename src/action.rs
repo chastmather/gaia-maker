@@ -59,7 +59,7 @@ fn cursor_action(
                             Settlement {
                                 id,
                                 age,
-                                pop: params.sim.settlement_init_pop[age as usize],
+                                pop: params.sim.settlement_init_pop[age],
                                 ..Default::default()
                             },
                         );
@@ -113,7 +113,7 @@ fn cursor_action(
                     Settlement {
                         id,
                         age,
-                        pop: params.sim.settlement_init_pop[age as usize],
+                        pop: params.sim.settlement_init_pop[age],
                         ..Default::default()
                     },
                 );

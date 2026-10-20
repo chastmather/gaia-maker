@@ -2,14 +2,8 @@ use super::misc::ConstantDist;
 use super::*;
 use bevy::prelude::{Res, ResMut};
 
-#[derive(
-    Clone,
-    Default,
-    Debug,
-    serde::Serialize,
-    serde::Deserialize,
-    derive_more::IntoIterator
-)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize, derive_more::IntoIterator)]
+#[into_iterator(ref, ref_mut)]
 pub struct TileEvents(smallvec::SmallVec<[TileEvent; 4]>);
 
 impl TileEvents {
@@ -45,8 +39,12 @@ impl TileEvents {
         self.0.retain(f);
     }
 
-    pub fn list(&self) -> &[TileEvent] {
-        &self.0
+    pub fn iter(&self) -> impl Iterator<Item = &TileEvent> {
+        self.0.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut TileEvent> {
+        self.0.iter_mut()
     }
 }
 
@@ -143,7 +141,7 @@ pub fn advance(
                 tile.height = (tile.height - d).max(0.0);
                 for (kind, mass) in &params.event.solar_ray_gases {
                     let random_range = params.event.solar_ray_gases_random_range;
-                    let r = sim.rng.random_range(random_range.0..random_range.1);
+                    let r = sim.rng.sample(random_range);
                     planet.atmo.add(*kind, *mass * r);
                 }
                 let burned_buried_carbon =
@@ -165,8 +163,8 @@ pub fn advance(
                 let (damage, finished) =
                     super::war::exec_combat(&mut settlement.str, offence_str, params);
                 settlement.pop = (settlement.pop
-                    - damage * params.event.coef_pop_decrease_by_combat_damage)
-                    .max(0.0);
+                    - Population::from(damage * params.event.coef_pop_decrease_by_combat_damage))
+                .max(Population::default());
                 *sim.war_counter.entry(*id).or_default() += 1;
                 if finished {
                     settlement.change_state_after_bad_event(sim, params);
@@ -213,7 +211,7 @@ pub fn cause_tile_event(
     let event = match kind {
         TileEventKind::Fire => {
             if let Some(Structure::Settlement(settlement)) = &mut planet.map[p].structure
-                && settlement.pop > 1000.0
+                && settlement.pop > Population::from(1000.0)
             {
                 sim.new_achievements.insert(Achievement::HeavenlyFire);
             }
@@ -270,7 +268,7 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, param
         if moved_counter > moved_counter_max {
             continue;
         }
-        let dy = if sim.rng.random_bool(params.event.vehicle_ns_move_prob) {
+        let dy = if sim.rng.sample(params.event.vehicle_ns_move_prob) {
             direction.1
         } else {
             0
@@ -321,7 +319,7 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, param
                 p,
                 animal_attr,
                 params,
-                params.sim.civ_temp_bonus[age as usize],
+                params.sim.civ_temp_bonus[age],
             );
             if cache.settlement_cr[p]
                 < params.sim.base_settlement_spreading_threshold
@@ -331,7 +329,7 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, param
             {
                 planet.map[p].structure = Some(Structure::Settlement(Settlement {
                     id,
-                    pop: params.sim.settlement_init_pop[age as usize],
+                    pop: params.sim.settlement_init_pop[age],
                     age,
                     ..Default::default()
                 }));

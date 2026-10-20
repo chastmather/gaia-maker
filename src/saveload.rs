@@ -84,7 +84,11 @@ pub fn save_to(planet: &Planet, save_state: &mut SaveState, auto: bool) -> Resul
     Ok((save_state.current_save_sub_dir.clone(), n))
 }
 
-pub fn load_from(save_state: &SaveState, auto: bool, n: usize) -> Result<(Planet, SaveFileMetadata)> {
+pub fn load_from(
+    save_state: &SaveState,
+    auto: bool,
+    n: usize,
+) -> Result<(Planet, SaveFileMetadata)> {
     let file_name = save_file_name(auto, n);
     let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
     let data = SaveFile::from_reader(reader, false)?;

@@ -2,9 +2,8 @@
 name = "tile-geom"
 version = "0.1.0"
 edition = "2024"
-authors = ["T. Okubo <t.okubo.rx78+devel@gmail.com>"]
 license = "MIT"
-description = "Vendored 2D tile map geometry used by gaia-maker"
+description = "Vendored 2D tile map geometry used by gaia-maker, forked from T. Okubo <t.okubo.rx78+devel@gmail.com>"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

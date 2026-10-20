@@ -102,10 +102,7 @@ impl Plugin for GameAudioPlugin {
                 Update,
                 check_main_menu_bgm.run_if(in_state(GameState::MainMenu)),
             )
-            .add_systems(
-                Update,
-                check_planet_bgm.run_if(in_state(GameState::InGame)),
-            )
+            .add_systems(Update, check_planet_bgm.run_if(in_state(GameState::InGame)))
             .add_systems(
                 Update,
                 stop_before_manage_planet.before(ManagePlanetSystemSet),

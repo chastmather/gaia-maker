@@ -13,7 +13,9 @@ Gameplay invokes it from `FixedUpdate` after the speed and modal-window gates.
 Planet generation runs the same schedule in a temporary headless `World`.
 
 Simulation tiles remain an `Array2d<Tile>` inside `Planet`; the render bridge
-mirrors each visible tile into its `TileView` entity as a `Tile` component.
+mirrors the full map into retained `TilePosition` entities as `Tile` components.
+Horizontal wrapping adds retained columns as needed; Bevy handles offscreen
+visibility, and camera movement does not rebuild existing tile hierarchies.
 Civilizations and events remain planet-owned collections. Planet tiles are not
 individual simulation entities. Further entity/component migration must account
 for spatial indexing, neighbor calculations, shared scratch buffers, and save

@@ -6,8 +6,10 @@
 //!
 //! - struct field names (structs do not use `rename_all`),
 //! - enum spellings (`snake_case`, `kebab-case`, or variant names),
-//! - fixed-length arrays whose lengths come from `CivilizationAge::LEN`,
-//!   `EnergySource::LEN`, `AnimalSize::LEN`, or `SettlementState::LEN`.
+//! - enum-indexed parameter tables, serialized as fixed-length tuples.
+//!
+//! Curves, probabilities, and sampling ranges validate during deserialization.
+//! Population remains a transparent scalar in assets and saves.
 //!
 //! RON does not encode float width; the target Rust type selects `f32` or `f64`.
 //! `f32` is the default for simulation state and parameters. `f64` is reserved for
@@ -18,7 +20,10 @@
 //! There is no asset version field. Compatibility relies on `#[serde(default)]`,
 //! optional fields, and updating the assets when a required field changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    marker::PhantomData,
+};
 
 use bevy::{
     ecs::{component::Component, resource::Resource, world::FromWorld},
@@ -28,12 +33,16 @@ use derive_more::{From, Into};
 use fnv::FnvHashMap;
 use geom::Coords;
 use num_derive::FromPrimitive;
+use rand::distr::uniform::{SampleBorrow, UniformSampler, UniformUsize};
 use serde::{Deserialize, Serialize};
 use serde_repr::{Deserialize_repr, Serialize_repr};
-use serde_with::{DisplayFromStr, Same, serde_as};
-use strum::{AsRefStr, Display, EnumDiscriminants, EnumIter, EnumString, IntoEnumIterator};
+use serde_with::{DisplayFromStr, serde_as};
+use strum::{
+    AsRefStr, Display, EnumCount, EnumDiscriminants, EnumIter, EnumString, FromRepr,
+    IntoEnumIterator,
+};
 
-use super::{Planet, serde_with_types::*};
+use super::{Planet, params::*, serde_with_types::*};
 
 pub const TILE_SIZE: f32 = 48.0;
 pub const PIECE_SIZE: f32 = TILE_SIZE / 2.0;
@@ -448,7 +457,11 @@ fn animal_ratio_attr_default() -> f32 {
     Serialize,
     Deserialize,
     AsRefStr,
-    strum::EnumCount
+    strum::EnumCount,
+    PartialOrd,
+    Ord,
+    FromPrimitive,
+    FromRepr
 )]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -489,7 +502,7 @@ pub struct Civilization {
     pub name: Option<String>,
     pub most_advanced_age: CivilizationAge,
     pub total_pop: f32,
-    pub total_settlement: [usize; CivilizationAge::LEN],
+    pub total_settlement: [usize; CivilizationAge::COUNT],
     pub total_energy_consumption: [f32; EnergySource::LEN],
     #[serde(default)]
     pub civ_control: CivControl,
@@ -518,7 +531,7 @@ impl Default for CivControl {
 pub struct Settlement {
     pub id: AnimalId,
     pub age: CivilizationAge,
-    pub pop: f32,
+    pub pop: Population,
     pub tech_exp: f32,
     pub str: f32,
     pub biomass_consumption: f32,
@@ -527,13 +540,75 @@ pub struct Settlement {
     pub since_state_changed: u16,
 }
 
+/// Settlement population; scaling preserves population, division by population yields a ratio.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    PartialOrd,
+    Default,
+    Deserialize,
+    Serialize,
+    derive_more::From,
+    derive_more::Into,
+    derive_more::Display,
+    derive_more::Add,
+    derive_more::Sub,
+    derive_more::AddAssign,
+    derive_more::SubAssign,
+    derive_more::Mul,
+    derive_more::MulAssign,
+    derive_more::DivAssign
+)]
+#[serde(transparent)]
+pub struct Population(f32);
+
+impl Population {
+    pub fn min(self, other: Self) -> Self {
+        Self(self.0.min(other.0))
+    }
+    pub fn max(self, other: Self) -> Self {
+        Self(self.0.max(other.0))
+    }
+}
+
+impl std::ops::Div for Population {
+    type Output = f32;
+    fn div(self, rhs: Self) -> f32 {
+        self.0 / rhs.0
+    }
+}
+
+impl std::ops::Div<f32> for Population {
+    type Output = Self;
+    fn div(self, rhs: f32) -> Self {
+        Self(self.0 / rhs)
+    }
+}
+
+impl From<Population> for f64 {
+    fn from(value: Population) -> Self {
+        value.0.into()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash, Debug)]
-#[derive(Serialize_repr, Deserialize_repr, AsRefStr, Display, EnumIter, FromPrimitive)]
+#[derive(
+    Serialize_repr,
+    Deserialize_repr,
+    AsRefStr,
+    Display,
+    EnumIter,
+    FromPrimitive,
+    EnumCount,
+    FromRepr
+)]
+#[repr(usize)]
 #[strum(serialize_all = "kebab-case")]
-#[repr(u8)]
 pub enum CivilizationAge {
     #[default]
-    Stone = 0,
+    Stone,
     Bronze,
     Iron,
     Industrial,
@@ -541,12 +616,50 @@ pub enum CivilizationAge {
     EarlySpace,
 }
 
-impl CivilizationAge {
-    pub const LEN: usize = Self::EarlySpace as usize + 1;
+/// Uniform sampling for enums whose integer representations are contiguous.
+pub struct UniformEnum<E>(UniformUsize, PhantomData<E>);
+
+impl<E> UniformSampler for UniformEnum<E>
+where
+    E: MinMax,
+{
+    type X = E;
+
+    fn new<B1, B2>(low: B1, high: B2) -> Result<Self, rand::distr::uniform::Error>
+    where
+        B1: SampleBorrow<E>,
+        B2: SampleBorrow<E>,
+    {
+        let low = (*low.borrow()).into();
+        let high = (*high.borrow()).into();
+        Ok(Self(UniformUsize::new(low, high)?, PhantomData))
+    }
+
+    fn new_inclusive<B1, B2>(low: B1, high: B2) -> Result<Self, rand::distr::uniform::Error>
+    where
+        B1: SampleBorrow<E>,
+        B2: SampleBorrow<E>,
+    {
+        let low = (*low.borrow()).into();
+        let high = (*high.borrow()).into();
+        Ok(Self(UniformUsize::new_inclusive(low, high)?, PhantomData))
+    }
+
+    fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
+        E::from_usize(self.0.sample(rng)).expect("UniformEnum requires contiguous enum values")
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-#[derive(Serialize_repr, Deserialize_repr, AsRefStr, FromPrimitive)]
+#[derive(
+    Serialize_repr,
+    Deserialize_repr,
+    AsRefStr,
+    FromPrimitive,
+    EnumCount,
+    PartialOrd,
+    FromRepr
+)]
 #[strum(serialize_all = "kebab-case")]
 #[repr(u8)]
 pub enum SettlementState {
@@ -570,7 +683,19 @@ pub enum SettlementKind {
     Shelter,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Debug,
+    EnumCount,
+    FromPrimitive,
+    FromRepr
+)]
 #[derive(Serialize, Deserialize, AsRefStr, EnumIter)]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
@@ -678,7 +803,7 @@ pub enum BuildingEffect {
     AdjustSolarPower,
     RemoveAtmo {
         mass: f32,
-        efficiency_table: Vec<(f32, f32)>,
+        efficiency_table: Curve,
     },
     SprayToAtmo {
         kind: GasKind,
@@ -832,7 +957,7 @@ pub struct StartParams {
     pub space_buildings: FnvHashMap<SpaceBuildingKind, usize>,
     pub cycles_before_start: usize,
     pub initial_conditions: Vec<InitialCondition>,
-    pub height_table: Vec<(f32, f32)>,
+    pub height_table: HeightCurve,
     pub target_sea_level: Option<f32>,
     pub target_sea_area: Option<f32>,
     #[serde(default)]
@@ -851,10 +976,10 @@ pub struct InitialBuriedCarbon {
 
 /// Simulation tuning from `sim` in `assets/planet.params.ron`.
 ///
-/// `f64` probability fields are passed directly to `Rng::random_bool`, which takes
-/// `f64`; `f32` probability fields are cast at the call site.
+/// Probability wrappers retain the original f32/f64 precision. Enum tables
+/// accept only their domain key; curves own interpolation and validation.
 #[serde_as]
-#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SimParams {
     /// Atm per 10^12 mol (10^12g = 1Mt)
     pub mol_per_atm: f32,
@@ -872,7 +997,7 @@ pub struct SimParams {
     /// Max thickness of deep sea layer [m]
     pub max_deep_sea_layer_thickness: f32,
     /// Latitude and averaged insolation table
-    pub latitude_insolation_table: Vec<(f32, f32)>,
+    pub latitude_insolation_table: Curve,
     /// The ratio of tile air diffusion
     pub air_diffusion_factor: f32,
     /// The ratio of tile sea diffusion
@@ -880,15 +1005,15 @@ pub struct SimParams {
     /// The number of loop of atmosphere heat transfer calculation
     pub n_loop_atmo_heat_calc: usize,
     /// Albedo by cloud table
-    pub cloud_albedo_table: Vec<(f32, f32)>,
+    pub cloud_albedo_table: Curve,
     /// Aerosol remaining rate per one cycle
     pub aerosol_remaining_rate: f32,
     /// Aerosol to cloud table
-    pub aerosol_cloud_table: Vec<(f32, f32)>,
+    pub aerosol_cloud_table: Curve,
     /// Greeh house effect table of CO2
-    pub co2_green_house_effect_table: Vec<(f32, f32)>,
+    pub co2_green_house_effect_table: Curve,
     /// Greeh house effect table of cloud
-    pub cloud_green_house_effect_table: Vec<(f32, f32)>,
+    pub cloud_green_house_effect_table: Curve,
     /// Greeh house effect decrease by height at 1atm
     pub green_house_effect_height_decrease: f32,
     /// The number of loop of vapor transfer calculation
@@ -900,19 +1025,19 @@ pub struct SimParams {
     /// The ratio of vapor loss
     pub vapor_loss_ratio: f32,
     /// Vaporizaion from ocean tile - °C table
-    #[serde_as(as = "Vec<(Celsius, Same)>")]
-    pub ocean_vaporization_table: Vec<(f32, f32)>,
+    #[serde_as(as = "CelsiusCurve")]
+    pub ocean_vaporization_table: Curve,
     /// Drying factors for humidity calculation (humidity = rainfall - factors.0 * (temperature + factors.1))
     pub drying_factors: (f32, f32),
     /// Max fertility table by temperature
-    #[serde_as(as = "Vec<(Celsius, Same)>")]
-    pub temperature_fertility_table: Vec<(f32, f32)>,
+    #[serde_as(as = "CelsiusCurve")]
+    pub temperature_fertility_table: Curve,
     /// Max fertility table by humidity
-    pub humidity_fertility_table: Vec<(f32, f32)>,
+    pub humidity_fertility_table: Curve,
     /// Max fertility table by nitrogen atm
-    pub nitrogen_fertility_table: Vec<(f32, f32)>,
+    pub nitrogen_fertility_table: Curve,
     /// Fertility growth from biomass
-    pub fertility_growth_from_biomass_table: Vec<(f32, f32)>,
+    pub fertility_growth_from_biomass_table: Curve,
     /// Base decrement value of fertility
     pub fertility_base_decrement: f32,
     /// Factor of fertility from adjacent tiles
@@ -922,17 +1047,17 @@ pub struct SimParams {
     /// Fertility factor when changed from ocean
     pub change_from_ocean_fertility_factor: f32,
     /// Fertility impact by settlement
-    pub fertility_settlement_impact: [f32; CivilizationAge::LEN],
+    pub fertility_settlement_impact: ByAge<f32>,
     /// Nitrogen in soil per area [m2] each percent
     pub soil_nitrogen: f32,
     /// Max biomass by fertility
-    pub max_biomass_fertility_table: Vec<(f32, f32)>,
+    pub max_biomass_fertility_table: Curve,
     /// Max biomass by humidity
-    pub max_biomass_humidity_table: Vec<(f32, f32)>,
+    pub max_biomass_humidity_table: Curve,
     /// Max biomass by O2
-    pub max_biomass_factor_o2_table: Vec<(f32, f32)>,
+    pub max_biomass_factor_o2_table: Curve,
     /// Max biomass by settlement population
-    pub max_biomass_pop_table: Vec<(f32, f32)>,
+    pub max_biomass_pop_table: Curve,
     /// Max biomass by settlement population effect to adjacent tiles
     pub max_biomass_pop_adj_factor: f32,
     /// Base biomass increase speed
@@ -942,15 +1067,15 @@ pub struct SimParams {
     /// The controllable ratio of biomass increase speed by forestation speed
     pub biomass_increase_speed_control_ratio: f32,
     /// Biomass growth speed factor by atm
-    pub biomass_growth_speed_atm_table: Vec<(f32, f32)>,
+    pub biomass_growth_speed_atm_table: Curve,
     /// Biomass growth speed factor by CO2
-    pub biomass_growth_speed_co2_table: Vec<(f32, f32)>,
+    pub biomass_growth_speed_co2_table: Curve,
     /// Biomass increase penalty by adjacent settlements
     pub biomass_increase_speed_factor_by_settlements: f32,
     /// Table of decreased biomass to buried carbon ratio by oxygen atm
-    pub biomass_to_buried_carbon_ratio_o2_table: Vec<(f32, f32)>,
+    pub biomass_to_buried_carbon_ratio_o2_table: Curve,
     /// Table of decreased biomass to buried carbon ratio by carbon dioxide atm
-    pub biomass_to_buried_carbon_ratio_co2_table: Vec<(f32, f32)>,
+    pub biomass_to_buried_carbon_ratio_co2_table: Curve,
     /// Sea biomass factor compared to land
     pub sea_biomass_factor: f32,
     /// Required thickness of ice for ice sheet [m]
@@ -960,11 +1085,11 @@ pub struct SimParams {
     /// Ice melting speed [m/K]
     pub ice_melting_height_per_temp: f32,
     /// Table to calculate (rainfall - 0.1 * temp[°C]) -> ice thickness limit [m]
-    pub ice_thickness_limit_table: Vec<(f32, f32)>,
+    pub ice_thickness_limit_table: Curve,
     /// Factor for adding ice height from rainfall [m/(rainfall)mm]
     pub fallen_snow_factor: f32,
     /// Biome transition probability before start simulation
-    pub before_start_biome_transition_probability: f32,
+    pub before_start_biome_transition_probability: Probability<f32>,
     /// Animal simulation interval cycles
     pub animal_sim_interval: usize,
     /// Animal extinction threshold
@@ -978,7 +1103,7 @@ pub struct SimParams {
     /// Animal capacity effect by fertility in sea tiles
     pub animal_cap_max_fertility: f32,
     /// Probability of animal moving
-    pub animal_move_weight: f64,
+    pub animal_move_weight: Probability<f64>,
     /// Weight to calculate animal congestion rate by other animals
     pub animal_congestion_weight_by_other_animals: f32,
     /// Coefficent to calculate animal fission probability
@@ -990,31 +1115,31 @@ pub struct SimParams {
     /// Coefficent to calculate animal random kill probability by congestion rate
     pub coef_animal_kill_by_congestion_b: f32,
     /// Probability to overwrite other animals if the animal evolved from them
-    pub animal_fission_overwrite_prob: f64,
+    pub animal_fission_overwrite_prob: Probability<f64>,
     /// Animal livable oxygen range by size
-    pub livable_oxygen_range: [(f32, f32); AnimalSize::LEN],
+    pub livable_oxygen_range: ByAnimalSize<(f32, f32)>,
     /// Coefficent to calculate gene point income.
     pub coef_gene_point_income: f32,
     /// Needed evolution experience to evolve
     pub needed_evo_exp_to_evolve: f32,
     /// Base evolution probability
-    pub base_evolution_prob: f32,
+    pub base_evolution_prob: Probability<f32>,
     /// Base civilization probability
-    pub base_civ_prob: f32,
+    pub base_civ_prob: Probability<f32>,
     /// Civilization probability factor by animal size
-    pub civ_prob_factor_by_size: [f32; AnimalSize::LEN],
+    pub civ_prob_factor_by_size: ByAnimalSize<f32>,
     /// Civilization probability factor by existing civilizations
-    pub civ_prob_factor_by_existing_civs: [f32; CivilizationAge::LEN],
+    pub civ_prob_factor_by_existing_civs: ByAge<f32>,
     /// Civilization probability factor by aquatic animal
     pub civ_prob_aquatic: f32,
     /// Initial population of settlements
-    pub settlement_init_pop: [f32; CivilizationAge::LEN],
+    pub settlement_init_pop: ByAge<Population>,
     /// Max population of settlements
-    pub settlement_max_pop: [f32; CivilizationAge::LEN],
+    pub settlement_max_pop: ByAge<Population>,
     /// Population capacity factor by settlement state
-    pub pop_factor_by_settlement_state: [f32; SettlementState::LEN],
+    pub pop_factor_by_settlement_state: BySettlementState<f32>,
     /// Livable temperature bonus by civilization
-    pub civ_temp_bonus: [f32; CivilizationAge::LEN],
+    pub civ_temp_bonus: ByAge<f32>,
     /// The number of cycles until settlement state becomes changeable
     pub settlement_state_changeable_cycles: u16,
     /// Threshold to detect biomass decrease
@@ -1022,31 +1147,29 @@ pub struct SimParams {
     /// Settlement becomes deserted when the tile biomass is under this factor
     pub settlement_deserted_by_biomass_factor: f32,
     /// Settlement state change weight table
-    pub settlement_state_change_weight_table: [[usize; SettlementState::LEN]; SettlementState::LEN],
+    pub settlement_state_change_weight_table: BySettlementState<BySettlementState<usize>>,
     /// Settlement state change weight table when biomass decreases
-    pub settlement_state_change_weight_table_decrease:
-        [[usize; SettlementState::LEN]; SettlementState::LEN],
+    pub settlement_state_change_weight_table_decrease: BySettlementState<BySettlementState<usize>>,
     /// Settlement state change weight table after bad event
-    pub settlement_state_change_weight_after_bad_event:
-        [[usize; SettlementState::LEN]; SettlementState::LEN],
+    pub settlement_state_change_weight_after_bad_event: BySettlementState<BySettlementState<usize>>,
     /// Settlement in stable state population fluctuation
     pub settlement_stable_pop_fluctuation: f32,
     /// Settlement spread simulation interval cycles
     pub settlement_spread_interval_cycles: u64,
     /// Population of settlements to calculate spread probability
-    pub settlement_spread_pop: [f32; CivilizationAge::LEN],
+    pub settlement_spread_pop: ByAge<Population>,
     /// Base population growth speed
     pub base_pop_growth_speed: f32,
     /// Base settlement spreading probability
-    pub base_settlement_spreading_prob: f32,
+    pub base_settlement_spreading_prob: Probability<f32>,
     /// Base settlement spreading threshold by congestion rate and livability
     pub base_settlement_spreading_threshold: f32,
     /// Technology propagation probability by nearby settlements
-    pub technology_propagation_prob: f64,
+    pub technology_propagation_prob: Probability<f64>,
     /// Settlement population to extinction
     pub settlement_extinction_threshold: f32,
     /// Energy demand per pop [GJ]
-    pub energy_demand_per_pop: [f32; CivilizationAge::LEN],
+    pub energy_demand_per_pop: ByAge<f32>,
     /// Consumed biomass to energy factor [GJ/Mt]
     pub biomass_energy_factor: f32,
     /// Resource availability factor
@@ -1056,17 +1179,17 @@ pub struct SimParams {
     /// Base tech exp
     pub base_tech_exp: f32,
     /// Tech exp total population factor
-    pub tech_exp_total_pop_factor: [f32; CivilizationAge::LEN],
+    pub tech_exp_total_pop_factor: ByAge<f32>,
     /// Tech exp declining speed at settlement that has bad state
     pub tech_exp_declining_speed: f32,
     /// Required tech exp to evolve the age
-    pub tech_exp_evolution: [f32; CivilizationAge::LEN - 1],
+    pub tech_exp_evolution: AgeThresholds,
     /// Rainfall to hydro energy source table [mm] - [GJ/m^2]
-    pub table_rainfall_hydro: Vec<(f32, f32)>,
+    pub table_rainfall_hydro: Curve,
     /// Available geothermal ratio by civilization
     pub available_geothermal_ratio: f32,
     /// Solar constant to wind & solar energy source table [W/m^2] - [GJ/m^2]
-    pub table_solar_constant_wind_solar: Vec<(f32, f32)>,
+    pub table_solar_constant_wind_solar: Curve,
     /// Threshold of buried carbon to be available as fossil fuel [Mt]
     pub buried_carbon_energy_threshold: f32,
     /// The number of tiles to mine fossil fuel
@@ -1080,27 +1203,27 @@ pub struct SimParams {
     /// Basic nuclear supply ratio
     pub base_nuclear_ratio: f32,
     /// Energy source limit by settlement age
-    pub energy_source_limit_by_age: [[f32; EnergySource::LEN]; CivilizationAge::LEN],
+    pub energy_source_limit_by_age: ByAge<ByEnergySource<f32>>,
     /// Energy source waste by settlement age
-    pub energy_source_waste_by_age: [[f32; EnergySource::LEN]; CivilizationAge::LEN],
+    pub energy_source_waste_by_age: ByAge<ByEnergySource<f32>>,
     /// Base energy efficiency
-    pub energy_efficiency: [[f32; EnergySource::LEN]; CivilizationAge::LEN],
+    pub energy_efficiency: ByAge<ByEnergySource<f32>>,
     /// Energy efficiency with high qualicty
-    pub energy_high_efficiency: [[f32; EnergySource::LEN]; CivilizationAge::LEN],
+    pub energy_high_efficiency: ByAge<ByEnergySource<f32>>,
     /// Biomass energy efficiency factor by density [kg/m^2] table
-    pub biomass_energy_efficiency_density_factor_table: Vec<(f32, f32)>,
+    pub biomass_energy_efficiency_density_factor_table: Curve,
     /// Biomass energy efficiency factor by fertility [kg/m^2] table
-    pub biomass_energy_efficiency_sea_fertility_factor_table: Vec<(f32, f32)>,
+    pub biomass_energy_efficiency_sea_fertility_factor_table: Curve,
     /// High efficiency energy limit by ratio to supply
-    pub high_efficiency_limit_by_supply: [f32; EnergySource::LEN],
+    pub high_efficiency_limit_by_supply: ByEnergySource<f32>,
     /// High efficiency energy limit by ratio to demand
-    pub high_efficiency_limit_by_demand: [f32; EnergySource::LEN],
+    pub high_efficiency_limit_by_demand: ByEnergySource<f32>,
     /// Factor to calculate impact on biomass by energy source
-    pub energy_source_biomass_impact: [f32; EnergySource::LEN],
+    pub energy_source_biomass_impact: ByEnergySource<f32>,
     /// Biomass impact of high efficiency wind solar energy source
     pub high_efficiency_wind_solar_biomass_impact: f32,
     /// Required energy efficiency to sustain settlement
-    pub energy_efficiency_required: [f32; CivilizationAge::LEN],
+    pub energy_efficiency_required: ByAge<f32>,
     /// Supply ratio of settlement strength
     pub settlement_str_supply_ratio: f32,
     /// Troop strength remaining rate after moving
@@ -1111,9 +1234,9 @@ pub struct SimParams {
 
 /// Event tuning from `event` in `assets/planet.params.ron`.
 ///
-/// As in `SimParams`, `f64` probability fields are an artifact of
-/// `Rng::random_bool`'s signature rather than a precision requirement.
-#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
+/// Probabilities and half-open sampling ranges implement `Distribution`, so
+/// event systems can draw directly from validated parameters.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EventParams {
     /// Animal civilize cost
     pub civilize_cost: f32,
@@ -1138,27 +1261,27 @@ pub struct EventParams {
     /// Plague list
     pub plague_list: Vec<PlagueParams>,
     /// Base probability of plague spreading
-    pub plague_spread_base_prob: f32,
+    pub plague_spread_base_prob: Probability<f32>,
     /// Base lethality speed of plague
     pub plague_base_lethality_speed: f32,
     /// Decadence probability
-    pub decadence_prob: f64,
+    pub decadence_prob: Probability<f64>,
     /// Decadence population threashold to max population
     pub decadence_pop_threshold: f32,
     /// Decadence cycles
-    pub decadence_cycles: (usize, usize),
+    pub decadence_cycles: SamplingRange<usize>,
     /// Decadence minimum interval cycles
-    pub decadence_interval_cycles: (usize, usize),
+    pub decadence_interval_cycles: SamplingRange<usize>,
     /// Decadence infectivity
-    pub decadence_infectivity: f64,
+    pub decadence_infectivity: Probability<f64>,
     /// Vehicle spawn probability
-    pub vehicle_spawn_prob: f32,
+    pub vehicle_spawn_prob: Probability<f32>,
     /// Probability of vehicle moving north or south
-    pub vehicle_ns_move_prob: f64,
+    pub vehicle_ns_move_prob: Probability<f64>,
     /// Penalty to vehicle settlement probability
     pub vehicle_settlement_penalty: f32,
     /// Base probability to ca
-    pub base_civil_war_prob: f32,
+    pub base_civil_war_prob: Probability<f32>,
     /// Base speed of combat
     pub base_combat_speed: f32,
     /// Coefficent of pop decrease by combat damage
@@ -1166,13 +1289,13 @@ pub struct EventParams {
     /// Offence power factor when starting civil war
     pub civil_war_offence_factor: f32,
     /// Probability to cause inter species war per cycle
-    pub inter_species_war_prob: [f64; CivilizationAge::LEN],
+    pub inter_species_war_prob: ByAge<Probability<f64>>,
     /// Inter species war duration cycles
-    pub inter_species_war_duration_cycles: (u64, u64),
+    pub inter_species_war_duration_cycles: SamplingRange<u64>,
     /// Inter species war interval cycles
-    pub inter_species_war_interval_cycles: (u64, u64),
+    pub inter_species_war_interval_cycles: SamplingRange<u64>,
     /// Probability of settlements spawn troops
-    pub spawn_troop_prob: f64,
+    pub spawn_troop_prob: Probability<f64>,
     /// Nuclear explosion cycles
     pub nuclear_explosion_cycles: usize,
     /// The ratio of biomass burn by nuclear explosion at one cycle
@@ -1180,31 +1303,31 @@ pub struct EventParams {
     /// Aerosol supply by nuclear explosion
     pub nuclear_explosion_aerosol: f32,
     /// Probability to cause nuclear war per cycle
-    pub nuclear_war_prob: [f64; CivilizationAge::LEN],
+    pub nuclear_war_prob: ByAge<Probability<f64>>,
     /// Nuclear war duration cycles
     pub nuclear_war_duration_cycles: u64,
     /// Nuclear war interval cycles
     pub nuclear_war_interval_cycles: u64,
     /// Nuclear war city bombing probability
-    pub nuclear_war_bomb_prob: f64,
+    pub nuclear_war_bomb_prob: Probability<f64>,
     /// Base probability to start exodus
-    pub base_exodus_prob: f32,
+    pub base_exodus_prob: Probability<f32>,
     /// Tech level threshold to start exodus
     pub exodus_tech_level_threshold: f32,
     /// Population threshold to start exodus
     pub exodus_pop_threshold: f32,
     /// Settlement exodus probability
-    pub settlement_exodus_prob: f32,
+    pub settlement_exodus_prob: Probability<f32>,
     /// Settlement exodus cycles
     pub settlement_exodus_cycles: usize,
     /// Volcanic eruption probability
-    pub volcanic_eruption_prob: f64,
+    pub volcanic_eruption_prob: Probability<f64>,
     /// Volcanic eruption cycles
-    pub volcanic_eruption_cycles: (usize, usize),
+    pub volcanic_eruption_cycles: SamplingRange<usize>,
     /// Volcanic eruption power
-    pub volcanic_eruption_power: (f32, f32),
+    pub volcanic_eruption_power: SamplingRange<f32>,
     /// Artificial volcanic eruption power
-    pub artificial_volcanic_eruption_power: (f32, f32),
+    pub artificial_volcanic_eruption_power: SamplingRange<f32>,
     /// The ratio of biomass burn at one cycle by volcanic eruption
     pub volcanic_eruption_burn_ratio: f32,
     /// The ratio of released biomass at one cycle by volcanic eruption
@@ -1214,7 +1337,7 @@ pub struct EventParams {
     /// CO2 supply by volcanic eruption [Mt]
     pub volcanic_eruption_carbon_dioxide: f32,
     /// Terrain uplift by volcanic eruption [m]
-    pub volcanic_eruption_uplift: (f32, f32),
+    pub volcanic_eruption_uplift: SamplingRange<f32>,
     /// Solar ray cycles
     pub solar_ray_cycles: usize,
     /// Solar ray aerosol
@@ -1224,7 +1347,7 @@ pub struct EventParams {
     /// Generated gases by solar ray
     pub solar_ray_gases: HashMap<GasKind, f32>,
     /// Random range of generated gases by solar ray
-    pub solar_ray_gases_random_range: (f32, f32),
+    pub solar_ray_gases_random_range: SamplingRange<f32>,
     /// Buried carbon burn ratio by solar ray
     pub solar_ray_buried_carbon_burn_ratio: f32,
     /// Ocean vaporization by solar ray
@@ -1311,7 +1434,7 @@ pub struct StartPlanet {
     pub argon: Option<(f32, f32)>,
     pub initial_conditions: Vec<InitialCondition>,
     #[serde(default)]
-    pub height_table: Vec<(f32, f32)>,
+    pub height_table: HeightCurve,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
     pub target_sea_level: Option<f32>,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]

@@ -54,7 +54,7 @@ pub fn sim_civs(
         if exodus_civ_id.is_some_and(|exodus_civ_id| animal_id == exodus_civ_id) {
             let civ_sum_values = sim.civ_sum.get_mut(animal_id);
             civ_sum_values.total_settlement[settlement.age as usize] += 1;
-            civ_sum_values.total_pop += settlement.pop as f64;
+            civ_sum_values.total_pop += f64::from(settlement.pop);
             continue;
         }
 
@@ -78,12 +78,11 @@ pub fn sim_civs(
         }
 
         // Pop growth & decline
-        let civ_temp_bonus = params.sim.civ_temp_bonus[settlement.age as usize];
+        let civ_temp_bonus = params.sim.civ_temp_bonus[settlement.age];
         let cap_animal =
             super::animal::calc_cap_by_atmo_temp(planet, pos, animal_attr, params, civ_temp_bonus);
-        let cap = params.sim.settlement_max_pop[settlement.age as usize]
-            * sim.planet_area_factor
-            * cap_animal;
+        let cap =
+            params.sim.settlement_max_pop[settlement.age] * sim.planet_area_factor * cap_animal;
         let cap = match settlement.state {
             SettlementState::Growing => cap,
             SettlementState::Stable => {
@@ -91,12 +90,13 @@ pub fn sim_civs(
                 settlement.pop.min(cap) * sim.rng.random_range((1.0 - fluct)..(1.0 + fluct))
             }
             SettlementState::Declining | SettlementState::Deserted => {
-                settlement.pop
-                    * params.sim.pop_factor_by_settlement_state[settlement.state as usize]
+                settlement.pop * params.sim.pop_factor_by_settlement_state[settlement.state]
             }
         };
-        let cap = cap.max(1e-10);
-        let dn = params.sim.base_pop_growth_speed * settlement.pop * (1.0 - settlement.pop / cap);
+        let cap = cap.max(Population::from(1e-10));
+        let dn = params.sim.base_pop_growth_speed
+            * f32::from(settlement.pop)
+            * (1.0 - settlement.pop / cap);
 
         let dn = if dn > 0.0 {
             if !planet.map[pos].tile_events.has_blocker() {
@@ -112,11 +112,11 @@ pub fn sim_civs(
         } else {
             dn
         };
-        settlement.pop += dn;
+        settlement.pop += Population::from(dn);
 
         // Settlement extinction
         if settlement.pop
-            < params.sim.settlement_init_pop[settlement.age as usize]
+            < params.sim.settlement_init_pop[settlement.age]
                 * params.sim.settlement_extinction_threshold
         {
             planet.map[pos].structure = None;
@@ -130,10 +130,10 @@ pub fn sim_civs(
             spread_settlement(planet, sim, &*cache, pos, &settlement, params, animal_attr);
         }
 
-        debug_assert!(settlement.pop > 0.0, "{}", settlement.pop);
+        debug_assert!(settlement.pop > Population::default(), "{}", settlement.pop);
         let civ_sum_values = sim.civ_sum.get_mut(animal_id);
         civ_sum_values.total_settlement[settlement.age as usize] += 1;
-        civ_sum_values.total_pop += settlement.pop as f64;
+        civ_sum_values.total_pop += f64::from(settlement.pop);
     }
 
     super::civ_energy::consume_buried_carbon(planet, sim, params);
@@ -145,7 +145,8 @@ pub fn sim_civs(
             continue;
         }
 
-        if sum_values.total_settlement.iter().copied().sum::<usize>() == 0 && sum_values.n_moving == 0
+        if sum_values.total_settlement.iter().copied().sum::<usize>() == 0
+            && sum_values.n_moving == 0
         {
             let name = planet.civ_name(id);
             if planet.civs.remove(&id).is_some() {
@@ -179,15 +180,13 @@ fn update_state(
     params: &Params,
     _animal_attr: &AnimalAttr,
 ) {
-    use rand::distr::weighted::WeightedIndex;
-
     let density_to_mass = sim.biomass_density_to_mass();
     if settlement.state != SettlementState::Deserted
         && (settlement.biomass_consumption
             > planet.map[p].biomass
                 * density_to_mass
                 * params.sim.settlement_deserted_by_biomass_factor
-            || cache.energy_eff[p] < params.sim.energy_efficiency_required[settlement.age as usize])
+            || cache.energy_eff[p] < params.sim.energy_efficiency_required[settlement.age])
     {
         settlement.change_state(SettlementState::Deserted);
         return;
@@ -199,30 +198,31 @@ fn update_state(
         return;
     }
 
-    static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<usize>>> = OnceLock::new();
+    static CHANGE_WEIGHT: OnceLock<BySettlementState<WeightedEnum<SettlementState>>> =
+        OnceLock::new();
     let change_weight = CHANGE_WEIGHT.get_or_init(|| {
-        params
-            .sim
-            .settlement_state_change_weight_table
-            .iter()
-            .map(|v| WeightedIndex::new(v).expect("invalid settlement_state_change_weight_table"))
-            .collect()
+        params.sim.settlement_state_change_weight_table.map(|row| {
+            row.weights()
+                .expect("invalid settlement_state_change_weight_table")
+        })
     });
-    let change_weight_decrease = CHANGE_WEIGHT.get_or_init(|| {
+    static CHANGE_WEIGHT_DECREASE: OnceLock<BySettlementState<WeightedEnum<SettlementState>>> =
+        OnceLock::new();
+    let change_weight_decrease = CHANGE_WEIGHT_DECREASE.get_or_init(|| {
         params
             .sim
             .settlement_state_change_weight_table_decrease
-            .iter()
-            .map(|v| WeightedIndex::new(v).expect("invalid settlement_state_change_weight_table"))
-            .collect()
+            .map(|row| {
+                row.weights()
+                    .expect("invalid settlement_state_change_weight_table")
+            })
     });
     let table = if biomass_decrease {
-        change_weight
-    } else {
         change_weight_decrease
+    } else {
+        change_weight
     };
-    let new_state =
-        SettlementState::from_usize(table[settlement.state as usize].sample(&mut sim.rng)).unwrap();
+    let new_state = table[settlement.state].sample(&mut sim.rng);
     if new_state != settlement.state {
         settlement.change_state(new_state);
     }
@@ -243,8 +243,8 @@ fn spread_settlement(
         .map(|civ| civ.civ_control.pop_growth)
         .unwrap_or_default();
     let normalized_pop =
-        (settlement.pop / params.sim.settlement_spread_pop[settlement.age as usize]).min(2.0);
-    let prob = (params.sim.base_settlement_spreading_prob * normalized_pop).clamp(0.0, 1.0);
+        (settlement.pop / params.sim.settlement_spread_pop[settlement.age]).min(2.0);
+    let prob = (params.sim.base_settlement_spreading_prob.get() * normalized_pop).clamp(0.0, 1.0);
     let prob = super::misc::apply_control_value(prob, 1.0, pop_growth_control);
     if !sim.rng.random_bool(prob.into()) {
         return;
@@ -265,7 +265,7 @@ fn spread_settlement(
                 p,
                 animal_attr,
                 params,
-                params.sim.civ_temp_bonus[settlement.age as usize],
+                params.sim.civ_temp_bonus[settlement.age],
             );
             if cache.settlement_cr[q]
                 < params.sim.base_settlement_spreading_threshold
@@ -277,7 +277,7 @@ fn spread_settlement(
         } else if let Some(Structure::Settlement(s)) = &mut planet.map[q].structure
             && s.age < settlement.age
             && s.id == settlement.id
-            && sim.rng.random_bool(params.sim.technology_propagation_prob)
+            && sim.rng.sample(params.sim.technology_propagation_prob)
         {
             s.age = settlement.age;
             s.tech_exp = 0.0;
@@ -285,7 +285,7 @@ fn spread_settlement(
     }
     if let Some(p_target) = target_tiles.choose(&mut sim.rng) {
         planet.map[*p_target].structure = Some(Structure::Settlement(Settlement {
-            pop: params.sim.settlement_init_pop[settlement.age as usize],
+            pop: params.sim.settlement_init_pop[settlement.age],
             ..*settlement
         }));
     }
@@ -294,7 +294,7 @@ fn spread_settlement(
 impl TileEvents {}
 
 fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params: &Params) {
-    let age = settlement.age as usize;
+    let age = settlement.age;
     let normalized_pop = settlement.pop / params.sim.settlement_init_pop[age];
     let civ = planet.civs.get_mut(&settlement.id).unwrap();
 
@@ -303,9 +303,8 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
         SettlementState::Growing | SettlementState::Stable
     ) && normalized_pop > 1.0
     {
-        let total_pop_factor = (civ.total_pop
-            / params.sim.tech_exp_total_pop_factor[settlement.age as usize])
-            .min(2.0);
+        let total_pop_factor =
+            (civ.total_pop / params.sim.tech_exp_total_pop_factor[settlement.age]).min(2.0);
         let diff = params.sim.base_tech_exp * normalized_pop.sqrt() * total_pop_factor;
         super::misc::apply_control_value(diff, 1.0, civ.civ_control.tech_development)
     } else {
@@ -313,9 +312,13 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
     };
     settlement.tech_exp += diff;
 
-    if age < (CivilizationAge::LEN - 1) && settlement.tech_exp > params.sim.tech_exp_evolution[age]
+    if let Some(new_age) = age.next()
+        && params
+            .sim
+            .tech_exp_evolution
+            .get(age)
+            .is_some_and(|threshold| settlement.tech_exp > threshold)
     {
-        let new_age = CivilizationAge::from_usize(age + 1).unwrap();
         settlement.age = new_age;
         settlement.tech_exp = 0.0;
         settlement.change_state(SettlementState::Growing);
@@ -333,8 +336,10 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
                 },
             );
         }
-    } else if age > 0 && settlement.tech_exp < -100.0 {
-        settlement.age = CivilizationAge::from_usize(age - 1).unwrap();
+    } else if let Some(previous_age) = age.previous()
+        && settlement.tech_exp < -100.0
+    {
+        settlement.age = previous_age;
         settlement.tech_exp = 0.0;
         settlement.change_state(SettlementState::Stable);
     }
@@ -382,7 +387,7 @@ fn spawn_vehicles(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             };
 
             if planet.map[p_adj].tile_events.contains(TileEventKind::Vehicle)
-                || !sim.rng.random_bool(params.event.vehicle_spawn_prob as f64)
+                || !sim.rng.sample(params.event.vehicle_spawn_prob)
             {
                 continue;
             }
@@ -461,7 +466,7 @@ pub fn civilize_animal(
     let settlement = Settlement {
         id: animal_id,
         age: CivilizationAge::Stone,
-        pop: params.sim.settlement_init_pop[CivilizationAge::Stone as usize],
+        pop: params.sim.settlement_init_pop[CivilizationAge::Stone],
         ..Default::default()
     };
     for p in tile_geom::SpiralIter::new(pos).take(0xFF) {
@@ -494,20 +499,18 @@ impl Settlement {
     }
 
     pub fn change_state_after_bad_event(&mut self, sim: &mut Sim, params: &Params) {
-        use rand::distr::weighted::WeightedIndex;
-        static CHANGE_WEIGHT: OnceLock<Vec<WeightedIndex<usize>>> = OnceLock::new();
+        static CHANGE_WEIGHT: OnceLock<BySettlementState<WeightedEnum<SettlementState>>> =
+            OnceLock::new();
         let table = CHANGE_WEIGHT.get_or_init(|| {
             params
                 .sim
                 .settlement_state_change_weight_after_bad_event
-                .iter()
-                .map(|v| {
-                    WeightedIndex::new(v).expect("invalid settlement_state_change_weight_table")
+                .map(|row| {
+                    row.weights()
+                        .expect("invalid settlement_state_change_weight_table")
                 })
-                .collect()
         });
-        let new_state =
-            SettlementState::from_usize(table[self.state as usize].sample(&mut sim.rng)).unwrap();
+        let new_state = table[self.state].sample(&mut sim.rng);
         if new_state != self.state {
             self.change_state(new_state);
         }

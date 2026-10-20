@@ -128,7 +128,7 @@ fn process_each_animal(
     animal.evo_exp += animal.n;
     if animal.evo_exp >= params.sim.needed_evo_exp_to_evolve {
         animal.evo_exp = 0.0;
-        let evolve_prob = params.sim.base_evolution_prob * (animal_evolution as f32 / 100.0);
+        let evolve_prob = params.sim.base_evolution_prob.get() * (animal_evolution as f32 / 100.0);
         if sim.rng.random_bool(evolve_prob.into())
             && let Some(evolve_to) = sim.animal_evolution_table.evolve_to(&animal.id, &mut sim.rng)
         {
@@ -180,7 +180,7 @@ fn process_each_animal(
     }
 
     // Random walk
-    if sim.rng.random_bool(params.sim.animal_move_weight) {
+    if sim.rng.sample(params.sim.animal_move_weight) {
         let dir = *Direction::EIGHT_DIRS.choose(&mut sim.rng).unwrap();
         if let Some(p_dest) = sim.convert_p_cyclic(p + dir.as_coords()) {
             // If the destination is empty
@@ -211,7 +211,7 @@ pub fn calc_cap_by_atmo_temp(
         tile.temp,
     );
     let cap_oxygen = range_to_livability_trapezoid(
-        params.sim.livable_oxygen_range[attr.size as usize],
+        params.sim.livable_oxygen_range[attr.size],
         5.0,
         planet.atmo.partial_pressure(GasKind::Oxygen),
     );
@@ -251,8 +251,7 @@ fn calc_civ_prob(planet: &Planet, attr: &AnimalAttr, params: &Params) -> f32 {
 
     let mut existing_civ_factor = 1.0;
     for civ in planet.civs.values() {
-        existing_civ_factor *=
-            params.sim.civ_prob_factor_by_existing_civs[civ.current_age() as usize]
+        existing_civ_factor *= params.sim.civ_prob_factor_by_existing_civs[civ.current_age()]
     }
 
     let biome_factor = if attr.habitat.match_biome(Biome::Ocean) {
@@ -261,11 +260,11 @@ fn calc_civ_prob(planet: &Planet, attr: &AnimalAttr, params: &Params) -> f32 {
         1.0
     };
 
-    params.sim.base_civ_prob
+    params.sim.base_civ_prob.get()
         * (planet.civ_prob() as f32 / 100.0)
         * attr.civ_prob
         * biome_factor
-        * params.sim.civ_prob_factor_by_size[attr.size as usize]
+        * params.sim.civ_prob_factor_by_size[attr.size]
         * existing_civ_factor
 }
 
@@ -281,7 +280,7 @@ fn can_fission_to(
     };
 
     if attr.evolve_from.iter().any(|(id, _)| *id == other_animal.id) {
-        sim.rng.random_bool(params.sim.animal_fission_overwrite_prob)
+        sim.rng.sample(params.sim.animal_fission_overwrite_prob)
     } else {
         false
     }

@@ -28,7 +28,7 @@ pub fn cause_plague(planet: &mut Planet, _sim: &mut Sim, params: &Params, p: Coo
         planet.map[p].tile_events.insert(TileEvent::Plague {
             i: plague_event.i,
             cured: false,
-            target_pop: settlement.pop * (1.0 - plague_params.lethality),
+            target_pop: f32::from(settlement.pop) * (1.0 - plague_params.lethality),
         });
     }
 }
@@ -54,7 +54,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
     let infection_enabled_by_cycles = elapsed_cycles <= plague_params.infection_limit_cycles;
     let mut count_infected = 0;
 
-    let mut pop_max_uninfected_settlement = 0.0;
+    let mut pop_max_uninfected_settlement = Population::default();
     let mut p_pop_max_uninfected_settlement = None;
 
     for p in planet.map.iter_idx() {
@@ -82,11 +82,11 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
 
         if !cured {
             count_infected += 1;
-            settlement.pop -=
-                (settlement.pop - target_pop / 2.0) * params.event.plague_base_lethality_speed;
+            settlement.pop -= (settlement.pop - Population::from(target_pop / 2.0))
+                * params.event.plague_base_lethality_speed;
             planet.map[p].structure = Some(Structure::Settlement(settlement));
 
-            if settlement.pop < target_pop {
+            if settlement.pop < Population::from(target_pop) {
                 planet.map[p].tile_events.insert(TileEvent::Plague {
                     i,
                     cured: true,
@@ -100,7 +100,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
             // Spread plague
             if infection_enabled_by_cycles
                 && sim.rng.random_bool(
-                    (params.event.plague_spread_base_prob * plague_params.infectivity)
+                    (params.event.plague_spread_base_prob.get() * plague_params.infectivity)
                         .min(1.0)
                         .into(),
                 )
@@ -111,7 +111,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
                         && let Some(Structure::Settlement(target_settlement)) =
                             &planet.map[p_adj].structure
                     {
-                        target_tiles.push((p_adj, target_settlement.pop));
+                        target_tiles.push((p_adj, target_settlement.pop.into()));
                     }
                 }
                 if let Some((p_target, pop)) = target_tiles.choose(&mut sim.rng) {
@@ -139,7 +139,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
         if infection_enabled_by_cycles
             && let Some(p) = p_pop_max_uninfected_settlement
             && sim.rng.random_bool(
-                (params.event.plague_spread_base_prob * plague_params.distant_infectivity)
+                (params.event.plague_spread_base_prob.get() * plague_params.distant_infectivity)
                     .min(1.0)
                     .into(),
             )
@@ -147,7 +147,8 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
             planet.map[p].tile_events.insert(TileEvent::Plague {
                 i: plague_event.i,
                 cured: false,
-                target_pop: pop_max_uninfected_settlement * (1.0 - plague_params.lethality),
+                target_pop: f32::from(pop_max_uninfected_settlement)
+                    * (1.0 - plague_params.lethality),
             });
         }
         false

@@ -36,13 +36,16 @@ pub fn cause_decadence_random(planet: &mut Planet, sim: &mut Sim, params: &Param
             )
             && settlement.since_state_changed > params.sim.settlement_state_changeable_cycles
             && settlement.pop
-                > params.sim.settlement_max_pop[civ_age as usize]
-                    * params.event.decadence_pop_threshold
-            && sim.rng.random_bool(params.event.decadence_prob)
+                > params.sim.settlement_max_pop[civ_age] * params.event.decadence_pop_threshold
+            && decadence_roll(sim, params)
         {
             cause_decadence(planet, sim, params, p);
         }
     }
+}
+
+fn decadence_roll(sim: &mut Sim, params: &Params) -> bool {
+    sim.rng.sample(params.event.decadence_prob)
 }
 
 pub fn cause_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params, p: Coords) {
@@ -53,13 +56,8 @@ pub fn cause_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params, p: C
     planet.map[p]
         .tile_events
         .insert(TileEvent::Decadence { cured: false });
-    let remaining_cycles = sim
-        .rng
-        .random_range(params.event.decadence_cycles.0..params.event.decadence_cycles.1);
-    let duration = remaining_cycles
-        + sim.rng.random_range(
-            params.event.decadence_interval_cycles.0..params.event.decadence_interval_cycles.1,
-        );
+    let remaining_cycles = sim.rng.sample(params.event.decadence_cycles);
+    let duration = remaining_cycles + sim.rng.sample(params.event.decadence_interval_cycles);
 
     planet.events.start_event(
         PlanetEvent::Decadence(DecadenceEvent {
@@ -134,7 +132,7 @@ pub fn sim_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             (settlement.id, settlement.age)
         };
 
-        if sim.rng.random_bool(params.event.decadence_infectivity) {
+        if sim.rng.sample(params.event.decadence_infectivity) {
             let mut target_tiles: ArrayVec<Coords, 8> = ArrayVec::new();
             for d in geom::CHEBYSHEV_DISTANCE_1_COORDS {
                 if let Some(p_adj) = sim.convert_p_cyclic(p + *d)
@@ -143,7 +141,6 @@ pub fn sim_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                     && settlement.age == age
                     && planet.map[p_adj]
                         .tile_events
-                        .list()
                         .iter()
                         .all(|te| !te.is_settlement_event())
                 {

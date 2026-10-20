@@ -4,8 +4,8 @@ pub fn advance_geological_event(planet: &mut Planet, sim: &mut Sim, params: &Par
     let planet_relative_geo_power =
         planet.basics.geothermal_power / params.default_start_params.basics.geothermal_power;
     let prob = ((planet_relative_geo_power.log10() as f64 + 1.0)
-        * params.event.volcanic_eruption_prob)
-        .clamp(0.0, 1.0);
+        * params.event.volcanic_eruption_prob.get())
+    .clamp(0.0, 1.0);
     if sim.rng.random_bool(prob) {
         let (w, h) = planet.map.sides();
         let p = Coords::new(
@@ -74,7 +74,7 @@ fn process_each_volcanic_eruption_event(
             burned_biomass * (1.0 - params.event.volcanic_eruption_carbon_release_ratio);
 
         let uplift_range = params.event.volcanic_eruption_uplift;
-        let uplift = sim.rng.random_range(uplift_range.0..uplift_range.1) * power;
+        let uplift = sim.rng.sample(uplift_range) * power;
         let uplift = if p == p_center { 2.0 * uplift } else { uplift };
         let uplift = if height_above_sea_level < 10000.0 {
             uplift
@@ -104,9 +104,9 @@ pub fn volcanic_eruption_tile_event(
     } else {
         params.event.volcanic_eruption_power
     };
-    let power = sim.rng.random_range(power_range.0..power_range.1) * planet_relative_geo_power;
+    let power = sim.rng.sample(power_range) * planet_relative_geo_power;
     let cycles_range = params.event.volcanic_eruption_cycles;
-    let remaining_cycles = sim.rng.random_range(cycles_range.0..cycles_range.1);
+    let remaining_cycles = sim.rng.sample(cycles_range);
 
     TileEvent::VolcanicEruption {
         remaining_cycles,

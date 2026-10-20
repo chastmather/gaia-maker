@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use strum::EnumCount;
 
 use bevy::prelude::*;
 use bevy_egui::egui::epaint;
@@ -438,7 +439,7 @@ fn ui_high_low(ui: &mut egui::Ui, texture: egui::load::SizedTexture) {
     });
 }
 
-const CITY_COLORS: [[u8; 3]; CivilizationAge::LEN] = [
+const CITY_COLORS: [[u8; 3]; CivilizationAge::COUNT] = [
     [255, 0, 0],
     [255, 92, 0],
     [255, 240, 0],

@@ -468,7 +468,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
 }
 
 #[test]
-fn viewport_wraps_multiple_worlds_and_clips_poles_and_empty_ranges() {
+fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
     let mut app = test_app();
     let (w, h) = app.world().resource::<Planet>().map.sides();
     *app.world_mut().resource_mut::<InScreenTileRange>() = InScreenTileRange {
@@ -477,7 +477,7 @@ fn viewport_wraps_multiple_worlds_and_clips_poles_and_empty_ranges() {
         ..default()
     };
     enter_game(&mut app);
-    assert_eq!(entities::<TilePosition>(&mut app).len(), 2 * w + 1);
+    assert_eq!(entities::<TilePosition>(&mut app).len(), (2 * w + 1) * h);
     let structures = visible_entities::<Visual<StructureLayer>>(&mut app);
     assert_eq!(structures.len(), 3);
     let mut positions: Vec<_> = structures
@@ -502,38 +502,136 @@ fn viewport_wraps_multiple_worlds_and_clips_poles_and_empty_ranges() {
     show_overlay(&mut app, OverlayLayerKind::Height);
     assert_eq!(
         visible_entities::<Visual<OverlayLayer>>(&mut app).len(),
-        2 * w + 1
+        (2 * w + 1) * h
     );
-    assert_eq!(entities::<TerrainPiece>(&mut app).len(), (2 * w + 1) * 4);
+    assert_eq!(
+        entities::<TerrainPiece>(&mut app).len(),
+        (2 * w + 1) * h * 4
+    );
 
-    // Camera movement changes residency even while Planet is unchanged.
+    let tiles = entities::<TilePosition>(&mut app);
+    let sprites = entities::<Sprite>(&mut app);
+    let observers = entities::<bevy::ecs::observer::Observer>(&mut app);
+    let snapshots = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, Ref<Tile>, Ref<TerrainNeighborhood>)>()
+            .iter(world)
+            .map(|(entity, tile, neighborhood)| {
+                (entity, tile.last_changed(), neighborhood.last_changed())
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = snapshots(&mut app);
+    // Scrolling, moving beyond a pole, and an empty viewport leave entities alone.
+    for (from, to) in [
+        (Coords(-1, h as i32 - 1), Coords(0, h as i32 + 1)),
+        (Coords(0, h as i32), Coords(1, h as i32 + 2)),
+        (Coords(1, 0), Coords(0, 0)),
+    ] {
+        {
+            let mut range = app.world_mut().resource_mut::<InScreenTileRange>();
+            range.from = from;
+            range.to = to;
+        }
+        app.update();
+        assert_eq!(entities::<TilePosition>(&mut app), tiles);
+        assert_eq!(entities::<Sprite>(&mut app), sprites);
+        assert_eq!(
+            entities::<bevy::ecs::observer::Observer>(&mut app),
+            observers
+        );
+        assert_eq!(snapshots(&mut app), before);
+    }
+
+    // A wider viewport adds wrapping columns without refreshing existing tiles.
     {
         let mut range = app.world_mut().resource_mut::<InScreenTileRange>();
-        range.from = Coords(-1, h as i32 - 1);
-        range.to = Coords(0, h as i32 + 1);
+        range.from = Coords(-(w as i32) - 1, 0);
+        range.to = Coords(w as i32 + 1, h as i32 - 1);
     }
     app.update();
-    assert_eq!(entities::<TilePosition>(&mut app).len(), 2);
+    assert_eq!(entities::<TilePosition>(&mut app).len(), (2 * w + 3) * h);
+    let after = snapshots(&mut app);
+    assert!(before.iter().all(|snapshot| after.contains(snapshot)));
+    assert!(
+        tiles
+            .iter()
+            .all(|&entity| app.world().get_entity(entity).is_ok())
+    );
     assert!(
         app.world_mut()
             .query::<&TilePosition>()
             .iter(app.world())
-            .all(|p| p.pos.1 == h as i32 - 1)
+            .all(|p| (0..h as i32).contains(&p.pos.1))
     );
-    {
-        let mut range = app.world_mut().resource_mut::<InScreenTileRange>();
-        range.from = Coords(0, h as i32);
-        range.to = Coords(1, h as i32 + 2);
-    }
+}
+
+#[test]
+fn repeated_camera_laps_reuse_wrapped_tile_entities() {
+    use crate::screen::{Centering, OccupiedScreenSpace, centering};
+    use bevy::window::PrimaryWindow;
+
+    let mut app = test_app();
+    let (width, height) = app.world().resource::<Planet>().map.sides();
+    let world_width = width as f32 * TILE_SIZE;
+    let sidebar_offset = TILE_SIZE;
+    app.add_message::<Centering>()
+        .insert_resource(OccupiedScreenSpace {
+            occupied_left: 2.0 * sidebar_offset,
+            scale_factor: 1.0,
+            ..default()
+        })
+        .add_systems(Update, centering.before(GameSystemSet::Draw));
+    app.world_mut().spawn((
+        Window {
+            resolution: (384, 192).into(),
+            ..default()
+        },
+        PrimaryWindow,
+    ));
+    let camera = app.world_mut().spawn(Camera2d).id();
+    enter_game(&mut app);
+    app.world_mut().write_message(Centering::new(Vec2::ZERO));
+    // Exercise the widest supported zoom, including the sidebar adjustment.
+    app.world_mut()
+        .write_message(Centering::new(Vec2::ZERO).scale(-1));
     app.update();
-    assert!(entities::<TilePosition>(&mut app).is_empty());
-    {
-        let mut range = app.world_mut().resource_mut::<InScreenTileRange>();
-        range.from = Coords(1, 0);
-        range.to = Coords(0, 0);
+
+    let retained_entities = |app: &mut App| {
+        (
+            entities::<TilePosition>(app),
+            entities::<Sprite>(app),
+            entities::<bevy::ecs::observer::Observer>(app),
+        )
+    };
+    let mut baseline = None;
+    for lap in 0..9 {
+        let direction = if lap % 2 == 0 { 1.0 } else { -1.0 };
+        for _ in 0..width {
+            let position = app.world().get::<Transform>(camera).unwrap().translation;
+            // Match keyboard movement: restore the logical center before moving.
+            app.world_mut().write_message(Centering::new(Vec2::new(
+                position.x + sidebar_offset + direction * TILE_SIZE,
+                position.y,
+            )));
+            app.update();
+
+            let x = app.world().get::<Transform>(camera).unwrap().translation.x;
+            assert!((0.0..world_width).contains(&(x + sidebar_offset)));
+            if let Some(expected) = &baseline {
+                assert_eq!(&retained_entities(&mut app), expected);
+            }
+        }
+        if baseline.is_none() {
+            let retained = retained_entities(&mut app);
+            assert!(
+                retained.0.len() > width * height,
+                "must exercise seam copies"
+            );
+            baseline = Some(retained);
+        }
     }
-    app.update();
-    assert!(entities::<TilePosition>(&mut app).is_empty());
 }
 
 #[test]
@@ -580,10 +678,16 @@ fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
     enter_game(&mut app);
     let layer = {
         let world = app.world_mut();
-        world
-            .query::<(Entity, &TerrainLayer)>()
+        let tile = world
+            .query::<(Entity, &TilePosition)>()
             .iter(world)
-            .find(|(_, l)| l.0 == Biome::Rock)
+            .find(|(_, position)| position.pos == Coords(0, 2))
+            .unwrap()
+            .0;
+        world
+            .query::<(Entity, &TerrainLayer, &ChildOf)>()
+            .iter(world)
+            .find(|(_, layer, parent)| layer.0 == Biome::Rock && parent.parent() == tile)
             .unwrap()
             .0
     };
@@ -604,7 +708,7 @@ fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
             .index
     };
     assert_eq!(frame(&app), 8); // west connected, south disconnected
-    let owners = entities::<TerrainPiece>(&mut app);
+    let owners = app.world().get::<Children>(layer).unwrap().to_vec();
     app.world_mut().resource_mut::<Planet>().map[Coords(w - 2, 0)].biome = Biome::Rock;
     app.update();
     // Diagonal membership changed, but the two orthogonal connections did not.
@@ -612,7 +716,7 @@ fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
     app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].biome = Biome::Rock;
     app.update();
     assert_eq!(frame(&app), 6); // all three adjacent layer memberships now connect
-    assert_eq!(entities::<TerrainPiece>(&mut app), owners);
+    assert_eq!(app.world().get::<Children>(layer).unwrap().to_vec(), owners);
     assert!(
         app.world()
             .get::<SpriteMaterial<DesaturationMaterial>>(piece)

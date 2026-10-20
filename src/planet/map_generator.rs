@@ -9,7 +9,7 @@ pub struct GenConf {
     pub w: usize,
     pub h: usize,
     pub max_height: f32,
-    pub height_table: Vec<(f32, f32)>,
+    pub height_table: super::HeightCurve,
     pub height_map: Vec<f32>,
 }
 
@@ -28,11 +28,7 @@ pub fn generate(config: GenConf) -> Array2d<f32> {
         // `noise` works in f64; terrain storage is f32 by design.
         let h = (map_builder.get_value(x as _, y as _) as f32 + 1.0) * 0.5; // Convert to 0.0..1.0
 
-        let h = if config.height_table.is_empty() {
-            h
-        } else {
-            super::misc::linear_interpolation(&config.height_table, h)
-        };
+        let h = config.height_table.sample(h);
 
         h * config.max_height
     })

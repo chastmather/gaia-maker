@@ -1,4 +1,3 @@
-use super::misc::linear_interpolation;
 use super::*;
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Res, ResMut};
 use geom::Direction;
@@ -207,13 +206,14 @@ fn deep_sea_layer_thickness(p: Coords, planet: &Planet, params: &Params) -> f32 
 }
 
 fn greenhouse_effect(planet: &Planet, params: &Params) -> f32 {
-    (linear_interpolation(
-        &params.sim.co2_green_house_effect_table,
-        planet.atmo.partial_pressure(GasKind::CarbonDioxide),
-    ) + linear_interpolation(
-        &params.sim.cloud_green_house_effect_table,
-        planet.atmo.cloud_amount,
-    ))
+    (params
+        .sim
+        .co2_green_house_effect_table
+        .sample(planet.atmo.partial_pressure(GasKind::CarbonDioxide))
+        + params
+            .sim
+            .cloud_green_house_effect_table
+            .sample(planet.atmo.cloud_amount))
     .clamp(0.0, 1.0)
 }
 
@@ -226,8 +226,8 @@ fn calc_insolation(planet: &Planet, sim: &mut Sim, params: &Params) {
 
     for p in planet.map.iter_idx() {
         let latitude = planet.calc_longitude_latitude(p).1;
-        sim.insolation[p] = solar_power
-            * linear_interpolation(&params.sim.latitude_insolation_table, latitude.abs());
+        sim.insolation[p] =
+            solar_power * params.sim.latitude_insolation_table.sample(latitude.abs());
     }
 }
 
@@ -249,6 +249,6 @@ pub fn init_temp(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
 impl Planet {
     pub fn cloud_albedo(&self, params: &Params) -> f32 {
-        linear_interpolation(&params.sim.cloud_albedo_table, self.atmo.cloud_amount)
+        params.sim.cloud_albedo_table.sample(self.atmo.cloud_amount)
     }
 }

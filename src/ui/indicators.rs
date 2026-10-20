@@ -6,7 +6,7 @@ use crate::{
     audio::SoundEffectPlayer,
     config::Config,
     draw::{Overlay, OverlayLayerKind},
-    planet::{Cost, KELVIN_CELSIUS, Params, Planet, Structure, TileEvent},
+    planet::{Cost, KELVIN_CELSIUS, Params, Planet, Population, Structure, TileEvent},
     screen::{CursorMode, HoverTile, OccupiedScreenSpace},
     text::WithUnitDisplay,
 };
@@ -332,7 +332,7 @@ pub fn tile_info_indicators(
 
     match &tile.structure {
         Some(Structure::Settlement(settlement)) => {
-            let s = if settlement.pop >= 10.0 {
+            let s = if settlement.pop >= Population::from(10.0) {
                 t!("city")
             } else {
                 t!("settlement")
@@ -351,7 +351,7 @@ pub fn tile_info_indicators(
         ui.label(format!("{}: {}", t!("animal"), t!("animal", animal.id)));
     }
 
-    for tile_event in tile.tile_events.list().iter() {
+    for tile_event in tile.tile_events.iter() {
         match tile_event {
             TileEvent::Fire => {
                 ui.label(t!("fire"));

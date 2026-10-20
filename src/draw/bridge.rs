@@ -31,19 +31,33 @@ impl Plugin for PlanetBridgePlugin {
 }
 
 #[derive(EntityEvent)]
-struct PublishPlanet(Entity);
+struct PublishPlanet {
+    #[event_target]
+    entity: Entity,
+    refresh_tiles: bool,
+}
 
 impl PlanetBridgePlugin {
     fn attach(on: On<Add<PlanetView>>, mut commands: Commands) {
         commands
             .entity(on.entity)
             .observe(Self::publish)
-            .trigger(PublishPlanet);
+            .trigger(|entity| PublishPlanet {
+                entity,
+                refresh_tiles: true,
+            });
     }
 
-    fn request(roots: Query<Entity, With<PlanetView>>, mut commands: Commands) {
+    fn request(
+        roots: Query<Entity, With<PlanetView>>,
+        planet: Res<Planet>,
+        mut commands: Commands,
+    ) {
         for root in &roots {
-            commands.trigger(PublishPlanet(root));
+            commands.trigger(PublishPlanet {
+                entity: root,
+                refresh_tiles: planet.is_changed(),
+            });
         }
     }
 
@@ -56,15 +70,33 @@ impl PlanetBridgePlugin {
         mut sea_level: ResMut<SeaLevel>,
         mut commands: Commands,
     ) {
-        let Ok((previous, children)) = roots.get(on.0) else {
+        let Ok((previous, children)) = roots.get(on.entity) else {
             return;
         };
         sea_level.set_if_neq(SeaLevel(planet.water.sea_level));
-        let area = ViewArea {
-            from: range.from,
-            to: range.to,
-            size: planet.map.sides(),
+        let size = planet.map.sides();
+        if previous.is_some_and(|previous| previous.size != size) {
+            commands.entity(on.entity).despawn_children();
+        }
+        let previous = previous.filter(|previous| previous.size == size);
+        let mut area = ViewArea {
+            from: Coords(0, 0),
+            to: Coords(size.0 as i32 - 1, size.1 as i32 - 1),
+            size,
         };
+        // Keep the entire map and any horizontal copies already created.
+        // Camera motion never removes tiles; Bevy culls their offscreen sprites.
+        if let Some(previous) = previous {
+            area.from.0 = previous.from.0;
+            area.to.0 = previous.to.0;
+        }
+        if range.from.0 <= range.to.0 && range.from.1 <= range.to.1 {
+            area.from.0 = area.from.0.min(range.from.0);
+            area.to.0 = area.to.0.max(range.to.0);
+        }
+        if previous == Some(&area) && !on.refresh_tiles {
+            return;
+        }
         // Preserve unwrapped positions for placement; only map lookup wraps.
         let snapshot = |pos: Coords| {
             CyclicMode::X.convert_coords(area.size, pos).map(|canonical| {
@@ -78,7 +110,7 @@ impl PlanetBridgePlugin {
                 (planet.map[canonical].clone(), neighborhood)
             })
         };
-        if previous == Some(&area) {
+        if previous.is_some() && on.refresh_tiles {
             for child in children.into_iter().flatten() {
                 let Ok(position) = tiles.get(*child) else {
                     continue;
@@ -87,31 +119,34 @@ impl PlanetBridgePlugin {
                     commands.entity(*child).insert(snapshot);
                 }
             }
-        } else {
-            commands
-                .entity(on.0)
-                .despawn_children()
-                .insert(area)
-                .with_children(|parent| {
-                    if area.from.0 > area.to.0 || area.from.1 > area.to.1 || area.size.1 == 0 {
-                        return;
+        }
+        if previous != Some(&area) {
+            let columns = previous.map_or([(area.from.0, area.to.0), (1, 0)], |previous| {
+                [
+                    (area.from.0, previous.from.0 - 1),
+                    (previous.to.0 + 1, area.to.0),
+                ]
+            });
+            commands.entity(on.entity).insert(area).with_children(|parent| {
+                if size.0 == 0 || size.1 == 0 {
+                    return;
+                }
+                for (from, to) in columns {
+                    if from > to {
+                        continue;
                     }
-                    let from = Coords(area.from.0, area.from.1.max(0));
-                    let to = Coords(area.to.0, area.to.1.min(area.size.1 as i32 - 1));
-                    if from.1 > to.1 {
-                        return;
-                    }
-                    for pos in RectIter::new(from, to) {
+                    for pos in RectIter::new(Coords(from, 0), Coords(to, area.to.1)) {
                         if let Some(snapshot) = snapshot(pos) {
                             parent.spawn((TilePosition { pos }, pos.origin(), snapshot));
                         }
                     }
-                });
+                }
+            });
         }
     }
 }
 
-/// View-scoped bounds, including dimensions so planet replacement rebuilds coverage.
+/// Retained map bounds, expanded only to accommodate horizontal wrapping.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct ViewArea {
     from: Coords,

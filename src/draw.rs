@@ -141,7 +141,7 @@ const Z_TILE_EVENT: f32 = 500.0;
 const Z_OVERLAY: f32 = 800.0;
 
 /// State-scoped root of the planet presentation hierarchy. Its children are
-/// one [`TilePosition`] per visible unwrapped coordinate. Each tile owns terrain
+/// one [`TilePosition`] per retained unwrapped coordinate. Each tile owns terrain
 /// layers and the five object/overlay layers.
 #[derive(Component)]
 #[require(Transform, Visibility)]
@@ -181,9 +181,9 @@ impl TilePosition {
         children: Query<&Children>,
         mut commands: Commands,
     ) {
-        for child in children.get(on.entity).into_iter().flatten() {
+        children.get(on.entity).into_iter().flatten().for_each(|child| {
             commands.trigger(RefreshVisual(*child));
-        }
+        });
     }
 }
 
@@ -313,7 +313,6 @@ fn animal_visible(opts: &DisplayOpts, tile: &Tile) -> bool {
     !structure_visible
         && !tile
             .tile_events
-            .list()
             .iter()
             .any(|event| matches!(event, TileEvent::Vehicle { .. } | TileEvent::Troop { .. }))
         && tile.largest_animal().is_some()
@@ -589,7 +588,6 @@ fn event_sprite(
 ) -> Option<SpriteVisual> {
     let event = tile
         .tile_events
-        .list()
         .iter()
         .filter(|event| event.draw_priority() > 0)
         .max_by_key(|event| event.draw_priority())?;

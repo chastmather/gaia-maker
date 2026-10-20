@@ -22,7 +22,7 @@ pub fn sim_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
         remaining_settlements += 1;
 
         if !planet.map[p].tile_events.contains(TileEventKind::Exodus)
-            && sim.rng.random_bool(params.event.settlement_exodus_prob.into())
+            && sim.rng.sample(params.event.settlement_exodus_prob)
         {
             planet.map[p].tile_events.insert(TileEvent::Exodus {
                 remaining_cycles: params.event.settlement_exodus_cycles,
@@ -107,7 +107,7 @@ pub fn cause_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         } else {
             nuclear_control.powi(2)
         };
-        let exodus_prob = params.event.base_exodus_prob
+        let exodus_prob = params.event.base_exodus_prob.get()
             * tech_control_weight
             * atomic_weight
             * (tech_level_average / params.event.exodus_tech_level_threshold)

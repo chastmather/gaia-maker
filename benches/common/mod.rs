@@ -108,7 +108,7 @@ pub fn place_settlements(planet: &mut Planet, params: &Params) -> usize {
     ids.sort();
 
     let age = CivilizationAge::Industrial;
-    let pop = params.sim.settlement_max_pop[age as usize] * 0.5;
+    let pop = params.sim.settlement_max_pop[age] * 0.5;
     let mut placed = 0;
 
     for p in planet.map.iter_idx() {

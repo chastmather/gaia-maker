@@ -22,7 +22,7 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             aggressiveness
         };
 
-        let prob = params.event.base_civil_war_prob * a;
+        let prob = params.event.base_civil_war_prob.get() * a;
         if sim.rng.random_bool(prob as f64) {
             start_civil_war(planet, sim, params, p, settlement);
         }
@@ -39,7 +39,7 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
         if !sim
             .rng
-            .random_bool(params.event.inter_species_war_prob[age as usize] * a)
+            .random_bool(params.event.inter_species_war_prob[age].get() * a)
         {
             continue;
         }
@@ -55,10 +55,8 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         }
 
         // Start inter spieces war
-        let duration = sim.rng.random_range(
-            params.event.inter_species_war_interval_cycles.0
-                ..params.event.inter_species_war_interval_cycles.1,
-        ) + params.event.inter_species_war_duration_cycles.1;
+        let duration = sim.rng.sample(params.event.inter_species_war_interval_cycles)
+            + params.event.inter_species_war_duration_cycles.end();
         let planet_event = WarEvent {
             i: empty_war_id(planet),
             kind: WarKind::InterSpecies(id_a, id_b),
@@ -94,7 +92,7 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             } else {
                 aggressiveness
             };
-            let prob = params.event.nuclear_war_prob[civ.most_advanced_age as usize] * a;
+            let prob = params.event.nuclear_war_prob[civ.most_advanced_age].get() * a;
 
             if sim.rng.random_bool(prob) {
                 // Start nuclear war
@@ -139,7 +137,7 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             };
 
             if settlement.age >= CivilizationAge::Industrial
-                && sim.rng.random_bool(params.event.nuclear_war_bomb_prob)
+                && sim.rng.sample(params.event.nuclear_war_bomb_prob)
             {
                 planet.map[p].tile_events.insert(TileEvent::NuclearExplosion {
                     remaining_cycles: params.event.nuclear_explosion_cycles,
@@ -164,12 +162,13 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         }
     }) {
         let extinct = !planet.civs.contains_key(&id_a) || !planet.civs.contains_key(&id_b);
-        if progress > params.event.inter_species_war_duration_cycles.0 || extinct {
-            let prob = if progress > params.event.inter_species_war_duration_cycles.1 {
+        if progress > params.event.inter_species_war_duration_cycles.start() || extinct {
+            let prob = if progress > params.event.inter_species_war_duration_cycles.end() {
                 1.0
             } else {
-                1.0 / (params.event.inter_species_war_duration_cycles.1
-                    - params.event.inter_species_war_duration_cycles.0) as f64
+                1.0 / (params.event.inter_species_war_duration_cycles.end()
+                    - params.event.inter_species_war_duration_cycles.start())
+                    as f64
             };
             if sim.rng.random_bool(prob) {
                 e.ceased = true;
@@ -218,7 +217,7 @@ pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, para
             continue;
         };
 
-        if !sim.rng.random_bool(params.event.spawn_troop_prob)
+        if !sim.rng.sample(params.event.spawn_troop_prob)
             || settlement.str < 0.5 * base_settlement_strength(&settlement, p, cache)
         {
             continue;
@@ -284,7 +283,7 @@ fn update_target_settlements(planet: &Planet, sim: &mut Sim, params: &Params) {
                 }
             }
         }
-        let pop_score = pop / params.sim.settlement_max_pop[CivilizationAge::EarlySpace as usize];
+        let pop_score = *pop / params.sim.settlement_max_pop[CivilizationAge::EarlySpace];
         let score = energy_score + pop_score;
 
         sim.war_target_settlements
@@ -488,7 +487,7 @@ fn direction(p: Coords, dest: Coords, w: usize) -> Coords {
 }
 
 fn base_settlement_strength(settlement: &Settlement, p: Coords, cache: &CycleCache) -> f32 {
-    settlement.pop * cache.energy_eff[p] * 0.01
+    f32::from(settlement.pop) * cache.energy_eff[p] * 0.01
 }
 
 /// Execution combat and returns damage and finished or not

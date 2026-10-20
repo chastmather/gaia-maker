@@ -1,4 +1,4 @@
-use super::{atmo::CO2_CARBON_WEIGHT_RATIO, misc::linear_interpolation, *};
+use super::{atmo::CO2_CARBON_WEIGHT_RATIO, *};
 use bevy::prelude::{Res, ResMut};
 use fnv::FnvHashMap;
 
@@ -82,7 +82,7 @@ pub fn advance(
                 mass,
                 efficiency_table,
             } => {
-                let efficiency = linear_interpolation(efficiency_table, planet.atmo.atm());
+                let efficiency = efficiency_table.sample(planet.atmo.atm());
                 planet
                     .atmo
                     .remove_atmo(*mass as f64 * n as f64 * efficiency as f64);

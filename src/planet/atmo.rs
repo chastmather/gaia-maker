@@ -5,7 +5,6 @@ use std::sync::LazyLock;
 use fnv::FnvHashMap;
 use serde::{Deserialize, Serialize};
 
-use super::misc::linear_interpolation;
 use super::*;
 
 const MOLECULAR_WEIGHT_N2: f32 = 28.0;
@@ -149,6 +148,5 @@ pub fn sim_atmosphere(mut planet: ResMut<Planet>, params: Res<Params>) {
     planet.atmo.aerosol += base_supply;
     planet.atmo.aerosol *= params.sim.aerosol_remaining_rate;
 
-    planet.atmo.cloud_amount =
-        linear_interpolation(&params.sim.aerosol_cloud_table, planet.atmo.aerosol);
+    planet.atmo.cloud_amount = params.sim.aerosol_cloud_table.sample(planet.atmo.aerosol);
 }
