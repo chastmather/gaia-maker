@@ -48,8 +48,8 @@ pub use stat::{Record, Stat};
 pub use tile_event::TileEvents;
 pub use water::*;
 
-use bevy::prelude::{Deref, DerefMut};
-use derive_more::From;
+use bevy::prelude::{Component, Deref, DerefMut};
+use derive_more::{From, Index, IndexMut};
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
 use misc::SymmetricalLinearDist;
@@ -58,7 +58,7 @@ use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use strum::IntoEnumIterator;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct Tile {
     pub biome: Biome,
     pub structure: Option<Structure>,
@@ -106,7 +106,18 @@ pub struct Building {
     pub control: BuildingControlValue,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource, Deref, DerefMut, From)]
+#[derive(
+    Clone,
+    Debug,
+    Serialize,
+    Deserialize,
+    bevy::prelude::Resource,
+    Deref,
+    DerefMut,
+    From,
+    Index,
+    IndexMut
+)]
 #[serde(transparent)]
 pub struct PlanetMap<T>(Array2d<T>);
 

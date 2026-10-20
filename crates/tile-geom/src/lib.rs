@@ -310,8 +310,8 @@ impl<T> Index<(usize, usize)> for Array2d<T> {
     type Output = T;
     #[inline]
     fn index(&self, index: (usize, usize)) -> &T {
-        debug_assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
-        debug_assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
+        assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
+        assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
 
         &self.v[(index.1 * self.w + index.0) as usize]
     }
@@ -320,8 +320,8 @@ impl<T> Index<(usize, usize)> for Array2d<T> {
 impl<T> IndexMut<(usize, usize)> for Array2d<T> {
     #[inline]
     fn index_mut(&mut self, index: (usize, usize)) -> &mut T {
-        debug_assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
-        debug_assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
+        assert!(index.0 < self.w, "{}", OUT_OF_BOUNDS_ERR_MSG);
+        assert!(index.1 < self.h, "{}", OUT_OF_BOUNDS_ERR_MSG);
 
         &mut self.v[(index.1 * self.w + index.0) as usize]
     }
@@ -331,12 +331,12 @@ impl<T> Index<(i32, i32)> for Array2d<T> {
     type Output = T;
     #[inline]
     fn index(&self, index: (i32, i32)) -> &T {
-        debug_assert!(
+        assert!(
             0 <= index.0 && index.0 < self.w as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
         );
-        debug_assert!(
+        assert!(
             0 <= index.1 && index.1 < self.h as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
@@ -349,12 +349,12 @@ impl<T> Index<(i32, i32)> for Array2d<T> {
 impl<T> IndexMut<(i32, i32)> for Array2d<T> {
     #[inline]
     fn index_mut(&mut self, index: (i32, i32)) -> &mut T {
-        debug_assert!(
+        assert!(
             0 <= index.0 && index.0 < self.w as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
         );
-        debug_assert!(
+        assert!(
             0 <= index.1 && index.1 < self.h as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
@@ -368,12 +368,12 @@ impl<T> Index<Coords> for Array2d<T> {
     type Output = T;
     #[inline]
     fn index(&self, index: Coords) -> &T {
-        debug_assert!(
+        assert!(
             0 <= index.0 && index.0 < self.w as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
         );
-        debug_assert!(
+        assert!(
             0 <= index.1 && index.1 < self.h as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
@@ -386,12 +386,12 @@ impl<T> Index<Coords> for Array2d<T> {
 impl<T> IndexMut<Coords> for Array2d<T> {
     #[inline]
     fn index_mut(&mut self, index: Coords) -> &mut T {
-        debug_assert!(
+        assert!(
             0 <= index.0 && index.0 < self.w as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
         );
-        debug_assert!(
+        assert!(
             0 <= index.1 && index.1 < self.h as i32,
             "{}",
             OUT_OF_BOUNDS_ERR_MSG
@@ -694,42 +694,20 @@ impl CyclicMode {
         coords: T,
     ) -> Option<Coords> {
         let Coords(x, y) = coords.into();
-        let (nx, ny) = (size.0 as i32, size.1 as i32);
-
-        let x = if matches!(self, CyclicMode::X | CyclicMode::XY) {
-            let x = if x < 0 {
-                (x + nx * (-(x / nx) + 1)) % nx
-            } else if x >= nx {
-                x % nx
+        let (nx, ny) = (i32::try_from(size.0).ok()?, i32::try_from(size.1).ok()?);
+        let normalize = |value: i32, limit: i32, cyclic: bool| {
+            if limit == 0 {
+                None
+            } else if cyclic {
+                Some(value.rem_euclid(limit))
             } else {
-                x
-            };
-            Some(x)
-        } else if x < 0 || x >= nx {
-            None
-        } else {
-            Some(x)
+                (0..limit).contains(&value).then_some(value)
+            }
         };
-        let y = if matches!(self, CyclicMode::Y | CyclicMode::XY) {
-            let y = if y < 0 {
-                (y + ny * (-(y / ny) + 1)) % ny
-            } else if y >= ny {
-                y % ny
-            } else {
-                y
-            };
-            Some(y)
-        } else if y < 0 || y >= ny {
-            None
-        } else {
-            Some(y)
-        };
-
-        if let (Some(x), Some(y)) = (x, y) {
-            Some(Coords(x, y))
-        } else {
-            None
-        }
+        Some(Coords(
+            normalize(x, nx, matches!(self, CyclicMode::X | CyclicMode::XY))?,
+            normalize(y, ny, matches!(self, CyclicMode::Y | CyclicMode::XY))?,
+        ))
     }
 }
 
@@ -979,5 +957,50 @@ mod test {
         let slice: &mut [i32] = array.as_mut();
         slice[0] = 7;
         assert_eq!(array[Coords(0, 0)], 7);
+    }
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn indexing_rejects_invalid_axes_including_row_aliases() {
+        fn rejects<I: Copy + std::panic::UnwindSafe>(index: I)
+        where
+            Array2d<i32>: IndexMut<I, Output = i32>,
+        {
+            let mut map = Array2d::new(4, 2, 7);
+            assert!(catch_unwind(|| map[index]).is_err());
+            assert!(catch_unwind(AssertUnwindSafe(|| map[index] = 99)).is_err());
+            assert!(map.iter().all(|&value| value == 7));
+        }
+        for Coords(x, y) in [Coords(4, 0), Coords(-1, 1), Coords(0, -1), Coords(0, 2)] {
+            rejects(Coords(x, y));
+            rejects((x, y));
+            rejects((x as usize, y as usize));
+        }
+        rejects((usize::MAX, 0usize));
+    }
+
+    #[test]
+    fn longitude_wraps_at_negative_multiples_and_poles_remain_open() {
+        for x in [-12, -8, -4, 0, 4, 8, 12, i32::MIN] {
+            assert_eq!(
+                CyclicMode::X.convert_coords((4, 2), (x, 0)),
+                Some(Coords(0, 0))
+            );
+        }
+        assert_eq!(
+            CyclicMode::X.convert_coords((4, 2), (-1, 1)),
+            Some(Coords(3, 1))
+        );
+        for y in [-1, 2] {
+            assert_eq!(CyclicMode::X.convert_coords((4, 2), (0, y)), None);
+        }
+        for size in [(0, 2), (4, 0), (0, 0), (usize::MAX, 2)] {
+            assert_eq!(CyclicMode::X.convert_coords(size, (0, 0)), None);
+        }
     }
 }

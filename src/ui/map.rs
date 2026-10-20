@@ -4,12 +4,12 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 use bevy_egui::egui::epaint;
 use bevy_egui::{EguiContexts, egui};
-use geom::{Coords, RectIter};
+use geom::RectIter;
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState};
+use crate::draw::{ColorMaterials, OverlayLayerKind};
 use crate::manage_planet::SwitchPlanet;
-use crate::overlay::{ColorMaterials, OverlayLayerKind};
 use crate::planet::*;
 use crate::screen::{Centering, InScreenTileRange};
 
@@ -58,7 +58,7 @@ impl From<MapLayer> for OverlayLayerKind {
             MapLayer::Biomass => OverlayLayerKind::Biomass,
             MapLayer::BuriedCarbon => OverlayLayerKind::BuriedCarbon,
             MapLayer::Biome | MapLayer::Cities | MapLayer::Civilizations | MapLayer::Structures => {
-                OverlayLayerKind::None
+                unreachable!("this map layer has no planet overlay")
             }
         }
     }
@@ -272,7 +272,6 @@ fn map_img(
         .map(|coords| {
             let x = coords.0 / m as i32;
             let y = h as i32 - 1 - coords.1 / m as i32;
-            let p = Coords::new(x, y);
             let tile = &planet.map[(x, y)];
 
             let color = match map_layer {
@@ -295,7 +294,7 @@ fn map_img(
                 | MapLayer::Fertility
                 | MapLayer::Biomass
                 | MapLayer::BuriedCarbon => {
-                    color_materials.get_rgb(planet, p, map_layer.into(), params)
+                    color_materials.get_rgb(tile, planet.water.sea_level, map_layer.into(), params)
                 }
             };
             egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)

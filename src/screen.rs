@@ -60,29 +60,30 @@ impl Plugin for ScreenPlugin {
             .init_resource::<CursorMode>()
             .add_systems(Startup, set_window_icon)
             .add_systems(
-                OnEnter(GameState::Running),
+                OnEnter(GameState::InGame),
                 (setup_cursor, set_scale_factor_to_occupied_screen_space),
             )
             .add_systems(
                 Update,
                 (centering, on_resize)
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
+                    .after(crate::manage_planet::ManagePlanetSystemSet)
                     .before(GameSystemSet::Draw),
             )
             .add_systems(
                 Update,
                 update_hover_tile
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .in_set(GameSystemSet::UpdateHoverTile)
                     .after(crate::ui::UiWindowsSystemSet), // Because occupied_screen_space.rects is set
             )
             .add_systems(
                 Update,
                 mouse_event
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .after(GameSystemSet::UpdateHoverTile),
             )
-            .add_systems(Update, keyboard_input.run_if(in_state(GameState::Running)));
+            .add_systems(Update, keyboard_input.run_if(in_state(GameState::InGame)));
     }
 }
 
@@ -271,11 +272,7 @@ fn centering(
         if e.1.is_none() {
             let width = TILE_SIZE * planet.map.sides().0 as f32;
             let x = center.x;
-            cpos.x = if x < 0.0 {
-                x + ((-x / width).trunc() + 1.0) * width
-            } else {
-                x - (x / width).trunc() * width
-            };
+            cpos.x = x.rem_euclid(width);
             cpos.y = center
                 .y
                 .clamp(-TILE_SIZE, (planet.map.sides().1 + 1) as f32 * TILE_SIZE);
@@ -355,21 +352,13 @@ fn update_hover_tile(
     let p = camera_pos
         + (cursor_pos - Vec2::new(window.width() / 2.0, window.height() / 2.0)) * camera_scale;
 
-    let tile_i = if p.x >= 0.0 {
-        (p.x / TILE_SIZE) as i32
-    } else {
-        (p.x / TILE_SIZE) as i32 - 1
-    };
-    let tile_j = (p.y / TILE_SIZE) as i32;
+    let tile_i = (p.x / TILE_SIZE).floor() as i32;
+    let tile_j = (p.y / TILE_SIZE).floor() as i32;
 
-    *hover_tile.2 = if tile_j >= 0 && tile_j < planet.map.sides().1 as i32 && p.y >= 0.0 {
-        let planet_w = planet.map.sides().0 as i32;
-        let tile_i_rotated = if tile_i < 0 {
-            tile_i + (-tile_i / planet_w + 1) * planet_w
-        } else {
-            tile_i - (tile_i / planet_w) * planet_w
-        };
-        hover_tile.0.0 = Some(Coords(tile_i_rotated, tile_j));
+    *hover_tile.2 = if let Some(coords) =
+        geom::CyclicMode::X.convert_coords(planet.map.sides(), Coords(tile_i, tile_j))
+    {
+        hover_tile.0.0 = Some(coords);
         hover_tile.1.translation.x = tile_i as f32 * TILE_SIZE + TILE_SIZE / 2.0;
         hover_tile.1.translation.y = tile_j as f32 * TILE_SIZE + TILE_SIZE / 2.0;
         hover_tile.1.translation.z = 950.0;

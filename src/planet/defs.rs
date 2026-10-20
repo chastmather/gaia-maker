@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use bevy::{
-    ecs::{resource::Resource, world::FromWorld},
+    ecs::{component::Component, resource::Resource, world::FromWorld},
     prelude::{Deref, DerefMut},
 };
 use derive_more::{From, Into};
@@ -242,7 +242,7 @@ impl State {
 
 const CONTROL_DEFAULT: i32 = 100;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 #[derive(Serialize_repr, Deserialize_repr, EnumString, Display, EnumIter, AsRefStr)]
 #[strum(serialize_all = "kebab-case")]
 #[repr(u8)]
@@ -272,9 +272,13 @@ impl Biome {
     pub fn is_sea(&self) -> bool {
         matches!(*self, Biome::Ocean | Biome::SeaIce)
     }
+
+    pub fn z(&self, attrs: &AttrMap<Self>) -> f32 {
+        attrs.get(self).unwrap().z
+    }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 pub struct BiomeAttrs {
     pub z: f32,
     pub albedo: f32,
@@ -286,7 +290,7 @@ pub struct BiomeAttrs {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct BiomeRequirements {
     /// Required temperature [°C]
     #[serde_as(as = "(Celsius, Celsius)")]
@@ -757,10 +761,33 @@ pub struct ExodusEvent {
     pub id: AnimalId,
 }
 
+#[derive(Resource, Default, Clone, Debug, Serialize, Deserialize, Deref)]
+pub struct AttrMap<T: Attributes>(FnvHashMap<T, T::Attrs>);
+
+impl<T: Attributes> From<FnvHashMap<T, T::Attrs>> for AttrMap<T> {
+    fn from(map: FnvHashMap<T, T::Attrs>) -> Self {
+        Self(map)
+    }
+}
+
+impl<T: Attributes> FromIterator<(T, T::Attrs)> for AttrMap<T> {
+    fn from_iter<I: IntoIterator<Item = (T, T::Attrs)>>(iter: I) -> Self {
+        Self(iter.into_iter().collect())
+    }
+}
+
+pub trait Attributes: Clone + Eq + std::hash::Hash {
+    type Attrs: Serialize + serde::de::DeserializeOwned;
+}
+
+impl Attributes for Biome {
+    type Attrs = BiomeAttrs;
+}
+
 /// Top-level schema of `assets/planet.params.ron`.
 ///
 /// `biomes`, `structures`, `start_planets`, and `animals` are skipped here and
-/// assembled from their own assets by `assets::create_assets_list`.
+/// assembled from their own assets when asset loading completes.
 #[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Params {
     pub sim: SimParams,
@@ -769,7 +796,7 @@ pub struct Params {
     pub default_start_params: StartParams,
     pub history: HistoryParams,
     #[serde(skip)]
-    pub biomes: FnvHashMap<Biome, BiomeAttrs>,
+    pub biomes: AttrMap<Biome>,
     #[serde(skip)]
     pub structures: FnvHashMap<StructureKind, StructureAttrs>,
     pub space_buildings: FnvHashMap<SpaceBuildingKind, BuildingAttrs>,
@@ -827,7 +854,7 @@ pub struct InitialBuriedCarbon {
 /// `f64` probability fields are passed directly to `Rng::random_bool`, which takes
 /// `f64`; `f32` probability fields are cast at the call site.
 #[serde_as]
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct SimParams {
     /// Atm per 10^12 mol (10^12g = 1Mt)
     pub mol_per_atm: f32,
@@ -1086,7 +1113,7 @@ pub struct SimParams {
 ///
 /// As in `SimParams`, `f64` probability fields are an artifact of
 /// `Rng::random_bool`'s signature rather than a precision requirement.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct EventParams {
     /// Animal civilize cost
     pub civilize_cost: f32,
@@ -1228,20 +1255,20 @@ pub enum Cost {
     GenePoint(f32),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct NewPlanetRangedParam {
     pub min: f32,
     pub max: f32,
     pub default: f32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct NewPlanetPercentageParam {
     pub default_percentage: f32,
     pub max: f32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct CustomPlanetParams {
     pub solar_constant: NewPlanetRangedParam,
     pub difference_in_elevation: NewPlanetRangedParam,
@@ -1250,7 +1277,7 @@ pub struct CustomPlanetParams {
     pub carbon_dioxide: NewPlanetPercentageParam,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct HistoryParams {
     pub max_record: usize,
     pub interval_cycles: u64,
@@ -1306,7 +1333,7 @@ pub enum PlanetHabitability {
     Hostile,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
 pub struct MonitoringParams {
     pub interval_cycles: u64,
     pub warn_high_temp_threshold: f32,

@@ -5,7 +5,7 @@ use geom::Coords;
 use crate::{
     audio::SoundEffectPlayer,
     config::Config,
-    overlay::OverlayLayerKind,
+    draw::{Overlay, OverlayLayerKind},
     planet::{Cost, KELVIN_CELSIUS, Params, Planet, Structure, TileEvent},
     screen::{CursorMode, HoverTile, OccupiedScreenSpace},
     text::WithUnitDisplay,
@@ -15,10 +15,18 @@ use super::{UiTextures, misc::LabelWithIcon};
 
 pub const TILE_INFO_INDICATOR_WIDTH: f32 = 196.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OverlaySelection {
+    Off,
+    Layer(OverlayLayerKind),
+}
+
 pub fn indicators(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    current_layer: Res<State<OverlayLayerKind>>,
+    overlay: Res<State<Overlay>>,
+    layer: Option<Res<State<OverlayLayerKind>>>,
+    mut next_overlay: ResMut<NextState<Overlay>>,
     mut next_layer: ResMut<NextState<OverlayLayerKind>>,
     hover_tile: Query<&HoverTile>,
     cursor_mode: Res<CursorMode>,
@@ -43,7 +51,13 @@ pub fn indicators(
     }
 
     let p = hover_tile.0.unwrap_or(last_hover_tile.unwrap());
-    let mut selected_layer = *current_layer.get();
+    let current_selection = match *overlay.get() {
+        Overlay::Off => OverlaySelection::Off,
+        Overlay::On => {
+            OverlaySelection::Layer(layer.as_ref().map(|layer| *layer.get()).unwrap_or_default())
+        }
+    };
+    let mut selected = current_selection;
     let rect = egui::Window::new("hover-tile-indicator")
         .vscroll(false)
         .resizable(false)
@@ -52,20 +66,19 @@ pub fn indicators(
         .frame(frame)
         .anchor(egui::Align2::RIGHT_TOP, [0.0, y])
         .show(ctx, |ui| {
-            tile_info_indicators(
-                ui,
-                p,
-                &planet,
-                &textures,
-                &mut selected_layer,
-                &mut se_player,
-            );
+            tile_info_indicators(ui, p, &planet, &textures, &mut selected, &mut se_player);
         })
         .unwrap()
         .response
         .rect;
-    if selected_layer != *current_layer.get() {
-        next_layer.set(selected_layer);
+    if selected != current_selection {
+        match selected {
+            OverlaySelection::Off => next_overlay.set(Overlay::Off),
+            OverlaySelection::Layer(layer) => {
+                next_layer.set(layer);
+                next_overlay.set(Overlay::On);
+            }
+        }
     }
     occupied_screen_space.push_egui_window_rect(rect);
     y += rect.height();
@@ -226,13 +239,13 @@ pub fn tile_info_indicators(
     p: Coords,
     planet: &Planet,
     textures: &UiTextures,
-    current_layer: &mut OverlayLayerKind,
+    selection: &mut OverlaySelection,
     se_player: &mut SoundEffectPlayer,
 ) {
     let tile = &planet.map[p];
     ui.horizontal(|ui| {
         if ui
-            .radio_value(current_layer, OverlayLayerKind::None, "")
+            .radio_value(selection, OverlaySelection::Off, "")
             .on_hover_text(t!("coordinates"))
             .clicked()
         {
@@ -302,7 +315,7 @@ pub fn tile_info_indicators(
         let s = t!(s);
         ui.horizontal(|ui| {
             if ui
-                .radio_value(current_layer, *layer, "")
+                .radio_value(selection, OverlaySelection::Layer(*layer), "")
                 .on_hover_text(&s)
                 .clicked()
             {

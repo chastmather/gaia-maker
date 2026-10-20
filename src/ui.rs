@@ -121,7 +121,7 @@ impl Plugin for UiPlugin {
                 (setup_fonts, load_textures, setup_style).after(crate::assets::AssetsListSystemSet),
             )
             .add_systems(OnEnter(GameState::MainMenu), main_menu::set_main_menu_state)
-            .add_systems(OnEnter(GameState::Running), map::update)
+            .add_systems(OnEnter(GameState::InGame), map::update)
             .add_systems(
                 EguiPrimaryContextPass,
                 main_menu::main_menu.run_if(in_state(GameState::MainMenu)),
@@ -130,7 +130,7 @@ impl Plugin for UiPlugin {
             .add_systems(
                 EguiPrimaryContextPass,
                 toolbar::toolbar
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .in_set(MainPanelsSystemSet)
                     .before(UiWindowsSystemSet),
             )
@@ -155,18 +155,18 @@ impl Plugin for UiPlugin {
                     debug_tools::debug_tools_window,
                     reset_window_open_state,
                 )
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .in_set(UiWindowsSystemSet),
             )
             .add_systems(
                 EguiPrimaryContextPass,
                 hover_tile_tooltip::hover_tile_tooltip
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .after(UiWindowsSystemSet),
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                check_windows_open_state.run_if(in_state(GameState::Running)),
+                check_windows_open_state.run_if(in_state(GameState::InGame)),
             );
     }
 }

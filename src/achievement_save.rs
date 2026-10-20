@@ -38,7 +38,7 @@ impl Plugin for AchievementPlugin {
             .add_systems(OnExit(GameState::AssetLoading), load_unlocked_achievement)
             .add_systems(
                 FixedUpdate,
-                check_periodic.run_if(in_state(GameState::Running)),
+                check_periodic.run_if(in_state(GameState::InGame)),
             );
     }
 }

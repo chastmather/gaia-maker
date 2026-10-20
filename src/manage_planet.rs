@@ -70,7 +70,7 @@ impl Plugin for ManagePlanetPlugin {
                 update
                     .pipe(run_simulation)
                     .pipe(finish_simulation)
-                    .run_if(in_state(GameState::Running)),
+                    .run_if(in_state(GameState::InGame)),
             )
             .add_systems(
                 Update,
@@ -82,7 +82,7 @@ impl Plugin for ManagePlanetPlugin {
             .add_systems(
                 Update,
                 crate::tutorial::update_tutorial
-                    .run_if(in_state(GameState::Running))
+                    .run_if(in_state(GameState::InGame))
                     .before(UiWindowsSystemSet),
             );
     }
@@ -391,7 +391,7 @@ fn manage_planet(
         command.insert_resource(new_planet.clone());
 
         ew_switch_planet.write_default();
-        next_game_state.set(GameState::Running);
+        next_game_state.set(GameState::InGame);
     }
 }
 

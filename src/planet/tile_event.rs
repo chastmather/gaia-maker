@@ -2,7 +2,14 @@ use super::misc::ConstantDist;
 use super::*;
 use bevy::prelude::{Res, ResMut};
 
-#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize, derive_more::IntoIterator)]
+#[derive(
+    Clone,
+    Default,
+    Debug,
+    serde::Serialize,
+    serde::Deserialize,
+    derive_more::IntoIterator
+)]
 pub struct TileEvents(smallvec::SmallVec<[TileEvent; 4]>);
 
 impl TileEvents {

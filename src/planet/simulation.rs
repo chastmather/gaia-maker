@@ -1,8 +1,6 @@
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
 
 use super::*;
-use crate::draw::attach_tile_children;
-use crate::screen::InScreenTileRange;
 
 /// One complete planet cycle, shared by gameplay and pre-game warm-up.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
@@ -12,9 +10,9 @@ pub struct SimulationPlugin;
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_schedule(schedule());
-        // Modules that own their systems contribute them to their stage.
-        app.add_plugins(heat_transfer::HeatTransfer {});
+        app.add_schedule(schedule())
+            // Modules that own their systems contribute them to their stage.
+            .add_plugins(heat_transfer::HeatTransfer {});
     }
 }
 
@@ -36,7 +34,6 @@ pub enum PlanetStage {
     Civ,
     Event,
     Stats,
-    Draw,
 }
 
 pub(super) fn schedule() -> Schedule {
@@ -55,7 +52,6 @@ pub(super) fn schedule() -> Schedule {
             PlanetStage::Civ,
             PlanetStage::Event,
             PlanetStage::Stats,
-            PlanetStage::Draw,
         )
             .chain(),
     );
@@ -71,9 +67,6 @@ pub(super) fn schedule() -> Schedule {
         civ::sim_civs.in_set(PlanetStage::Civ),
         event::advance.in_set(PlanetStage::Event),
         record_stats.in_set(PlanetStage::Stats),
-        attach_tile_children
-            .run_if(resource_exists::<InScreenTileRange>)
-            .in_set(PlanetStage::Draw),
     ));
     schedule
 }

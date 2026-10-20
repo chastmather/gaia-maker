@@ -95,7 +95,7 @@ impl Plugin for GameAudioPlugin {
             .add_audio_channel::<SEChannel>()
             .init_resource::<BgmState>()
             .init_resource::<SoundEffectState>()
-            .add_systems(OnEnter(GameState::Running), stop_main_menu_bgm)
+            .add_systems(OnEnter(GameState::InGame), stop_main_menu_bgm)
             .add_systems(OnExit(GameState::AssetLoading), init_volume)
             .add_systems(Update, on_conf_change.run_if(resource_changed::<Config>))
             .add_systems(
@@ -104,7 +104,7 @@ impl Plugin for GameAudioPlugin {
             )
             .add_systems(
                 Update,
-                check_planet_bgm.run_if(in_state(GameState::Running)),
+                check_planet_bgm.run_if(in_state(GameState::InGame)),
             )
             .add_systems(
                 Update,

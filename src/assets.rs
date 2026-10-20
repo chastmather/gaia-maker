@@ -68,10 +68,11 @@ impl Plugin for AssetsPlugin {
             .add_systems(
                 OnExit(GameState::AssetLoading),
                 (
-                    create_assets_list,
+                    init_asset_resources,
                     crate::text_assets::set_text_global,
                     crate::audio::set_music_list,
                 )
+                    .chain()
                     .in_set(AssetsListSystemSet),
             );
     }
@@ -132,13 +133,42 @@ pub enum CreditSection {
     Bgm,
 }
 
+/// Atlas layouts (or fully loaded textures) keyed by their domain type.
 #[derive(Resource)]
-pub struct TextureHandles {
-    pub biome_layouts: FnvHashMap<Biome, Handle<TextureAtlasLayout>>,
-    pub structure_layouts: FnvHashMap<StructureKind, Handle<TextureAtlasLayout>>,
-    pub animals: HashMap<AnimalId, LoadedTexture>,
-    pub tile_animations: HashMap<CompactString, LoadedTexture>,
+pub(crate) struct TextureHandles<K, V = Handle<TextureAtlasLayout>>(FnvHashMap<K, V>);
+
+impl<K, V> TextureHandles<K, V> {
+    #[cfg(test)]
+    pub(crate) fn new(handles: FnvHashMap<K, V>) -> Self {
+        Self(handles)
+    }
 }
+
+impl<K: Eq + std::hash::Hash, V> TextureHandles<K, V> {
+    pub(crate) fn get<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Eq + std::hash::Hash + ?Sized,
+    {
+        self.0.get(key)
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V> std::ops::Index<&K> for TextureHandles<K, V> {
+    type Output = V;
+
+    fn index(&self, key: &K) -> &Self::Output {
+        &self.0[key]
+    }
+}
+
+// #[derive(Resource)]
+// pub struct TextureHandles {
+//     pub biome_layouts: FnvHashMap<Biome, Handle<TextureAtlasLayout>>,
+//     pub structure_layouts: FnvHashMap<StructureKind, Handle<TextureAtlasLayout>>,
+//     pub animals: HashMap<AnimalId, LoadedTexture>,
+//     pub tile_animations: HashMap<CompactString, LoadedTexture>,
+// }
 
 #[derive(Clone, Debug)]
 pub struct LoadedTexture {
@@ -148,7 +178,7 @@ pub struct LoadedTexture {
     pub height: u32,
 }
 
-#[derive(Debug, Resource, AssetCollection)]
+#[derive(Debug, Resource, AssetCollection, FromWorld)]
 pub struct PlanetAssetCollection {
     #[asset(path = "planet.params.ron")]
     params: Handle<ParamsAsset>,
@@ -198,233 +228,366 @@ pub struct Credits {
     pub _list: Handle<CreditsAsset>,
 }
 
-fn create_assets_list(
-    mut command: Commands,
-    images: Res<Assets<Image>>,
-    planet_asset_collection: Res<PlanetAssetCollection>,
-    (params_asset, biome_asset_list, structure_asset_list, start_planet_assets, animal_assets): (
-        Res<Assets<ParamsAsset>>,
-        Res<Assets<BiomeAssetList>>,
-        Res<Assets<StructureAssetList>>,
-        Res<Assets<StartPlanetAsset>>,
-        Res<Assets<AnimalAsset>>,
-    ),
-    mut texture_atlas_assets: ResMut<Assets<TextureAtlasLayout>>,
-) {
-    // Biomes
-    let biome_asset_list = biome_asset_list.get(&planet_asset_collection.biomes).unwrap();
-    let mut biome_texture_rects = HashMap::new();
-    for j in 0..4 {
-        for i in 0..3 {
-            let x = (TILE_SIZE as u32 + 2) * i;
-            let y = (TILE_SIZE as u32 + 2) * j;
-            let rect_size = UVec2::new(PIECE_SIZE as u32, PIECE_SIZE as u32);
-            biome_texture_rects.insert(
-                (i * 2, j * 2),
-                URect::from_center_size(
-                    UVec2::new(x + 1 + PIECE_SIZE as u32 / 2, y + 1 + PIECE_SIZE as u32 / 2),
-                    rect_size,
-                ),
-            );
-            biome_texture_rects.insert(
-                (i * 2 + 1, j * 2),
-                URect::from_center_size(
-                    UVec2::new(
-                        x + 1 + (PIECE_SIZE * 1.5) as u32,
-                        y + 1 + PIECE_SIZE as u32 / 2,
+impl FromWorld for TextureHandles<Biome> {
+    fn from_world(world: &mut World) -> Self {
+        let mut biome_texture_rects = HashMap::new();
+        for j in 0..2 {
+            for i in 0..3 {
+                let x = (TILE_SIZE as u32 + 2) * i;
+                let y = (TILE_SIZE as u32 + 2) * j;
+                let rect_size = UVec2::new(PIECE_SIZE as u32, PIECE_SIZE as u32);
+                biome_texture_rects.insert(
+                    (i * 2, j * 2),
+                    URect::from_center_size(
+                        UVec2::new(x + 1 + PIECE_SIZE as u32 / 2, y + 1 + PIECE_SIZE as u32 / 2),
+                        rect_size,
                     ),
-                    rect_size,
-                ),
-            );
-            biome_texture_rects.insert(
-                (i * 2, j * 2 + 1),
-                URect::from_center_size(
-                    UVec2::new(
-                        x + 1 + PIECE_SIZE as u32 / 2,
-                        y + 1 + (PIECE_SIZE * 1.5) as u32,
+                );
+                biome_texture_rects.insert(
+                    (i * 2 + 1, j * 2),
+                    URect::from_center_size(
+                        UVec2::new(
+                            x + 1 + (PIECE_SIZE * 1.5) as u32,
+                            y + 1 + PIECE_SIZE as u32 / 2,
+                        ),
+                        rect_size,
                     ),
-                    rect_size,
-                ),
-            );
-            biome_texture_rects.insert(
-                (i * 2 + 1, j * 2 + 1),
-                URect::from_center_size(
-                    UVec2::new(
-                        x + 1 + (PIECE_SIZE * 1.5) as u32,
-                        y + 1 + (PIECE_SIZE * 1.5) as u32,
+                );
+                biome_texture_rects.insert(
+                    (i * 2, j * 2 + 1),
+                    URect::from_center_size(
+                        UVec2::new(
+                            x + 1 + PIECE_SIZE as u32 / 2,
+                            y + 1 + (PIECE_SIZE * 1.5) as u32,
+                        ),
+                        rect_size,
                     ),
-                    rect_size,
-                ),
-            );
+                );
+                biome_texture_rects.insert(
+                    (i * 2 + 1, j * 2 + 1),
+                    URect::from_center_size(
+                        UVec2::new(
+                            x + 1 + (PIECE_SIZE * 1.5) as u32,
+                            y + 1 + (PIECE_SIZE * 1.5) as u32,
+                        ),
+                        rect_size,
+                    ),
+                );
+            }
         }
-    }
-    let biomes = Biome::iter()
-        .map(|biome| {
-            let mut texture_atlas = TextureAtlasLayout::new_empty(UVec2::new(
-                (TILE_SIZE as u32 + 2) * 3,
-                (TILE_SIZE as u32 + 2) * 4,
-            ));
-            for j in 0..8 {
-                for i in 0..6 {
-                    texture_atlas.add_texture(biome_texture_rects[&(i, j)]);
+        let mut texture_atlas_assets = world.resource_mut::<Assets<TextureAtlasLayout>>();
+        let biomes = Biome::iter()
+            .map(|biome| {
+                let mut texture_atlas = TextureAtlasLayout::new_empty(UVec2::new(
+                    (TILE_SIZE as u32 + 2) * 3,
+                    (TILE_SIZE as u32 + 2) * 2,
+                ));
+                for j in 0..4 {
+                    for i in 0..6 {
+                        texture_atlas.add_texture(biome_texture_rects[&(i, j)]);
+                    }
                 }
+                (biome, texture_atlas_assets.add(texture_atlas))
+            })
+            .collect();
+
+        Self(biomes)
+    }
+}
+
+impl FromWorld for TextureHandles<StructureKind> {
+    fn from_world(world: &mut World) -> Self {
+        let structure_asset_list = world.resource::<Assets<StructureAssetList>>();
+        let collection = world.resource::<PlanetAssetCollection>();
+        let structure_attrs = structure_asset_list
+            .get(&collection.structures)
+            .unwrap()
+            .0
+            .clone();
+
+        let mut texture_atlas_assets = world.resource_mut::<Assets<TextureAtlasLayout>>();
+        let structures = StructureKind::iter()
+            .map(|structure| {
+                let attrs = &structure_attrs[&structure];
+                let texture_atlas = TextureAtlasLayout::from_grid(
+                    UVec2::new(attrs.width as u32, attrs.height as u32),
+                    attrs.columns as u32,
+                    attrs.rows as u32,
+                    None,
+                    None,
+                );
+
+                (structure, texture_atlas_assets.add(texture_atlas))
+            })
+            .collect();
+
+        Self(structures)
+    }
+}
+
+impl FromWorld for Params {
+    fn from_world(world: &mut World) -> Self {
+        let collection = world.resource::<PlanetAssetCollection>();
+
+        let mut params = world
+            .resource::<Assets<ParamsAsset>>()
+            .get(&collection.params)
+            .unwrap()
+            .clone()
+            .0;
+
+        params.biomes = world
+            .resource::<Assets<BiomeAssetList>>()
+            .get(&collection.biomes)
+            .unwrap()
+            .0
+            .clone()
+            .into();
+        params.structures = world
+            .resource::<Assets<StructureAssetList>>()
+            .get(&collection.structures)
+            .unwrap()
+            .0
+            .clone();
+
+        // Start planets
+        let start_planet_assets = world.resource::<Assets<StartPlanetAsset>>();
+        for handle in collection.start_planet_handles.values() {
+            if let Ok(handle) = handle.clone().try_typed::<StartPlanetAsset>() {
+                let start_planet = start_planet_assets.get(&handle).cloned().unwrap().0;
+                params.start_planets.push(start_planet);
             }
-            (biome, texture_atlas_assets.add(texture_atlas))
-        })
-        .collect();
+        }
+        params
+            .start_planets
+            .sort_by(|a, b| match a.habitability.cmp(&b.habitability) {
+                Ordering::Equal => a.id.cmp(&b.id),
+                o => o,
+            });
 
-    // Structures
-    let structure_asset_list = structure_asset_list
-        .get(&planet_asset_collection.structures)
-        .unwrap();
-    let structures = StructureKind::iter()
-        .map(|structure| {
-            let attrs = &structure_asset_list.0[&structure];
-            let texture_atlas = TextureAtlasLayout::from_grid(
-                UVec2::new(attrs.width as u32, attrs.height as u32),
-                attrs.columns as u32,
-                attrs.rows as u32,
-                None,
-                None,
-            );
+        // Animal attributes
+        let animal_assets = world.resource::<Assets<AnimalAsset>>();
+        for (path, handle) in &collection.animal_handles {
+            let Some(animal_id) = animal_id_from_path(path) else {
+                continue;
+            };
+            if let Ok(handle) = handle.clone().try_typed::<AnimalAsset>() {
+                let animal = animal_assets.get(&handle).cloned().unwrap().0;
+                params.animals.insert(animal_id, animal);
+            }
+        }
 
-            (structure, texture_atlas_assets.add(texture_atlas))
-        })
-        .collect();
+        params
+    }
+}
 
-    let mut params = params_asset
-        .get(&planet_asset_collection.params)
-        .unwrap()
-        .clone()
+fn animal_id_from_path(path: &str) -> Option<AnimalId> {
+    let animal_id = path
+        .strip_prefix("animals/")
+        .and_then(|s| s.split_once('.'))
+        .expect("unexpected animal asset path")
         .0;
-    params.biomes = biome_asset_list.0.clone();
-    params.structures = structure_asset_list.0.clone();
-
-    // Start planets
-    for handle in planet_asset_collection.start_planet_handles.values() {
-        if let Ok(handle) = handle.clone().try_typed::<StartPlanetAsset>() {
-            let start_planet = start_planet_assets.get(&handle).cloned().unwrap().0;
-            params.start_planets.push(start_planet);
+    match AnimalId::from(animal_id) {
+        Ok(animal_id) => Some(animal_id),
+        Err(e) => {
+            log::warn!("invalid string \"{}\" for animal id: {}", animal_id, e);
+            None
         }
     }
-    params
-        .start_planets
-        .sort_by(|a, b| match a.habitability.cmp(&b.habitability) {
-            Ordering::Equal => a.id.cmp(&b.id),
-            o => o,
-        });
+}
 
-    // Animal
-    for (path, handle) in &planet_asset_collection.animal_handles {
-        let animal_id = path
-            .strip_prefix("animals/")
-            .and_then(|s| s.split_once('.'))
-            .expect("unexpected animal asset path")
-            .0;
-        let animal_id = match AnimalId::from(animal_id) {
-            Ok(animal_id) => animal_id,
-            Err(e) => {
-                log::warn!("invalid string \"{}\" for animal id: {}", animal_id, e);
-                continue;
-            }
+impl FromWorld for TextureHandles<AnimalId, LoadedTexture> {
+    fn from_world(world: &mut World) -> Self {
+        let image_handles: Vec<(AnimalId, Handle<Image>)> = {
+            let collection = world.resource::<PlanetAssetCollection>();
+            collection
+                .animal_handles
+                .iter()
+                .filter_map(|(path, handle)| {
+                    let animal_id = animal_id_from_path(path)?;
+                    let handle = handle.clone().try_typed::<Image>().ok()?;
+                    Some((animal_id, handle))
+                })
+                .collect()
         };
 
-        if let Ok(handle) = handle.clone().try_typed::<AnimalAsset>() {
-            let animal = animal_assets.get(&handle).cloned().unwrap().0;
-            params.animals.insert(animal_id, animal);
-            continue;
-        }
+        let image_sizes: Vec<(AnimalId, Handle<Image>, u32, u32)> = {
+            let images = world.resource::<Assets<Image>>();
+            image_handles
+                .into_iter()
+                .map(|(animal_id, handle)| {
+                    let image = images.get(&handle).unwrap();
+                    (animal_id, handle, image.width() / 3, image.height())
+                })
+                .collect()
+        };
+
+        let mut texture_atlas_assets = world.resource_mut::<Assets<TextureAtlasLayout>>();
+        let animals = image_sizes
+            .into_iter()
+            .map(|(animal_id, image, width, height)| {
+                let layout = texture_atlas_assets.add(TextureAtlasLayout::from_grid(
+                    UVec2::new(width, height),
+                    3,
+                    1,
+                    None,
+                    None,
+                ));
+                (
+                    animal_id,
+                    LoadedTexture {
+                        layout,
+                        image,
+                        width,
+                        height,
+                    },
+                )
+            })
+            .collect();
+
+        Self(animals)
     }
+}
 
-    let mut animals = HashMap::default();
-    for (path, handle) in &planet_asset_collection.animal_handles {
-        let animal_id = path
-            .strip_prefix("animals/")
-            .and_then(|s| s.split_once('.'))
-            .expect("unexpected animal asset path")
-            .0;
-        let animal_id = match AnimalId::from(animal_id) {
-            Ok(animal_id) => animal_id,
-            Err(e) => {
-                log::warn!("invalid string \"{}\" for animal id: {}", animal_id, e);
-                continue;
-            }
+impl FromWorld for TextureHandles<CompactString, LoadedTexture> {
+    fn from_world(world: &mut World) -> Self {
+        let image_handles: Vec<(CompactString, Handle<Image>)> = {
+            let collection = world.resource::<PlanetAssetCollection>();
+            collection
+                .tile_animation_handles
+                .iter()
+                .map(|(path, handle)| {
+                    let tile_animation_id: CompactString = path
+                        .strip_prefix("tile_animations/")
+                        .and_then(|s| s.split_once('.'))
+                        .expect("unexpected tile animation asset path")
+                        .0
+                        .into();
+                    (tile_animation_id, handle.clone())
+                })
+                .collect()
         };
 
-        let Ok(handle) = handle.clone().try_typed::<Image>() else {
-            continue;
+        let image_sizes: Vec<(CompactString, Handle<Image>, u32, u32)> = {
+            let images = world.resource::<Assets<Image>>();
+            image_handles
+                .into_iter()
+                .map(|(tile_animation_id, handle)| {
+                    let image = images.get(&handle).unwrap();
+                    let nw = image.width() / TILE_SIZE as u32;
+                    let nh = image.height() / TILE_SIZE as u32;
+                    (tile_animation_id, handle, nw, nh)
+                })
+                .collect()
         };
 
-        let image = images.get(&handle).unwrap();
-        let width = image.width() / 3;
-        let height = image.height() / 2;
-        let layout = texture_atlas_assets.add(TextureAtlasLayout::from_grid(
-            UVec2::new(width, height),
-            3,
+        let mut texture_atlas_assets = world.resource_mut::<Assets<TextureAtlasLayout>>();
+        let tile_animation_layout = texture_atlas_assets.add(TextureAtlasLayout::from_grid(
+            UVec2::new(TILE_SIZE as u32, TILE_SIZE as u32),
+            2,
             2,
             None,
             None,
         ));
-        animals.insert(
-            animal_id,
-            LoadedTexture {
-                layout,
-                image: handle,
-                width,
-                height,
-            },
-        );
+        let tile_animations = image_sizes
+            .into_iter()
+            .map(|(tile_animation_id, image, nw, nh)| {
+                let layout = if nw == 2 && nh == 2 {
+                    tile_animation_layout.clone()
+                } else {
+                    texture_atlas_assets.add(TextureAtlasLayout::from_grid(
+                        UVec2::new(TILE_SIZE as u32, TILE_SIZE as u32),
+                        nw,
+                        nh,
+                        None,
+                        None,
+                    ))
+                };
+                (
+                    tile_animation_id,
+                    LoadedTexture {
+                        layout,
+                        image,
+                        width: TILE_SIZE as u32,
+                        height: TILE_SIZE as u32,
+                    },
+                )
+            })
+            .collect();
+
+        Self(tile_animations)
+    }
+}
+
+/// Initializes resources that are assembled from loaded assets.
+///
+/// The `FromWorld` implementations above read the loaded asset collections and
+/// write texture atlas layouts, so they must run after asset loading completes.
+fn init_asset_resources(world: &mut World) {
+    world.init_resource::<TextureHandles<Biome>>();
+    world.init_resource::<TextureHandles<StructureKind>>();
+    world.init_resource::<Params>();
+    world.init_resource::<TextureHandles<AnimalId, LoadedTexture>>();
+    world.init_resource::<TextureHandles<CompactString, LoadedTexture>>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loaded_asset<A: Asset + serde::de::DeserializeOwned>(
+        world: &mut World,
+        text: &str,
+    ) -> Handle<A> {
+        world.init_resource::<Assets<A>>();
+        world
+            .resource_mut::<Assets<A>>()
+            .add(ron::from_str::<A>(text).unwrap())
     }
 
-    // Tile animations
-    let tile_animation_layout = texture_atlas_assets.add(TextureAtlasLayout::from_grid(
-        UVec2::new(TILE_SIZE as u32, TILE_SIZE as u32),
-        2,
-        2,
-        None,
-        None,
-    ));
-    let tile_animations: HashMap<_, _> = planet_asset_collection
-        .tile_animation_handles
-        .iter()
-        .map(|(path, handle)| {
-            let tile_animation_id: CompactString = path
-                .strip_prefix("tile_animations/")
-                .and_then(|s| s.split_once('.'))
-                .expect("unexpected tile animation asset path")
-                .0
-                .into();
-            let image = images.get(handle).unwrap();
-            let nw = image.width() / TILE_SIZE as u32;
-            let nh = image.height() / TILE_SIZE as u32;
-            let layout = if nw == 2 && nh == 2 {
-                tile_animation_layout.clone()
-            } else {
-                texture_atlas_assets.add(TextureAtlasLayout::from_grid(
-                    UVec2::new(TILE_SIZE as u32, TILE_SIZE as u32),
-                    nw,
-                    nh,
-                    None,
-                    None,
-                ))
-            };
-            (
-                tile_animation_id,
-                LoadedTexture {
-                    layout,
-                    image: handle.clone(),
-                    width: TILE_SIZE as u32,
-                    height: TILE_SIZE as u32,
-                },
-            )
-        })
-        .collect();
+    #[test]
+    fn loaded_assets_populate_simulation_params() {
+        let mut world = World::new();
+        let params = loaded_asset(&mut world, include_str!("../assets/planet.params.ron"));
+        let biomes = loaded_asset(&mut world, include_str!("../assets/biomes/list.biomes.ron"));
+        let structures = loaded_asset(
+            &mut world,
+            include_str!("../assets/structures/list.structures.ron"),
+        );
+        let start_planet = loaded_asset::<StartPlanetAsset>(
+            &mut world,
+            include_str!("../assets/start_planets/continental.start_planet.ron"),
+        );
+        let animal = loaded_asset::<AnimalAsset>(
+            &mut world,
+            include_str!("../assets/animals/fox.animal.ron"),
+        );
+        world.insert_resource(PlanetAssetCollection {
+            params,
+            biomes,
+            structures,
+            start_planet_handles: [(
+                "start_planets/continental.start_planet.ron".into(),
+                start_planet.untyped(),
+            )]
+            .into(),
+            animal_handles: [("animals/fox.animal.ron".into(), animal.untyped())].into(),
+            tile_animation_handles: default(),
+        });
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<TextureAtlasLayout>>();
 
-    command.insert_resource(params);
-    command.insert_resource(TextureHandles {
-        biome_layouts: biomes,
-        structure_layouts: structures,
-        animals,
-        tile_animations,
-    });
+        init_asset_resources(&mut world);
+
+        let params = world.resource::<Params>();
+        assert_eq!(params.start_planets.len(), 1);
+        assert_eq!(params.start_planets[0].id, "continental");
+        assert_eq!(params.biomes.len(), Biome::iter().count());
+        assert_eq!(params.structures.len(), StructureKind::iter().count());
+        assert!(params.animals.contains_key(&AnimalId::from("fox").unwrap()));
+        assert!(params.sim.secs_per_cycle > 0.0);
+        let start = start_planet_to_start_params("continental", params);
+        assert_eq!(start.basics.origin, "continental");
+        assert!(start.basics.solar_constant > 0.0);
+    }
 }

@@ -12,11 +12,19 @@ simulation scheduling. `Planet`, `Sim`, and `Params` are ECS resources. The
 Gameplay invokes it from `FixedUpdate` after the speed and modal-window gates.
 Planet generation runs the same schedule in a temporary headless `World`.
 
-Tiles remain an `Array2d<Tile>` inside `Planet`. Civilizations and events remain
-planet-owned collections. These are not individual ECS entities. The first
-simulation migration replaces the manual `Planet::advance` dispatcher with Bevy
-systems; further entity/component migration must account for spatial indexing,
-neighbor calculations, shared scratch buffers, and save compatibility.
+Simulation tiles remain an `Array2d<Tile>` inside `Planet`; the render bridge
+mirrors each visible tile into its `TileView` entity as a `Tile` component.
+Civilizations and events remain planet-owned collections. Planet tiles are not
+individual simulation entities. Further entity/component migration must account
+for spatial indexing, neighbor calculations, shared scratch buffers, and save
+compatibility.
+
+The project is actively migrating away from monolithic state toward more
+decoupled and compositional systems. Avoid adding new responsibilities to
+`Planet`; prefer narrow resources, explicit system inputs, and derived or
+view-scoped data kept out of serialized state. When touching a partially
+migrated area, leave it more decoupled or isolate the change rather than
+reinforcing the old shape.
 
 `src/lib.rs` holds the CLI, application plugins and game state and exposes
 `planet` as the public API; `src/main.rs` is a thin binary that calls

@@ -5,6 +5,10 @@ Vendored from <https://github.com/garkimasera/tile-geom> at commit
 
 Local changes relative to upstream:
 
+- Coordinate indexing checks both axes in release builds as well as debug builds,
+  preventing an invalid column from aliasing the following row. Cyclic conversion
+  uses Euclidean remainders and rejects empty or unrepresentable dimensions.
+
 - Removed the unused `pathfinding` module and its `PathFinding` BFS helper.
 - Removed the `rayon` module and the `rayon` dependency. Parallel iteration is
   driven through Bevy's task pool instead.

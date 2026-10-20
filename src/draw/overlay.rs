@@ -1,30 +1,64 @@
 use bevy::prelude::*;
-use geom::Coords;
-use strum::{AsRefStr, EnumIter};
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
+use bevy::sprite_render::{MaterialExtension2d, SpriteMaterialPlugin};
 
-use crate::planet::{Biome, Params, Planet};
+use super::{Overlay, OverlayLayerKind};
+use crate::planet::{Biome, Params, Tile};
 
 #[derive(Clone, Copy, Debug)]
 pub struct OverlayPlugin;
 
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<OverlayLayerKind>()
-            .add_systems(Startup, prepare_color_materials);
+        app.add_plugins(SpriteMaterialPlugin::<DesaturationMaterial>::default())
+            .add_systems(
+                Startup,
+                (prepare_color_materials, init_desaturation_material),
+            )
+            .add_systems(Update, sync_desaturation.run_if(state_changed::<Overlay>));
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, AsRefStr, EnumIter, States)]
-#[strum(serialize_all = "kebab-case")]
-pub enum OverlayLayerKind {
-    #[default]
-    None,
-    Height,
-    AirTemperature,
-    Rainfall,
-    Fertility,
-    Biomass,
-    BuriedCarbon,
+#[derive(Asset, AsBindGroup, Reflect, Clone, Default, PartialEq)]
+pub(super) struct DesaturationMaterial {
+    #[uniform(20)]
+    pub(super) amount: Vec4,
+}
+
+impl MaterialExtension2d for DesaturationMaterial {
+    fn fragment_shader() -> Option<ShaderRef> {
+        Some("shaders/desaturation.wesl".into())
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct DesaturationMaterialHandle(pub(super) Handle<DesaturationMaterial>);
+
+fn init_desaturation_material(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<DesaturationMaterial>>,
+) {
+    commands.insert_resource(DesaturationMaterialHandle(
+        materials.add(DesaturationMaterial::default()),
+    ));
+}
+
+fn sync_desaturation(
+    overlay: Res<State<Overlay>>,
+    handle: Res<DesaturationMaterialHandle>,
+    mut materials: ResMut<Assets<DesaturationMaterial>>,
+) {
+    let amount = if *overlay.get() == Overlay::On {
+        1.0
+    } else {
+        0.0
+    };
+    if let Some(mut material) = materials.get_mut(&handle.0)
+        && material.amount.x != amount
+    {
+        material.amount.x = amount;
+    }
 }
 
 pub const N_POINTS: usize = 64;
@@ -39,29 +73,23 @@ pub struct ColorMaterials {
 impl ColorMaterials {
     pub fn get(
         &self,
-        planet: &Planet,
-        p: Coords,
+        tile: &Tile,
+        sea_level: f32,
         kind: OverlayLayerKind,
         params: &Params,
     ) -> &(Color, Handle<ColorMaterial>) {
         match kind {
-            OverlayLayerKind::None => unreachable!(),
-            OverlayLayerKind::AirTemperature => self.air_temp_color(planet, p),
-            OverlayLayerKind::Rainfall => self.rainfall_color(planet, p),
-            OverlayLayerKind::Height => self.height_color(planet, p),
-            OverlayLayerKind::Fertility => self.fertility_color(planet, p),
-            OverlayLayerKind::Biomass => self.biomass_color(planet, p),
-            OverlayLayerKind::BuriedCarbon => self.carbon_color(planet, p, params),
+            OverlayLayerKind::AirTemperature => self.air_temp_color(tile),
+            OverlayLayerKind::Rainfall => self.rainfall_color(tile),
+            OverlayLayerKind::Height => self.height_color(tile, sea_level),
+            OverlayLayerKind::Fertility => self.fertility_color(tile),
+            OverlayLayerKind::Biomass => self.biomass_color(tile),
+            OverlayLayerKind::BuriedCarbon => self.carbon_color(tile, params),
         }
     }
 
-    fn carbon_color(
-        &self,
-        planet: &Planet,
-        p: Coords,
-        params: &Params,
-    ) -> &(Color, Handle<ColorMaterial>) {
-        let x = planet.map[p].buried_carbon / params.sim.buried_carbon_energy_threshold;
+    fn carbon_color(&self, tile: &Tile, params: &Params) -> &(Color, Handle<ColorMaterial>) {
+        let x = tile.buried_carbon / params.sim.buried_carbon_energy_threshold;
         let y = if x < 1.0 {
             0.5 * x
         } else {
@@ -72,20 +100,19 @@ impl ColorMaterials {
         &self.white_yellow_red[i]
     }
 
-    fn biomass_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
-        let i = (planet.map[p].biomass / 12.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0)
-            as usize;
+    fn biomass_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+        let i = (tile.biomass / 12.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
         &self.white_yellow_red[i]
     }
 
-    fn fertility_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
-        let i = (planet.map[p].fertility / 100.0 * N_POINTS as f32)
-            .clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+    fn fertility_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+        let i =
+            (tile.fertility / 100.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
         &self.white_yellow_red[i]
     }
 
-    fn height_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
-        let h = planet.height_above_sea_level(p);
+    fn height_color(&self, tile: &Tile, sea_level: f32) -> &(Color, Handle<ColorMaterial>) {
+        let h = tile.height - sea_level;
 
         if h > 0.0 {
             let i = (h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
@@ -96,11 +123,11 @@ impl ColorMaterials {
         }
     }
 
-    fn rainfall_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
-        if planet.map[p].biome == Biome::Ocean {
+    fn rainfall_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+        if tile.biome == Biome::Ocean {
             &self.blue_dark_blue[32]
         } else {
-            let rainfall = planet.map[p].rainfall;
+            let rainfall = tile.rainfall;
 
             let i = if rainfall < 0.0 {
                 0
@@ -111,8 +138,8 @@ impl ColorMaterials {
         }
     }
 
-    fn air_temp_color(&self, planet: &Planet, p: Coords) -> &(Color, Handle<ColorMaterial>) {
-        let temp = planet.map[p].temp;
+    fn air_temp_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+        let temp = tile.temp;
 
         let i = if temp < 263.15 {
             0
@@ -125,22 +152,22 @@ impl ColorMaterials {
 
     pub fn get_handle(
         &self,
-        planet: &Planet,
-        p: Coords,
+        tile: &Tile,
+        sea_level: f32,
         kind: OverlayLayerKind,
         params: &Params,
     ) -> Handle<ColorMaterial> {
-        self.get(planet, p, kind, params).1.clone()
+        self.get(tile, sea_level, kind, params).1.clone()
     }
 
     pub fn get_rgb(
         &self,
-        planet: &Planet,
-        p: Coords,
+        tile: &Tile,
+        sea_level: f32,
         kind: OverlayLayerKind,
         params: &Params,
     ) -> [u8; 3] {
-        let color: Srgba = self.get(planet, p, kind, params).0.into();
+        let color: Srgba = self.get(tile, sea_level, kind, params).0.into();
 
         [
             (color.red * 255.0) as u8,

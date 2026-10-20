@@ -8,9 +8,38 @@
 //! REVIEW: new in the uncommitted ECS render-bridge migration. Check the depth
 //! constants and icon placement against the previous draw.rs.
 
+use super::terrain::Corner;
 use crate::{assets::LoadedTexture, planet::*};
 use bevy::prelude::*;
 use geom::Coords;
+
+impl Corner {
+    pub(super) fn offset(self) -> Coords {
+        match self {
+            Self::SouthWest => Coords(-1, -1),
+            Self::NorthWest => Coords(-1, 1),
+            Self::NorthEast => Coords(1, 1),
+            Self::SouthEast => Coords(1, -1),
+        }
+    }
+
+    pub(super) fn atlas_index(self, connected: [bool; 3]) -> usize {
+        let shape = match connected {
+            [true, true, true] => 0,
+            [true, false, _] => 1,
+            [false, true, _] => 2,
+            [false, false, _] => 3,
+            [true, true, false] => 4,
+        };
+        let (x, y) = match self {
+            Self::SouthWest => (0, 1),
+            Self::NorthWest => (0, 0),
+            Self::NorthEast => (1, 0),
+            Self::SouthEast => (1, 1),
+        };
+        (shape % 3) * 2 + x + ((shape / 3) * 2 + y) * 6
+    }
+}
 
 pub(super) trait TileWorld {
     fn origin(self) -> Transform;
@@ -40,7 +69,7 @@ impl TileWorld for Coords {
 
 pub(super) trait StructureVisuals {
     fn placement(&self, row: i32) -> Transform;
-    fn frame(&self, settlement: Option<&Settlement>, aquatic: bool, monochrome: bool) -> usize;
+    fn frame(&self, settlement: Option<&Settlement>, biome: Biome) -> usize;
 }
 
 impl StructureVisuals for StructureAttrs {
@@ -51,9 +80,8 @@ impl StructureVisuals for StructureAttrs {
         )
     }
 
-    fn frame(&self, settlement: Option<&Settlement>, aquatic: bool, monochrome: bool) -> usize {
-        let index = settlement.map_or(0, |s| s.age as usize + if aquatic { 6 } else { 0 });
-        index + if monochrome { self.columns } else { 0 }
+    fn frame(&self, settlement: Option<&Settlement>, biome: Biome) -> usize {
+        settlement.map_or(0, |s| s.age as usize + if biome.is_sea() { 6 } else { 0 })
     }
 }
 

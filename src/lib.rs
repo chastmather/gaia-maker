@@ -14,9 +14,7 @@ mod audio;
 mod config;
 mod draw;
 mod gz;
-mod image_assets;
 mod manage_planet;
-mod overlay;
 pub mod planet;
 mod platform;
 mod saveload;
@@ -96,11 +94,9 @@ pub fn run() {
         .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
         .add_plugins(gz::GzPlugin)
         .add_plugins(text_assets::TextAssetsPlugin)
-        .add_plugins(image_assets::ImageAssetsPlugin)
         .init_state::<GameState>()
         .add_plugins(config::ConfigPlugin)
         .add_plugins(assets::AssetsPlugin)
-        .add_plugins(overlay::OverlayPlugin)
         .add_plugins(screen::ScreenPlugin)
         .add_plugins(ui::UiPlugin)
         .add_plugins(audio::GameAudioPlugin)
@@ -120,7 +116,7 @@ pub enum GameState {
     #[default]
     AssetLoading,
     MainMenu,
-    Running,
+    InGame,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Resource)]

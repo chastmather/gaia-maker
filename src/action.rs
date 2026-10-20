@@ -22,7 +22,7 @@ impl Plugin for ActionPlugin {
         app.add_message::<CursorAction>().add_systems(
             Update,
             cursor_action
-                .run_if(in_state(GameState::Running))
+                .run_if(in_state(GameState::InGame))
                 .before(GameSystemSet::Draw),
         );
     }
