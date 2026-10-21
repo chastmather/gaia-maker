@@ -23,6 +23,7 @@ pub fn debug_tools_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut planet: ResMut<Planet>,
+    mut res: ResMut<Resources>,
     mut cursor_mode: ResMut<CursorMode>,
     mut wos: ResMut<WindowsOpenState>,
     mut save_state: ResMut<SaveState>,
@@ -77,7 +78,7 @@ pub fn debug_tools_window(
 
             match *current_panel {
                 Panel::TileInfo => info_ui(ui, &planet, &sim, &cache, p),
-                Panel::Sim => sim_ui(ui, &mut planet),
+                Panel::Sim => sim_ui(ui, &mut res),
                 Panel::Map => map_panel.ui(ui, &mut planet, &mut cursor_mode, &params),
                 Panel::Planet => planet_ui(ui, &mut planet),
                 Panel::Atmo => atmo_ui(ui, &mut planet),
@@ -110,9 +111,9 @@ fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, cache: &CycleCache, p:
     });
 }
 
-fn sim_ui(ui: &mut egui::Ui, planet: &mut Planet) {
+fn sim_ui(ui: &mut egui::Ui, res: &mut Resources) {
     if ui.button("max resources").clicked() {
-        planet.res.debug_max();
+        res.debug_max();
     }
 }
 

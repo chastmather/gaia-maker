@@ -9,7 +9,7 @@ use crate::{
     config::Config,
     draw::DisplayOpts,
     manage_planet::ManagePlanet,
-    planet::{Params, Planet, StructureKind},
+    planet::{Params, Planet, Resources, StructureKind},
     screen::{CursorMode, OccupiedScreenSpace},
     text::WithUnitDisplay,
 };
@@ -30,6 +30,7 @@ pub fn toolbar(
     mut achievement_notification: ResMut<AchievementNotification>,
     mut display_opts: ResMut<DisplayOpts>,
     (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Config>),
+    resources: Res<Resources>,
     mut se_player: SoundEffectPlayer,
     mut right_ui_width: Local<f32>,
 ) {
@@ -60,7 +61,7 @@ pub fn toolbar(
                         &mut next_game_state,
                     ),
                     &textures,
-                    &planet,
+                    (&planet, &resources),
                     &params,
                     &mut achievement_notification,
                     &mut edited_display_opts,
@@ -90,7 +91,7 @@ fn toolbar_ui(
         &mut NextState<GameState>,
     ),
     textures: &UiTextures,
-    planet: &Planet,
+    (planet, resources): (&Planet, &Resources),
     params: &Params,
     achievement_notification: &mut AchievementNotification,
     display_opts: &mut DisplayOpts,
@@ -243,20 +244,20 @@ fn toolbar_ui(
 
     // Resource indicators
     let res = ui.horizontal(|ui| {
-        super::indicators::power_indicator(ui, textures, planet.res.power, planet.res.used_power);
+        super::indicators::power_indicator(ui, textures, resources.power, resources.used_power);
         ui.separator();
         super::indicators::material_indicator(
             ui,
             textures,
-            planet.res.material,
-            planet.res.diff_material,
+            resources.material,
+            resources.diff_material,
         );
         ui.separator();
         super::indicators::gene_point_indicator(
             ui,
             textures,
-            planet.res.gene_point,
-            planet.res.diff_gene_point,
+            resources.gene_point,
+            resources.diff_gene_point,
         );
         ui.separator();
         ui.horizontal(|ui| {

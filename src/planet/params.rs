@@ -315,7 +315,7 @@ impl<T: Copy + PartialOrd + rand::distr::uniform::SampleUniform> rand::distr::Di
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::planet::{KELVIN_CELSIUS, Params, Planet, Population};
+    use crate::planet::{KELVIN_CELSIUS, Params, Population};
     use rand::{RngExt, SeedableRng, rngs::SmallRng};
 
     #[test]
@@ -512,21 +512,5 @@ mod tests {
         let thresholds: AgeThresholds = ron::from_str("(150, 200, 300, 500, 800)").unwrap();
         assert_eq!(thresholds.get(CivilizationAge::Atomic), Some(800.0));
         assert_eq!(thresholds.get(CivilizationAge::EarlySpace), None);
-    }
-
-    #[test]
-    fn committed_planet_fixtures_remain_readable() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/fixtures");
-        let mut count = 0;
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|extension| extension == "msgpack") {
-                let bytes = std::fs::read(path).unwrap();
-                let planet: Planet = rmp_serde::from_slice(&bytes).unwrap();
-                assert!(!planet.map.is_empty());
-                count += 1;
-            }
-        }
-        assert!(count > 0);
     }
 }

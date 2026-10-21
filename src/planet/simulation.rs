@@ -73,13 +73,14 @@ pub(super) fn schedule() -> Schedule {
 
 fn begin_cycle(
     mut planet: ResMut<Planet>,
+    mut res: ResMut<Resources>,
     mut sim: ResMut<Sim>,
     mut cache: ResMut<CycleCache>,
     params: Res<Params>,
 ) {
-    planet.update(&mut sim, &mut cache, &params);
+    planet.update(&mut res, &mut sim, &mut cache, &params);
     planet.cycles += 1;
-    planet.res.apply_diff();
+    res.apply_diff();
 }
 
 fn record_stats(mut planet: ResMut<Planet>, params: Res<Params>) {
@@ -110,22 +111,30 @@ mod tests {
     #[test]
     fn warmup_and_headless_cycles_run_the_same_simulation() {
         let params = test_params();
-        let planet = Planet::new(&params.default_start_params, &params);
+        let (planet, res) = Planet::new(&params.default_start_params, &params);
+        assert_eq!(res.material, 0.0);
+        assert!(res.power > 0.0);
+        assert!(res.diff_material > 0.0);
         assert_eq!(planet.cycles, 0);
         assert_eq!(planet.stat.history().len(), 1);
         let sim = Sim::new(&planet, &params);
         let cache = CycleCache::new(&planet);
         let mut app = App::new();
         app.add_plugins(SimulationPlugin)
+            .insert_resource(res)
             .insert_resource(planet)
             .insert_resource(sim)
             .insert_resource(cache)
             .insert_resource(params);
 
         for cycle in 1..=3 {
+            let previous = app.world().resource::<Resources>().clone();
             app.world_mut().run_schedule(PlanetSimulation);
             let planet = app.world().resource::<Planet>();
             let sim = app.world().resource::<Sim>();
+            let res = app.world().resource::<Resources>();
+            assert_eq!(res.material, previous.material + res.diff_material);
+            assert_eq!(res.gene_point, previous.gene_point + res.diff_gene_point);
             assert_eq!(planet.cycles, cycle);
             assert_eq!(planet.stat.history().len(), cycle as usize + 1);
             assert!(planet.map.iter().all(|tile| tile.temp.is_finite()));
@@ -133,9 +142,25 @@ mod tests {
             assert!(sim.sea_heat_cap.iter().any(|value| *value > 0.0));
         }
 
-        // The ECS migration preserves the serializable planet boundary.
-        let bytes = rmp_serde::to_vec(app.world().resource::<Planet>()).unwrap();
-        let restored: Planet = rmp_serde::from_slice(&bytes).unwrap();
+        // Persistence captures the current independent resource, not a stale planet copy.
+        *app.world_mut().resource_mut::<Resources>() = Resources {
+            power: 1234.0,
+            used_power: 12.0,
+            material: 54321.0,
+            diff_material: 42.0,
+            gene_point: 345.0,
+            diff_gene_point: 0.25,
+        };
+        let bytes = save::to_vec(
+            app.world().resource::<Planet>(),
+            app.world().resource::<Resources>(),
+        )
+        .unwrap();
+        let (restored, restored_res) = save::from_slice(&bytes).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored_res).unwrap(),
+            serde_json::to_value(app.world().resource::<Resources>()).unwrap(),
+        );
         assert_eq!(restored.cycles, 3);
         assert_eq!(restored.map.sides(), (16, 8));
     }

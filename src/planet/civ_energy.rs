@@ -1,6 +1,7 @@
 use super::*;
 use arrayvec::ArrayVec;
 use bevy::prelude::{Res, ResMut};
+use strum::EnumCount;
 
 /// Update some prerequired calculation results in Sim for civilization simulation
 pub fn update_civ_energy(
@@ -130,7 +131,7 @@ pub fn process_settlement_energy(
     let age = settlement.age;
     let animal_id = settlement.id;
 
-    let mut limit_by_control = ByEnergySource::from([0.0; EnergySource::LEN]);
+    let mut limit_by_control = ByEnergySource::from([0.0; EnergySource::COUNT]);
     for src in EnergySource::iter() {
         if let Some(civ_control) = planet.civs.get(&animal_id).map(|civ| &civ.civ_control) {
             limit_by_control[src] =
@@ -139,8 +140,8 @@ pub fn process_settlement_energy(
     }
 
     let demand = f32::from(settlement.pop) * params.sim.energy_demand_per_pop[age];
-    let mut supply = ByEnergySource::from([0.0; EnergySource::LEN]);
-    let mut consume = ByEnergySource::from([0.0; EnergySource::LEN]);
+    let mut supply = ByEnergySource::from([0.0; EnergySource::COUNT]);
+    let mut consume = ByEnergySource::from([0.0; EnergySource::COUNT]);
 
     // Calculate sparse energy supply
     let mut surrounding_wind_solar = 0.0;
@@ -186,7 +187,7 @@ pub fn process_settlement_energy(
         EnergySource::FossilFuel,
         EnergySource::SolarWind,
     ];
-    let mut v: ArrayVec<(EnergySource, f32, f32), { (EnergySource::LEN - 1) * 2 }> =
+    let mut v: ArrayVec<(EnergySource, f32, f32), { (EnergySource::COUNT - 1) * 2 }> =
         ArrayVec::new();
     let mut high_eff_wind_solar = 0.0;
     for src in src_without_biomass {

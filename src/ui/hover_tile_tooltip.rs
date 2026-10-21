@@ -3,7 +3,7 @@ use bevy_egui::{EguiContexts, egui};
 
 use crate::{
     config::Config,
-    planet::{Cost, Params, Planet},
+    planet::{Cost, Params, Resources},
     screen::{CursorMode, OccupiedScreenSpace},
 };
 
@@ -11,7 +11,7 @@ use super::UiTextures;
 
 pub fn hover_tile_tooltip(
     mut egui_ctxs: EguiContexts,
-    (planet, textures, params, _conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Config>),
+    (res, textures, params, _conf): (Res<Resources>, Res<UiTextures>, Res<Params>, Res<Config>),
     window: Query<&Window, With<PrimaryWindow>>,
     cursor_mode: Res<CursorMode>,
     occupied_screen_space: Res<OccupiedScreenSpace>,
@@ -27,7 +27,7 @@ pub fn hover_tile_tooltip(
         return;
     }
 
-    let cost_list = crate::action::cursor_mode_lack_and_cost(&planet, &params, &cursor_mode);
+    let cost_list = crate::action::cursor_mode_lack_and_cost(&res, &params, &cursor_mode);
     if cost_list.iter().all(|(lack, _)| !lack) {
         return;
     }

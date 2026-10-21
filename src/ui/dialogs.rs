@@ -5,7 +5,7 @@ use super::{Dialog, OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
     manage_planet::ManagePlanetError,
-    planet::{Params, Planet},
+    planet::{Params, Planet, Resources},
 };
 
 pub fn dialogs(
@@ -13,6 +13,7 @@ pub fn dialogs(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
+    mut res: ResMut<Resources>,
     params: Res<Params>,
     mut se_player: SoundEffectPlayer,
 ) {
@@ -32,7 +33,7 @@ pub fn dialogs(
             ui.label(t!("animal", id));
             ui.separator();
             if ui.button(t!("ok")).clicked() {
-                planet.civilize_animal(*p, *id, &params);
+                planet.civilize_animal(*p, *id, &params, &mut res);
                 close = true;
                 se_player.play_with_priority("civilize", true);
             }

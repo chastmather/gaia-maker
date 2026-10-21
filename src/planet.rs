@@ -32,6 +32,7 @@ mod war;
 mod water;
 
 pub mod debug;
+pub mod save;
 
 pub use achievement::{ACHIEVEMENTS, Achievement, check_achievements};
 pub use atmo::Atmosphere;
@@ -136,16 +137,15 @@ pub enum BuildingControlValue {
     IncreaseRate(i32),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
+#[derive(Clone, Debug, bevy::prelude::Resource)]
 pub struct Planet {
     pub cycles: u64,
     pub basics: Basics,
     pub state: State,
-    pub res: Resources,
     pub map: PlanetMap<Tile>,
     pub atmo: Atmosphere,
     pub water: Water,
-    pub space_buildings: FnvHashMap<SpaceBuildingKind, Building>,
+    pub space_buildings: FnvHashMap<SpaceBuilding, Building>,
     pub events: Events,
     pub civs: Civs,
     pub stat: Stat,
@@ -158,19 +158,24 @@ impl Planet {
     }
 
     /// Update after user action without advance the cycle
-    pub fn update(&mut self, sim: &mut Sim, cache: &mut CycleCache, params: &Params) {
+    pub fn update(
+        &mut self,
+        res: &mut Resources,
+        sim: &mut Sim,
+        cache: &mut CycleCache,
+        params: &Params,
+    ) {
         // Variables need to initialize before simulation
-        self.res.reset_before_update();
+        res.reset_before_update();
         self.reset_solar_multiplier();
 
         civ_energy::update_civ_domain(self, sim, cache);
-        buildings::update(self, cache, params);
+        buildings::update(self, res, cache, params);
 
         self.apply_solar_multiplier();
 
         // Add gene point based on planet biomass
-        self.res.diff_gene_point =
-            (self.stat.sum_biomass / params.sim.coef_gene_point_income).sqrt();
+        res.diff_gene_point = (self.stat.sum_biomass / params.sim.coef_gene_point_income).sqrt();
     }
 
     pub fn size(&self) -> usize {

@@ -48,8 +48,8 @@ use rand::{SeedableRng, rngs::SmallRng};
 /// Seed for the simulation RNG. Fixed so fixture runs are reproducible.
 const SIM_SEED: u64 = 0x5EED_C0DE;
 
-fn build_app(params: &Params, template: &Planet) -> App {
-    let planet = template.clone();
+fn build_app(params: &Params, template: &(Planet, Resources)) -> App {
+    let (planet, res) = template.clone();
 
     let mut sim = Sim::new(&planet, params);
     sim.rng = SmallRng::seed_from_u64(SIM_SEED);
@@ -59,13 +59,14 @@ fn build_app(params: &Params, template: &Planet) -> App {
     let mut app = App::new();
     app.add_plugins(SimulationPlugin)
         .insert_resource(planet)
+        .insert_resource(res)
         .insert_resource(sim)
         .insert_resource(cache)
         .insert_resource(params.clone());
     app
 }
 
-fn load_fixtures() -> Vec<(String, Planet)> {
+fn load_fixtures() -> Vec<(String, (Planet, Resources))> {
     let entries = std::fs::read_dir("benches/fixtures").expect(
         "benches/fixtures not found: run `cargo run --example generate_bench_fixtures` from the package root",
     );
@@ -81,7 +82,7 @@ fn load_fixtures() -> Vec<(String, Planet)> {
         };
         let bytes =
             std::fs::read(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-        let planet: Planet = rmp_serde::from_slice(&bytes)
+        let planet = save::from_slice(&bytes)
             .unwrap_or_else(|e| panic!("invalid planet fixture {}: {e}", path.display()));
         fixtures.push((id.to_string(), planet));
     }
@@ -100,7 +101,7 @@ fn bench_planet_cycles(c: &mut Criterion) {
     group.measurement_time(Duration::from_secs(5));
 
     for (id, mut template) in fixtures {
-        let placed = common::place_settlements(&mut template, &params);
+        let placed = common::place_settlements(&mut template.0, &params);
         println!("fixture {id}: {placed} settlements");
 
         group.bench_function(&id, |b| {

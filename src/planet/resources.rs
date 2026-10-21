@@ -1,10 +1,11 @@
 use super::*;
+use bevy::ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 const MATERIAL_MAX: f32 = 0.999e+6;
 const GENE_POINT_MAX: f32 = 999.0;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Resources {
     pub power: f32,
     pub used_power: f32,

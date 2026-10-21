@@ -8,7 +8,7 @@ use num_traits::FromPrimitive;
 use crate::{
     GameState,
     audio::SoundEffectPlayer,
-    planet::{Achievement, Params, Planet, Sim, check_achievements},
+    planet::{Achievement, Params, Planet, Resources, Sim, check_achievements},
 };
 
 #[derive(Debug, Resource)]
@@ -74,6 +74,7 @@ fn load_unlocked_achievement(mut command: Commands) {
 
 fn check_periodic(
     planet: Res<Planet>,
+    res: Res<Resources>,
     params: Res<Params>,
     mut unlocked_achievements: ResMut<UnlockedAchievements>,
     mut achievement_notification: ResMut<AchievementNotification>,
@@ -96,6 +97,7 @@ fn check_periodic(
 
     check_achievements(
         &planet,
+        &res,
         &unlocked_achievements.0,
         &mut new_achievements,
         &params,

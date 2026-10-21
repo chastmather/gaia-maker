@@ -35,6 +35,7 @@ fn cursor_action(
     mut cache: ResMut<CycleCache>,
     params: Res<Params>,
     mut planet: ResMut<Planet>,
+    mut res: ResMut<Resources>,
     mut wos: ResMut<WindowsOpenState>,
     mut se_player: SoundEffectPlayer,
 ) {
@@ -44,12 +45,12 @@ fn cursor_action(
         match *cursor_mode {
             CursorMode::Normal => (),
             CursorMode::Demolition => {
-                if planet.demolition(p, &mut sim, &mut cache, &params) {
+                if planet.demolition(p, &mut sim, &mut cache, &params, &mut res) {
                     se_player.play("demolish");
                 }
             }
             CursorMode::Civilize => {
-                if planet.res.gene_point >= params.event.civilize_cost
+                if res.gene_point >= params.event.civilize_cost
                     && let Some(id) = planet.get_civilizable_animal(p, &params)
                 {
                     if planet.civs.contains_key(&id) {
@@ -63,7 +64,7 @@ fn cursor_action(
                                 ..Default::default()
                             },
                         );
-                        planet.res.consume(Cost::GenePoint(params.event.civilize_cost));
+                        res.consume(Cost::GenePoint(params.event.civilize_cost));
                         se_player.play("civilize");
                     } else {
                         wos.dialogs.push(Dialog::Civilize { p, id });
@@ -72,15 +73,22 @@ fn cursor_action(
                 }
             }
             CursorMode::Build(kind) => {
-                if planet.buildable(params.structures[&kind].as_ref()).is_ok()
+                if params.structures[&kind].building.buildable(&res).is_continue()
                     && planet.placeable(p)
                 {
-                    planet.place(p, new_structure(kind), &mut sim, &mut cache, &params);
+                    planet.place(
+                        p,
+                        new_structure(kind),
+                        &mut sim,
+                        &mut cache,
+                        &params,
+                        &mut res,
+                    );
                     se_player.play("build");
                 }
             }
             CursorMode::TileEvent(kind) => {
-                if planet.cause_tile_event(p, kind, &mut sim, &mut cache, &params) {
+                if planet.cause_tile_event(p, kind, &mut sim, &mut cache, &params, &mut res) {
                     let se = match kind {
                         TileEventKind::Fire => "fire",
                         TileEventKind::BlackDust => "black-dust",
@@ -96,8 +104,8 @@ fn cursor_action(
                 }
             }
             CursorMode::SpawnAnimal(animal_id) => {
-                if planet.animal_spawnable(p, animal_id, &params) {
-                    planet.spawn_animal(p, animal_id, &params);
+                if planet.animal_spawnable(p, animal_id, &params, &res) {
+                    planet.spawn_animal(p, animal_id, &params, &mut res);
                     se_player.play("spawn-animal");
                 }
             }
@@ -146,7 +154,7 @@ fn new_structure(kind: StructureKind) -> Structure {
 }
 
 pub fn cursor_mode_lack_and_cost(
-    planet: &Planet,
+    res: &Resources,
     params: &Params,
     cursor_mode: &CursorMode,
 ) -> Vec<(bool, Cost)> {
@@ -157,30 +165,27 @@ pub fn cursor_mode_lack_and_cost(
             if let Some(attr) = params.structures.get(kind).map(|a| &a.building) {
                 if attr.power < 0.0 {
                     cost_list.push((
-                        -attr.power > planet.res.surplus_power(),
+                        -attr.power > res.surplus_power(),
                         Cost::Power(-attr.power, 0),
                     ));
                 }
                 if attr.cost > 0.0 {
-                    cost_list.push((attr.cost > planet.res.material, Cost::Material(attr.cost)));
+                    cost_list.push((attr.cost > res.material, Cost::Material(attr.cost)));
                 }
             }
         }
         CursorMode::SpawnAnimal(animal_id) => {
             let attr = &params.animals[animal_id];
-            cost_list.push((
-                attr.cost > planet.res.gene_point,
-                Cost::GenePoint(attr.cost),
-            ));
+            cost_list.push((attr.cost > res.gene_point, Cost::GenePoint(attr.cost)));
         }
         CursorMode::TileEvent(kind) => {
             if let Some(cost) = params.event.tile_event_costs.get(kind) {
-                cost_list.push((!planet.res.enough_to_consume(*cost), *cost));
+                cost_list.push((!res.enough_to_consume(*cost), *cost));
             }
         }
         CursorMode::Civilize => {
             let cost = params.event.civilize_cost;
-            cost_list.push((cost > planet.res.gene_point, Cost::GenePoint(cost)));
+            cost_list.push((cost > res.gene_point, Cost::GenePoint(cost)));
         }
         _ => (),
     }

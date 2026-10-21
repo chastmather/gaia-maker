@@ -18,6 +18,7 @@ pub fn space_buildings_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
+    mut res: ResMut<Resources>,
     mut sim: ResMut<Sim>,
     mut cache: ResMut<CycleCache>,
     window: bevy::prelude::Query<
@@ -53,7 +54,7 @@ pub fn space_buildings_window(
             ui.separator();
 
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for (i, kind) in SpaceBuildingKind::iter().enumerate() {
+                for (i, kind) in SpaceBuilding::iter().enumerate() {
                     if i != 0 {
                         ui.separator();
                     }
@@ -62,6 +63,7 @@ pub fn space_buildings_window(
                             ui,
                             kind,
                             &mut planet,
+                            &mut res,
                             &mut sim,
                             &mut cache,
                             &textures,
@@ -82,8 +84,9 @@ pub fn space_buildings_window(
 
 pub fn buildng_row(
     ui: &mut egui::Ui,
-    kind: SpaceBuildingKind,
+    kind: SpaceBuilding,
     planet: &mut Planet,
+    res: &mut Resources,
     sim: &mut Sim,
     cache: &mut CycleCache,
     textures: &UiTextures,
@@ -95,7 +98,7 @@ pub fn buildng_row(
     let build_max = attrs.build_max.unwrap();
     let cannot_build_reason = if build_max <= planet.space_building(kind).n {
         Some(CannotBuildReason::Limit)
-    } else if let Err(cost) = planet.buildable(attrs) {
+    } else if let std::ops::ControlFlow::Break(cost) = attrs.buildable(res) {
         Some(CannotBuildReason::Cost(cost))
     } else {
         None
@@ -129,7 +132,7 @@ pub fn buildng_row(
             ui.add_enabled(false, egui::Button::new("+1"))
                 .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
         } else if ui.button("+1").clicked() {
-            planet.build_space_building(kind, sim, cache, params);
+            planet.build_space_building(kind, sim, cache, params, res);
             se_player.play("build-space");
         }
 
@@ -139,9 +142,10 @@ pub fn buildng_row(
                     .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
             } else if ui.button("+5").clicked() {
                 for _ in 0..5 {
-                    if planet.buildable(attrs).is_ok() && build_max > planet.space_building(kind).n
+                    if attrs.buildable(res).is_continue()
+                        && build_max > planet.space_building(kind).n
                     {
-                        planet.build_space_building(kind, sim, cache, params);
+                        planet.build_space_building(kind, sim, cache, params, res);
                     } else {
                         break;
                     }
@@ -153,11 +157,11 @@ pub fn buildng_row(
         if attrs.power < 0.0 {
             if n > 0 {
                 if ui.button("-1").clicked() {
-                    planet.demolish_space_building(kind, 1, sim, cache, params);
+                    planet.demolish_space_building(kind, 1, sim, cache, params, res);
                     se_player.play("demolish");
                 }
                 if build_max >= 5 && ui.button("-5").clicked() {
-                    planet.demolish_space_building(kind, 5, sim, cache, params);
+                    planet.demolish_space_building(kind, 5, sim, cache, params, res);
                     se_player.play("demolish");
                 }
             } else {
@@ -193,17 +197,17 @@ struct BuildingImage {
 }
 
 impl BuildingImage {
-    fn new(kind: SpaceBuildingKind, n: usize, textures: &UiTextures) -> Self {
+    fn new(kind: SpaceBuilding, n: usize, textures: &UiTextures) -> Self {
         let (background_star, left_padding) = match kind {
-            SpaceBuildingKind::DysonSwarmUnit => {
+            SpaceBuilding::DysonSwarmUnit => {
                 let t = textures.get("ui/background-building-star");
                 let left_padding = t.size.x;
                 (Some(t), left_padding)
             }
-            SpaceBuildingKind::OrbitalMirror => {
+            SpaceBuilding::OrbitalMirror => {
                 (Some(textures.get("ui/background-building-planet")), 0.0)
             }
-            SpaceBuildingKind::IonIrradiator => {
+            SpaceBuilding::IonIrradiator => {
                 let t = textures.get("ui/background-building-planet-left");
                 let left_padding = t.size.x;
                 (Some(t), left_padding)

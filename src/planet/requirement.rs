@@ -8,7 +8,7 @@ pub enum Requirement {
         n: usize,
     },
     SpaceBuildingBuilt {
-        kind: SpaceBuildingKind,
+        kind: SpaceBuilding,
         n: usize,
     },
     BiomeTiles {
@@ -96,7 +96,7 @@ impl Requirement {
             }
             Self::OrbitalMirrorAdjust { range } => {
                 if let BuildingControlValue::IncreaseRate(rate) =
-                    &planet.space_building(SpaceBuildingKind::OrbitalMirror).control
+                    &planet.space_building(SpaceBuilding::OrbitalMirror).control
                 {
                     range.contains(rate)
                 } else {

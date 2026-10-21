@@ -151,6 +151,7 @@ fn reset_save_state(mut save_state: ResMut<SaveState>) {
 fn update(
     (mut planet, mut sim): (ResMut<Planet>, ResMut<Sim>),
     mut cache: ResMut<CycleCache>,
+    mut res: ResMut<Resources>,
     params: Res<Params>,
     mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut speed: ResMut<GameSpeed>,
@@ -170,7 +171,7 @@ fn update(
 
     if er_switch_planet.read().last().is_some() {
         *speed = GameSpeed::Paused;
-        planet.update(&mut sim, &mut cache, &params);
+        planet.update(&mut res, &mut sim, &mut cache, &params);
     }
 
     let now = time.elapsed();
@@ -256,6 +257,7 @@ fn manage_planet(
     mut next_game_state: ResMut<NextState<GameState>>,
     mut ew_centering: MessageWriter<Centering>,
     planet: Option<Res<Planet>>,
+    res: Option<Res<Resources>>,
     mut save_state: ResMut<SaveState>,
     res_maybe_initialized: (
         Option<Res<Params>>,
@@ -272,7 +274,7 @@ fn manage_planet(
     };
     let new_planet = match e {
         ManagePlanet::New(start_params) => {
-            let mut planet = Planet::new(start_params, &params);
+            let (planet, mut res) = Planet::new(start_params, &params);
             let sub_dir_name = sanitize_filename::sanitize_with_options(
                 &start_params.basics.name,
                 sanitize_filename::Options {
@@ -289,25 +291,25 @@ fn manage_planet(
 
             if planet.basics.origin == TUTORIAL_PLANET {
                 save_state.save_file_metadata.tutorial_state = Some(TutorialState::default());
-                planet.res.material = 8.0e+5; // Additional material for tutorial
+                res.material = 8.0e+5; // Additional material for tutorial
             }
 
-            if let Err(e) = crate::saveload::save_to(&planet, &mut save_state, true) {
+            if let Err(e) = crate::saveload::save_to(&planet, &res, &mut save_state, true) {
                 log::warn!("cannot save: {:?}", e);
             }
 
             global_data.latest_save_dir_file = Some((sub_dir_name, true, 1));
             ew_global_data_changed.write_default();
 
-            Some(planet)
+            Some((planet, res))
         }
         ManagePlanet::Save { auto, .. } => {
-            let Some(planet) = planet else {
+            let (Some(planet), Some(res)) = (planet, res) else {
                 log::warn!("cannot save without a loaded planet");
                 ew_manage_planet_error.write(ManagePlanetError::Other);
                 return;
             };
-            match crate::saveload::save_to(&planet, &mut save_state, *auto) {
+            match crate::saveload::save_to(&planet, &res, &mut save_state, *auto) {
                 Ok((save_sub_dir, n)) => {
                     global_data.latest_save_dir_file = Some((save_sub_dir, *auto, n));
                     crate::saveload::check_save_files_limit(&mut save_state, &conf);
@@ -381,14 +383,15 @@ fn manage_planet(
         }
     };
 
-    if let Some(ref new_planet) = new_planet {
-        ew_centering.write(Centering::from(new_planet));
+    if let Some((new_planet, res)) = new_planet {
+        ew_centering.write(Centering::from(&new_planet));
 
-        let sim = Sim::new(new_planet, &params);
-        let cache = CycleCache::new(new_planet);
+        let sim = Sim::new(&new_planet, &params);
+        let cache = CycleCache::new(&new_planet);
         command.insert_resource(sim);
         command.insert_resource(cache);
-        command.insert_resource(new_planet.clone());
+        command.insert_resource(new_planet);
+        command.insert_resource(res);
 
         ew_switch_planet.write_default();
         next_game_state.set(GameState::InGame);
@@ -411,7 +414,7 @@ mod tests {
     #[test]
     fn gameplay_gates_cycles_and_emits_autosave_after_simulation() {
         let params = crate::planet::test_params();
-        let planet = Planet::new(&params.default_start_params, &params);
+        let (planet, res) = Planet::new(&params.default_start_params, &params);
         let sim = Sim::new(&planet, &params);
         let cache = CycleCache::new(&planet);
         let mut conf: Config = toml::from_str(include_str!("../assets/default.conf.toml")).unwrap();
@@ -420,6 +423,7 @@ mod tests {
         conf.slow_speed_sim_duration_ms = 10;
         let mut app = App::new();
         app.add_plugins(SimulationPlugin)
+            .insert_resource(res)
             .insert_resource(planet)
             .insert_resource(sim)
             .insert_resource(cache)

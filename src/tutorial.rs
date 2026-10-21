@@ -195,11 +195,11 @@ impl TutorialStep {
 fn check(planet: &Planet, item: ChecklistItem) -> bool {
     let requirement = match item {
         ChecklistItem::PowerChecklist1 => Requirement::SpaceBuildingBuilt {
-            kind: SpaceBuildingKind::FusionReactor,
+            kind: SpaceBuilding::FusionReactor,
             n: 5,
         },
         ChecklistItem::PowerChecklist2 => Requirement::SpaceBuildingBuilt {
-            kind: SpaceBuildingKind::AsteroidMiningStation,
+            kind: SpaceBuilding::AsteroidMiningStation,
             n: 5,
         },
         ChecklistItem::FertilizeChecklist1 => Requirement::StructureBuilt {
@@ -211,7 +211,7 @@ fn check(planet: &Planet, item: ChecklistItem) -> bool {
             n: 10,
         },
         ChecklistItem::BuildOxygenChecklist1 => Requirement::SpaceBuildingBuilt {
-            kind: SpaceBuildingKind::DysonSwarmUnit,
+            kind: SpaceBuilding::DysonSwarmUnit,
             n: 5,
         },
         ChecklistItem::BuildOxygenChecklist2 => Requirement::StructureBuilt {
@@ -240,7 +240,7 @@ fn check(planet: &Planet, item: ChecklistItem) -> bool {
             animal_id: None,
         },
         ChecklistItem::OrbitalMirrorChecklist1 => Requirement::SpaceBuildingBuilt {
-            kind: SpaceBuildingKind::OrbitalMirror,
+            kind: SpaceBuilding::OrbitalMirror,
             n: 1,
         },
         ChecklistItem::ControlCivChecklist1 => Requirement::CivPopGrowthAdjust { range: 150..=200 },

@@ -26,9 +26,10 @@ the simulation cannot drift into a different workload while the benchmark runs.
 
 Every pre-built start planet in `assets/start_planets/*.start_planet.ron` is a
 separate benchmark (`planet/<id>`). The planets are **not generated at run
-time**: they are committed MessagePack `Planet`s in `benches/fixtures/`, built
+time**: they are committed MessagePack planet records in `benches/fixtures/`, built
 once through the game's normal `start_planet_to_start_params` path and then
-serialized. Up to eight `Industrial` settlements are placed on land so the
+serialized through `planet::save`. The loader restores `Planet` and `Resources`
+separately into ECS while retaining the legacy fixture layout. Up to eight `Industrial` settlements are placed on land so the
 civilization stages (`civ_energy`, `civ`, `war`) do real work; a fixture with no
 habitable land falls back to a climate-only workload.
 

@@ -41,7 +41,7 @@ fn test_app() -> App {
     app.update();
 
     let params = test_params();
-    let mut planet = Planet::new(&params.default_start_params, &params);
+    let (mut planet, res) = Planet::new(&params.default_start_params, &params);
     for tile in planet.map.iter_mut() {
         *tile = Tile::default();
     }
@@ -82,6 +82,7 @@ fn test_app() -> App {
         .collect(),
     ))
     .insert_resource(params)
+    .insert_resource(res)
     .insert_resource(planet);
     app
 }

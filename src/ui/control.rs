@@ -5,8 +5,7 @@ use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 use crate::{
     audio::SoundEffectPlayer,
     planet::{
-        AnimalId, BuildingControlValue, Params, Planet, Requirement, SpaceBuildingKind,
-        StructureKind,
+        AnimalId, BuildingControlValue, Params, Planet, Requirement, SpaceBuilding, StructureKind,
     },
     screen::OccupiedScreenSpace,
 };
@@ -102,7 +101,7 @@ fn planet_control(
         ui.image(textures.get("ui/icon-help"))
             .on_hover_text(t!("help/control/orbital-mirror"));
     });
-    let building = planet.space_building_mut(SpaceBuildingKind::OrbitalMirror);
+    let building = planet.space_building_mut(SpaceBuilding::OrbitalMirror);
     if building.n > 0 {
         if let BuildingControlValue::IncreaseRate(rate) = &mut building.control
             && ui

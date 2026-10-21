@@ -6,7 +6,7 @@ use super::{UiTextures, WindowsOpenState, misc::label_with_icon};
 use crate::audio::SoundEffectPlayer;
 use crate::planet::{
     Biome, BuildingAttrs, BuildingEffect, CivilizationAge, Cost, EnergySource, GasKind, Params,
-    SpaceBuildingKind, StructureKind, TileEventKind,
+    SpaceBuilding, StructureKind, TileEventKind,
 };
 use crate::screen::OccupiedScreenSpace;
 use crate::text::WithUnitDisplay;
@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 pub enum HelpItem {
     Basics(&'static str),
     Facilities(StructureKind),
-    SpaceBuildings(SpaceBuildingKind),
+    SpaceBuildings(SpaceBuilding),
     TileEvents(TileEventKind),
     Biomes(Biome),
     Atmosphere(GasKind),
@@ -103,9 +103,7 @@ static ITEM_LIST: LazyLock<BTreeMap<ItemGroup, Vec<HelpItem>>> = LazyLock::new(|
     );
     map.insert(
         ItemGroup::SpaceBuildings,
-        SpaceBuildingKind::iter()
-            .map(HelpItem::SpaceBuildings)
-            .collect(),
+        SpaceBuilding::iter().map(HelpItem::SpaceBuildings).collect(),
     );
     map.insert(
         ItemGroup::TileEvents,

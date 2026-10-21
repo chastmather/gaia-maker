@@ -7,10 +7,16 @@ platform implementations share the game and simulation code.
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
-simulation scheduling. `Planet`, `Sim`, and `Params` are ECS resources. The
+simulation scheduling. `Planet`, `Resources`, `Sim`, and `Params` are ECS resources. The
 `PlanetSimulation` schedule executes an ordered chain of simulation systems.
 Gameplay invokes it from `FixedUpdate` after the speed and modal-window gates.
 Planet generation runs the same schedule in a temporary headless `World`.
+
+`Resources` owns power, material, gene points and their per-cycle income independently
+of `Planet`. Generation returns `(Planet, Resources)`; new/load installs both in
+ECS, and systems request `Res<Resources>` or `ResMut<Resources>` explicitly.
+`planet::save` combines them only at the persistence boundary, preserving the
+legacy MessagePack field order for existing saves and benchmark fixtures.
 
 Simulation tiles remain an `Array2d<Tile>` inside `Planet`; the render bridge
 mirrors the full map into retained `TilePosition` entities as `Tile` components.
@@ -66,7 +72,7 @@ outside this checkout; sandbox permissions may be needed for build commands.
 src/
 ├── lib.rs            # CLI, application plugins, game state and speed
 ├── main.rs           # Binary entry point
-├── planet.rs         # Serializable planet model and action-time updates
+├── planet.rs         # Planet resource and action-time updates
 ├── planet/           # Physics, ecology, civilizations and simulation schedule
 ├── manage_planet.rs  # Cycle gating, new/load/save/delete, reports and autosave
 ├── assets.rs         # Simulation parameters and texture asset assembly
@@ -114,6 +120,8 @@ examples/             # Benchmark fixture generator
 | File | Purpose |
 |------|---------|
 | `src/planet/simulation.rs` | Shared Bevy schedule and ordered cycle stages |
+| `src/planet/resources.rs` | Independent economy resource and spending |
+| `src/planet/save.rs` | Legacy MessagePack boundary for Planet and Resources |
 | `src/planet/sim.rs` | Simulation state, `CycleCache`, RNG seed and spatial conversion |
 | `src/planet/par.rs` | Row-chunked `Array2d` iteration on Bevy's `ComputeTaskPool` |
 | `src/planet/new.rs` | Map generation, initial conditions and headless warm-up |
@@ -217,9 +225,9 @@ execute sequentially.
   assets are separate from this checkout; observe the README licensing terms.
 - CI runs `cargo check`, `cargo test`, `cargo fmt --all -- --check`, and
   `cargo clippy -- -D warnings`.
-- Benchmark fixtures embed a serialized `Planet`. If `Planet`'s serde layout or
-  planet generation changes, regenerate `benches/fixtures`; otherwise the bench
-  fails to deserialize them.
+- Benchmark fixtures use `planet::save`'s legacy planet record, including `Resources`.
+  Preserve that wire layout when splitting runtime resources. Regenerate
+  `benches/fixtures` when planet generation or start-planet assets change.
 - `crates/tile-geom` is vendored. Keep the serde layout of `Array2d` and `Coords`
   unchanged, or existing saves and benchmark fixtures will stop deserializing.
 - `assets/start_planets/*` are parameter presets, not height maps. Terrain is

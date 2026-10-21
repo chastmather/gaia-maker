@@ -3,11 +3,11 @@ use bevy::prelude::{Res, ResMut};
 use fnv::FnvHashMap;
 
 impl Planet {
-    pub fn space_building(&self, kind: SpaceBuildingKind) -> &Building {
+    pub fn space_building(&self, kind: SpaceBuilding) -> &Building {
         self.space_buildings.get(&kind).unwrap()
     }
 
-    pub fn space_building_mut(&mut self, kind: SpaceBuildingKind) -> &mut Building {
+    pub fn space_building_mut(&mut self, kind: SpaceBuilding) -> &mut Building {
         self.space_buildings.get_mut(&kind).unwrap()
     }
 
@@ -27,7 +27,7 @@ impl Planet {
     }
 }
 
-pub fn update(planet: &mut Planet, cache: &mut CycleCache, params: &Params) {
+pub fn update(planet: &mut Planet, res: &mut Resources, cache: &mut CycleCache, params: &Params) {
     update_working_buildings(planet, &mut cache.working_buildings);
 
     for (&kind, &n) in &cache.working_buildings {
@@ -41,14 +41,14 @@ pub fn update(planet: &mut Planet, cache: &mut CycleCache, params: &Params) {
             None
         };
         if attrs.power > 0.0 {
-            planet.res.power += attrs.power * n as f32;
+            res.power += attrs.power * n as f32;
         } else {
-            planet.res.used_power += -attrs.power * n as f32;
+            res.used_power += -attrs.power * n as f32;
         }
 
         match &attrs.effect {
             Some(BuildingEffect::ProduceMaterial { mass }) => {
-                planet.res.diff_material += mass * n as f32;
+                res.diff_material += mass * n as f32;
             }
             Some(BuildingEffect::AdjustSolarPower) => {
                 if let Some(BuildingControlValue::IncreaseRate(rate)) = control_value {
@@ -147,7 +147,7 @@ fn update_working_buildings(
 ) {
     working_buildings.clear();
 
-    for kind in SpaceBuildingKind::iter() {
+    for kind in SpaceBuilding::iter() {
         let n = planet.space_building(kind).n;
         working_buildings.insert(BuildingKind::Space(kind), n);
     }

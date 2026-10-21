@@ -7,7 +7,11 @@ use bytes::BufMut;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::{config::Config, planet::Planet, tutorial::TutorialState};
+use crate::{
+    config::Config,
+    planet::{Planet, Resources, save},
+    tutorial::TutorialState,
+};
 
 pub const SAVE_FILE_EXTENSION: &str = "planet";
 
@@ -54,8 +58,13 @@ impl SaveState {
     }
 }
 
-pub fn save_to(planet: &Planet, save_state: &mut SaveState, auto: bool) -> Result<(String, usize)> {
-    let planet_data = rmp_serde::to_vec(planet)?;
+pub fn save_to(
+    planet: &Planet,
+    res: &Resources,
+    save_state: &mut SaveState,
+    auto: bool,
+) -> Result<(String, usize)> {
+    let planet_data = save::to_vec(planet, res)?;
 
     let bytes = SaveFile::new(
         planet_data,
@@ -88,7 +97,7 @@ pub fn load_from(
     save_state: &SaveState,
     auto: bool,
     n: usize,
-) -> Result<(Planet, SaveFileMetadata)> {
+) -> Result<((Planet, Resources), SaveFileMetadata)> {
     let file_name = save_file_name(auto, n);
     let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
     let data = SaveFile::from_reader(reader, false)?;
@@ -98,7 +107,7 @@ pub fn load_from(
         data.version,
         data.time.0
     );
-    let planet = rmp_serde::from_slice(&data.planet_data)?;
+    let planet = save::from_slice(&data.planet_data)?;
     Ok((planet, data.metadata))
 }
 

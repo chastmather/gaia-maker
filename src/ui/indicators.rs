@@ -6,7 +6,7 @@ use crate::{
     audio::SoundEffectPlayer,
     config::Config,
     draw::{Overlay, OverlayLayerKind},
-    planet::{Cost, KELVIN_CELSIUS, Params, Planet, Population, Structure, TileEvent},
+    planet::{Cost, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure, TileEvent},
     screen::{CursorMode, HoverTile, OccupiedScreenSpace},
     text::WithUnitDisplay,
 };
@@ -30,7 +30,13 @@ pub fn indicators(
     mut next_layer: ResMut<NextState<OverlayLayerKind>>,
     hover_tile: Query<&HoverTile>,
     cursor_mode: Res<CursorMode>,
-    (planet, textures, params, conf): (Res<Planet>, Res<UiTextures>, Res<Params>, Res<Config>),
+    (planet, res, textures, params, conf): (
+        Res<Planet>,
+        Res<Resources>,
+        Res<UiTextures>,
+        Res<Params>,
+        Res<Config>,
+    ),
     diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
     mut last_hover_tile: Local<Option<Coords>>,
@@ -92,7 +98,7 @@ pub fn indicators(
             .frame(frame)
             .anchor(egui::Align2::RIGHT_TOP, [0.0, y])
             .show(ctx, |ui| {
-                cursor_mode_indicator(ui, &cursor_mode, &textures, &planet, &params);
+                cursor_mode_indicator(ui, &cursor_mode, &textures, &res, &params);
             })
             .unwrap()
             .response
@@ -127,10 +133,10 @@ fn cursor_mode_indicator(
     ui: &mut egui::Ui,
     cursor_mode: &CursorMode,
     textures: &UiTextures,
-    planet: &Planet,
+    res: &Resources,
     params: &Params,
 ) {
-    let cost_list = crate::action::cursor_mode_lack_and_cost(planet, params, cursor_mode);
+    let cost_list = crate::action::cursor_mode_lack_and_cost(res, params, cursor_mode);
     let text = match cursor_mode {
         CursorMode::Normal => "".into(),
         CursorMode::Demolition => {

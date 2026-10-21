@@ -4,7 +4,7 @@ use sim::CoordsConverter;
 use super::*;
 
 impl Planet {
-    pub fn new(start_params: &StartParams, params: &Params) -> Planet {
+    pub fn new(start_params: &StartParams, params: &Params) -> (Planet, Resources) {
         let mut map = Array2d::new(start_params.size.0, start_params.size.1, Tile::default());
 
         let gen_conf = map_generator::GenConf {
@@ -24,11 +24,10 @@ impl Planet {
             cycles: 0,
             basics: start_params.basics.clone(),
             state: State::default(),
-            res: Resources::new(start_params),
             map,
             atmo: Atmosphere::new(start_params, params),
             water: Water::new(start_params),
-            space_buildings: SpaceBuildingKind::iter()
+            space_buildings: SpaceBuilding::iter()
                 .map(|kind| (kind, Building::default()))
                 .collect(),
             events: Events::default(),
@@ -85,6 +84,7 @@ impl Planet {
         let cache = CycleCache::new(&planet);
         let mut world = World::new();
         world.insert_resource(planet);
+        world.insert_resource(Resources::new(start_params));
         world.insert_resource(cache);
         world.insert_resource(sim);
         world.insert_resource(params.clone());
@@ -124,10 +124,11 @@ impl Planet {
         let mut planet = world.remove_resource::<Planet>().unwrap();
         planet.cycles = 0;
         planet.stat.clear_history();
-        planet.res.material = 0.0;
+        let mut res = world.remove_resource::<Resources>().unwrap();
+        res.material = 0.0;
         self::stat::record_stats(&mut planet, params);
 
-        planet
+        (planet, res)
     }
 }
 

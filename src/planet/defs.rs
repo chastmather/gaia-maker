@@ -312,7 +312,7 @@ pub struct BiomeRequirements {
     pub biomass: f32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct StructureAttrs {
     pub width: usize,
     pub height: usize,
@@ -503,7 +503,7 @@ pub struct Civilization {
     pub most_advanced_age: CivilizationAge,
     pub total_pop: f32,
     pub total_settlement: [usize; CivilizationAge::COUNT],
-    pub total_energy_consumption: [f32; EnergySource::LEN],
+    pub total_energy_consumption: [f32; EnergySource::COUNT],
     #[serde(default)]
     pub civ_control: CivControl,
 }
@@ -709,10 +709,6 @@ pub enum EnergySource {
     Gift,
 }
 
-impl EnergySource {
-    pub const LEN: usize = Self::Gift as usize + 1;
-}
-
 #[derive(
     Clone,
     Copy,
@@ -737,7 +733,7 @@ pub enum GasKind {
     Argon,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct BuildingAttrs {
     #[serde(default)]
     pub power: f32,
@@ -765,7 +761,7 @@ pub enum BuildingControl {
 #[derive(Serialize, Deserialize, EnumString, EnumIter, AsRefStr)]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
-pub enum SpaceBuildingKind {
+pub enum SpaceBuilding {
     FusionReactor,
     AsteroidMiningStation,
     DysonSwarmUnit,
@@ -779,7 +775,7 @@ pub enum SpaceBuildingKind {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 pub enum BuildingKind {
     Structure(StructureKind),
-    Space(SpaceBuildingKind),
+    Space(SpaceBuilding),
 }
 
 impl From<StructureKind> for BuildingKind {
@@ -788,13 +784,13 @@ impl From<StructureKind> for BuildingKind {
     }
 }
 
-impl<T: Into<SpaceBuildingKind>> From<T> for BuildingKind {
+impl<T: Into<SpaceBuilding>> From<T> for BuildingKind {
     fn from(kind: T) -> Self {
         BuildingKind::Space(kind.into())
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, AsRefStr)]
+#[derive(Component, Clone, PartialEq, Debug, Serialize, Deserialize, AsRefStr)]
 #[strum(serialize_all = "kebab-case")]
 pub enum BuildingEffect {
     ProduceMaterial {
@@ -924,7 +920,7 @@ pub struct Params {
     pub biomes: AttrMap<Biome>,
     #[serde(skip)]
     pub structures: FnvHashMap<StructureKind, StructureAttrs>,
-    pub space_buildings: FnvHashMap<SpaceBuildingKind, BuildingAttrs>,
+    pub space_buildings: FnvHashMap<SpaceBuilding, BuildingAttrs>,
     #[serde(skip)]
     pub start_planets: Vec<StartPlanet>,
     #[serde(skip)]
@@ -954,7 +950,7 @@ pub struct StartParams {
     /// Gas amounts [atm]. Presets provide f32 ranges; see the type-level note.
     pub atmo: FnvHashMap<GasKind, f64>,
     pub water_volume: f32,
-    pub space_buildings: FnvHashMap<SpaceBuildingKind, usize>,
+    pub space_buildings: FnvHashMap<SpaceBuilding, usize>,
     pub cycles_before_start: usize,
     pub initial_conditions: Vec<InitialCondition>,
     pub height_table: HeightCurve,

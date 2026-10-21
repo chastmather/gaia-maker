@@ -46,20 +46,23 @@ impl Achievement {
 
 pub fn check_achievements(
     planet: &Planet,
+    res: &Resources,
     unlocked_achievements: &FnvHashSet<Achievement>,
     new_achievements: &mut FnvHashSet<Achievement>,
     params: &Params,
     sim: &Sim,
 ) {
     for achievement in Achievement::iter() {
-        if !unlocked_achievements.contains(&achievement) && achievement.check(planet, params, sim) {
+        if !unlocked_achievements.contains(&achievement)
+            && achievement.check(planet, res, params, sim)
+        {
             new_achievements.insert(achievement);
         }
     }
 }
 
 impl Achievement {
-    fn check(self, planet: &Planet, params: &Params, sim: &Sim) -> bool {
+    fn check(self, planet: &Planet, res: &Resources, params: &Params, sim: &Sim) -> bool {
         match self {
             Achievement::Grasslands => Requirement::BiomeTiles {
                 biomes: vec![Biome::Grassland],
@@ -153,9 +156,9 @@ impl Achievement {
                 civ.current_age() == CivilizationAge::Iron
                     && civ.total_energy_consumption[EnergySource::Gift as usize] > 1.0
             }),
-            Achievement::AbundantPower => planet.res.power >= 30000.0,
+            Achievement::AbundantPower => res.power >= 30000.0,
             Achievement::GiantMirror => Requirement::SpaceBuildingBuilt {
-                kind: SpaceBuildingKind::OrbitalMirror,
+                kind: SpaceBuilding::OrbitalMirror,
                 n: 1,
             }
             .check(planet),

@@ -1,14 +1,35 @@
+use std::ops::ControlFlow::{self, Break, Continue};
+
 use super::*;
 
+impl BuildingAttrs {
+    pub fn buildable(&self, res: &Resources) -> ControlFlow<Cost> {
+        if res.surplus_power() + self.power < 0.0 {
+            return Break(Cost::Power(self.power, 0));
+        }
+        if self.cost > res.material {
+            return Break(Cost::Material(self.cost));
+        }
+        Continue(())
+    }
+}
+
 impl Planet {
-    pub fn buildable(&self, building: &BuildingAttrs) -> Result<(), Cost> {
-        if self.res.surplus_power() < -building.power {
-            return Err(Cost::Power(building.power, 0));
-        }
-        if building.cost > self.res.material {
-            return Err(Cost::Material(building.cost));
-        }
-        Ok(())
+    pub fn place(
+        &mut self,
+        p: Coords,
+        structure: Structure,
+        sim: &mut Sim,
+        cache: &mut CycleCache,
+        params: &Params,
+        res: &mut Resources,
+    ) {
+        assert!(self.placeable(p));
+        let kind = structure.kind();
+        self.map[p].structure = Some(structure);
+
+        res.material -= params.structures[&kind].building.cost;
+        self.update(res, sim, cache, params);
     }
 
     pub fn placeable(&self, p: Coords) -> bool {
@@ -18,34 +39,18 @@ impl Planet {
         self.map[p].structure.is_none()
     }
 
-    pub fn place(
-        &mut self,
-        p: Coords,
-        structure: Structure,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-    ) {
-        assert!(self.placeable(p));
-
-        let kind = structure.kind();
-        self.map[p].structure = Some(structure);
-
-        self.res.material -= params.structures[&kind].building.cost;
-        self.update(sim, cache, params);
-    }
-
     pub fn demolition(
         &mut self,
         p: Coords,
         sim: &mut Sim,
         cache: &mut CycleCache,
         params: &Params,
+        res: &mut Resources,
     ) -> bool {
         let structure = &mut self.map[p].structure;
         if structure.is_some() && !matches!(structure, Some(Structure::Settlement(_))) {
             *structure = None;
-            self.update(sim, cache, params);
+            self.update(res, sim, cache, params);
             true
         } else {
             false
@@ -54,14 +59,15 @@ impl Planet {
 
     pub fn build_space_building(
         &mut self,
-        kind: impl Into<SpaceBuildingKind>,
+        kind: impl Into<SpaceBuilding>,
         sim: &mut Sim,
         cache: &mut CycleCache,
         params: &Params,
+        res: &mut Resources,
     ) {
         let kind = kind.into();
         let cost = &params.building_attrs(BuildingKind::Space(kind)).cost;
-        self.res.material -= cost;
+        res.material -= cost;
         let building = self.space_building_mut(kind);
         building.n += 1;
 
@@ -74,16 +80,17 @@ impl Planet {
                 }
             }
         }
-        self.update(sim, cache, params);
+        self.update(res, sim, cache, params);
     }
 
     pub fn demolish_space_building(
         &mut self,
-        kind: SpaceBuildingKind,
+        kind: SpaceBuilding,
         n: usize,
         sim: &mut Sim,
         cache: &mut CycleCache,
         params: &Params,
+        res: &mut Resources,
     ) {
         let building = self.space_building_mut(kind);
         if building.n > n {
@@ -96,7 +103,7 @@ impl Planet {
             building.control = Default::default();
         }
 
-        self.update(sim, cache, params);
+        self.update(res, sim, cache, params);
     }
 
     pub fn cause_tile_event(
@@ -106,29 +113,42 @@ impl Planet {
         sim: &mut Sim,
         cache: &mut CycleCache,
         params: &Params,
+        res: &mut Resources,
     ) -> bool {
         let cost = params.event.tile_event_costs[&kind];
-        if self.res.enough_to_consume(cost) {
-            self.res.consume(cost);
+        if res.enough_to_consume(cost) {
+            res.consume(cost);
             super::tile_event::cause_tile_event(self, p, kind, sim, params);
-            self.update(sim, cache, params);
+            self.update(res, sim, cache, params);
             true
         } else {
             false
         }
     }
 
-    pub fn animal_spawnable(&self, p: Coords, animal_id: AnimalId, params: &Params) -> bool {
+    pub fn animal_spawnable(
+        &self,
+        p: Coords,
+        animal_id: AnimalId,
+        params: &Params,
+        res: &Resources,
+    ) -> bool {
         let attr = &params.animals[&animal_id];
 
-        self.map[p].animal[attr.size as usize].is_none() && attr.cost <= self.res.gene_point
+        self.map[p].animal[attr.size as usize].is_none() && attr.cost <= res.gene_point
     }
 
-    pub fn spawn_animal(&mut self, p: Coords, animal_id: AnimalId, params: &Params) {
-        assert!(self.animal_spawnable(p, animal_id, params));
+    pub fn spawn_animal(
+        &mut self,
+        p: Coords,
+        animal_id: AnimalId,
+        params: &Params,
+        res: &mut Resources,
+    ) {
+        assert!(self.animal_spawnable(p, animal_id, params, res));
 
         let attr = &params.animals[&animal_id];
-        self.res.gene_point -= attr.cost;
+        res.gene_point -= attr.cost;
         self.map[p].animal[attr.size as usize] = Some(Animal {
             id: animal_id,
             n: 0.1,
@@ -136,8 +156,14 @@ impl Planet {
         });
     }
 
-    pub fn civilize_animal(&mut self, p: Coords, animal_id: AnimalId, params: &Params) {
-        self.res.consume(Cost::GenePoint(params.event.civilize_cost));
+    pub fn civilize_animal(
+        &mut self,
+        p: Coords,
+        animal_id: AnimalId,
+        params: &Params,
+        res: &mut Resources,
+    ) {
+        res.consume(Cost::GenePoint(params.event.civilize_cost));
         super::civ::civilize_animal(self, params, p, animal_id, true);
     }
 
@@ -148,5 +174,44 @@ impl Planet {
             .rev()
             .filter_map(|animal| animal.map(|animal| animal.id))
             .next()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn building_actions_charge_resources_and_refresh_income_without_advancing() {
+        let params = test_params();
+        let (mut planet, mut res) = Planet::new(&params.default_start_params, &params);
+        let mut sim = Sim::new(&planet, &params);
+        let mut cache = CycleCache::new(&planet);
+        let kind = SpaceBuilding::AsteroidMiningStation;
+        let attrs = params.building_attrs(kind);
+        assert!(matches!(attrs.buildable(&res), Break(Cost::Material(_))));
+        res.material = attrs.cost;
+        assert!(attrs.buildable(&res).is_continue());
+        let previous = res.clone();
+        let n = planet.space_building(kind).n;
+        let Some(BuildingEffect::ProduceMaterial { mass }) = attrs.effect else {
+            panic!()
+        };
+
+        planet.build_space_building(kind, &mut sim, &mut cache, &params, &mut res);
+        assert_eq!(res.material, 0.0);
+        assert_eq!(res.used_power, previous.used_power - attrs.power);
+        assert_eq!(res.diff_material, previous.diff_material + mass);
+        assert_eq!(planet.space_building(kind).n, n + 1);
+        assert_eq!(cache.working_buildings[&BuildingKind::Space(kind)], n + 1);
+        assert_eq!(res.gene_point, previous.gene_point);
+        assert_eq!(planet.cycles, 0);
+
+        planet.demolish_space_building(kind, 1, &mut sim, &mut cache, &params, &mut res);
+        assert_eq!(res.material, 0.0);
+        assert_eq!(res.used_power, previous.used_power);
+        assert_eq!(res.diff_material, previous.diff_material);
+        assert_eq!(planet.space_building(kind).n, n);
+        assert_eq!(planet.cycles, 0);
     }
 }
