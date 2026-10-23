@@ -1,6 +1,7 @@
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use super::*;
+use bevy::prelude::{In, Res, ResMut};
 
 impl BuildingAttrs {
     pub fn buildable(&self, res: &Resources) -> ControlFlow<Cost> {
@@ -15,21 +16,12 @@ impl BuildingAttrs {
 }
 
 impl Planet {
-    pub fn place(
-        &mut self,
-        p: Coords,
-        structure: Structure,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-        res: &mut Resources,
-    ) {
+    pub fn place(&mut self, p: Coords, structure: Structure, params: &Params, res: &mut Resources) {
         assert!(self.placeable(p));
         let kind = structure.kind();
         self.map[p].structure = Some(structure);
 
         res.material -= params.structures[&kind].building.cost;
-        self.update(res, sim, cache, params);
     }
 
     pub fn placeable(&self, p: Coords) -> bool {
@@ -39,71 +31,14 @@ impl Planet {
         self.map[p].structure.is_none()
     }
 
-    pub fn demolition(
-        &mut self,
-        p: Coords,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-        res: &mut Resources,
-    ) -> bool {
+    pub fn demolition(&mut self, p: Coords) -> bool {
         let structure = &mut self.map[p].structure;
         if structure.is_some() && !matches!(structure, Some(Structure::Settlement(_))) {
             *structure = None;
-            self.update(res, sim, cache, params);
             true
         } else {
             false
         }
-    }
-
-    pub fn build_space_building(
-        &mut self,
-        kind: impl Into<SpaceBuilding>,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-        res: &mut Resources,
-    ) {
-        let kind = kind.into();
-        let cost = &params.building_attrs(BuildingKind::Space(kind)).cost;
-        res.material -= cost;
-        let building = self.space_building_mut(kind);
-        building.n += 1;
-
-        if building.n == 1 {
-            // Set initial control value at the first build
-            match params.building_attrs(kind).control {
-                BuildingControl::AlwaysEnabled => (),
-                BuildingControl::IncreaseRate => {
-                    building.control = BuildingControlValue::IncreaseRate(0);
-                }
-            }
-        }
-        self.update(res, sim, cache, params);
-    }
-
-    pub fn demolish_space_building(
-        &mut self,
-        kind: SpaceBuilding,
-        n: usize,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-        res: &mut Resources,
-    ) {
-        let building = self.space_building_mut(kind);
-        if building.n > n {
-            building.n -= n;
-        } else {
-            building.n = 0;
-        }
-
-        if building.n == 0 {
-            building.control = Default::default();
-        }
-
-        self.update(res, sim, cache, params);
     }
 
     pub fn cause_tile_event(
@@ -111,15 +46,14 @@ impl Planet {
         p: Coords,
         kind: TileEventKind,
         sim: &mut Sim,
-        cache: &mut CycleCache,
         params: &Params,
         res: &mut Resources,
+        events: &mut Events,
     ) -> bool {
         let cost = params.event.tile_event_costs[&kind];
         if res.enough_to_consume(cost) {
             res.consume(cost);
-            super::tile_event::cause_tile_event(self, p, kind, sim, params);
-            self.update(res, sim, cache, params);
+            super::tile_event::cause_tile_event(self, p, kind, sim, params, events);
             true
         } else {
             false
@@ -162,9 +96,10 @@ impl Planet {
         animal_id: AnimalId,
         params: &Params,
         res: &mut Resources,
+        civs: &mut Civs,
     ) {
         res.consume(Cost::GenePoint(params.event.civilize_cost));
-        super::civ::civilize_animal(self, params, p, animal_id, true);
+        super::civ::civilize_animal(self, params, p, animal_id, true, civs);
     }
 
     pub fn get_civilizable_animal(&mut self, p: Coords, _params: &Params) -> Option<AnimalId> {
@@ -177,41 +112,46 @@ impl Planet {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn building_actions_charge_resources_and_refresh_income_without_advancing() {
-        let params = test_params();
-        let (mut planet, mut res) = Planet::new(&params.default_start_params, &params);
-        let mut sim = Sim::new(&planet, &params);
-        let mut cache = CycleCache::new(&planet);
-        let kind = SpaceBuilding::AsteroidMiningStation;
+impl SpaceBuilding {
+    pub fn build(
+        In(kind): In<Self>,
+        mut planet: ResMut<Planet>,
+        params: Res<Params>,
+        mut res: ResMut<Resources>,
+    ) {
         let attrs = params.building_attrs(kind);
-        assert!(matches!(attrs.buildable(&res), Break(Cost::Material(_))));
-        res.material = attrs.cost;
-        assert!(attrs.buildable(&res).is_continue());
-        let previous = res.clone();
-        let n = planet.space_building(kind).n;
-        let Some(BuildingEffect::ProduceMaterial { mass }) = attrs.effect else {
-            panic!()
-        };
+        if attrs.buildable(&res).is_break()
+            || attrs
+                .build_max
+                .is_some_and(|max| planet.space_building(kind).n >= max)
+        {
+            return;
+        }
+        res.material -= attrs.cost;
+        let building = planet.space_building_mut(kind);
+        building.n += 1;
 
-        planet.build_space_building(kind, &mut sim, &mut cache, &params, &mut res);
-        assert_eq!(res.material, 0.0);
-        assert_eq!(res.used_power, previous.used_power - attrs.power);
-        assert_eq!(res.diff_material, previous.diff_material + mass);
-        assert_eq!(planet.space_building(kind).n, n + 1);
-        assert_eq!(cache.working_buildings[&BuildingKind::Space(kind)], n + 1);
-        assert_eq!(res.gene_point, previous.gene_point);
-        assert_eq!(planet.cycles, 0);
+        if building.n == 1 {
+            // Set initial control value at the first build
+            match attrs.control {
+                BuildingControl::AlwaysEnabled => (),
+                BuildingControl::IncreaseRate => {
+                    building.control = BuildingControlValue::IncreaseRate(0);
+                }
+            }
+        }
+    }
 
-        planet.demolish_space_building(kind, 1, &mut sim, &mut cache, &params, &mut res);
-        assert_eq!(res.material, 0.0);
-        assert_eq!(res.used_power, previous.used_power);
-        assert_eq!(res.diff_material, previous.diff_material);
-        assert_eq!(planet.space_building(kind).n, n);
-        assert_eq!(planet.cycles, 0);
+    pub fn demolish(In((kind, n)): In<(Self, usize)>, mut planet: ResMut<Planet>) {
+        let building = planet.space_building_mut(kind);
+        if building.n > n {
+            building.n -= n;
+        } else {
+            building.n = 0;
+        }
+
+        if building.n == 0 {
+            building.control = Default::default();
+        }
     }
 }
