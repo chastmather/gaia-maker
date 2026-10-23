@@ -6,11 +6,39 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
 pub struct PlanetSimulation;
 
+/// Rebuild derived state without advancing time or awarding income.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
+pub struct PlanetRefresh;
+
+impl PlanetRefresh {
+    fn run(world: &mut World) {
+        world.run_schedule(Self);
+    }
+}
+
 pub struct SimulationPlugin;
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_schedule(schedule())
+        app.init_resource::<Civs>()
+            .init_resource::<Events>()
+            .init_schedule(PlanetRefresh)
+            .add_systems(
+                PlanetRefresh,
+                (
+                    civ_energy::update_civ_domain,
+                    (
+                        buildings::update_working_buildings,
+                        (
+                            Resources::update_building_income,
+                            buildings::update_solar_power,
+                        ),
+                    )
+                        .chain(),
+                    Resources::update_gene_income,
+                ),
+            )
+            .add_schedule(schedule())
             // Modules that own their systems contribute them to their stage.
             .add_plugins(heat_transfer::HeatTransfer {});
     }
@@ -36,7 +64,7 @@ pub enum PlanetStage {
     Stats,
 }
 
-pub(super) fn schedule() -> Schedule {
+fn schedule() -> Schedule {
     let mut schedule = Schedule::new(PlanetSimulation);
     schedule.configure_sets(
         (
@@ -56,7 +84,9 @@ pub(super) fn schedule() -> Schedule {
             .chain(),
     );
     schedule.add_systems((
-        begin_cycle.in_set(PlanetStage::BeginCycle),
+        (PlanetRefresh::run, begin_cycle)
+            .chain()
+            .in_set(PlanetStage::BeginCycle),
         atmo::sim_atmosphere.in_set(PlanetStage::Atmosphere),
         civ_energy::update_civ_energy.in_set(PlanetStage::CivEnergy),
         tile_event::advance.in_set(PlanetStage::TileEvent),
@@ -64,21 +94,34 @@ pub(super) fn schedule() -> Schedule {
         water::sim_water.in_set(PlanetStage::Water),
         biome::sim_biome.in_set(PlanetStage::Biome),
         animal::sim_animal.in_set(PlanetStage::Animal),
-        civ::sim_civs.in_set(PlanetStage::Civ),
-        event::advance.in_set(PlanetStage::Event),
+        (
+            civ::advance_settlements,
+            civ_energy::consume_buried_carbon,
+            civ::update_civilizations,
+            war::sim_settlement_str.run_if(civ::no_exodus),
+            civ::spawn_vehicles.run_if(civ::random_event_turn::<1>),
+            decadence::cause_decadence_random.run_if(civ::random_event_turn::<3>),
+            war::cause_war_random.run_if(civ::random_event_turn::<4>),
+            war::spawn_troops.run_if(civ::no_exodus),
+        )
+            .chain()
+            .in_set(PlanetStage::Civ),
+        (
+            plague::sim_plague,
+            decadence::sim_decadence,
+            war::sim_war,
+            exodus::sim_exodus,
+            event::finish_events,
+            exodus::cause_exodus,
+        )
+            .chain()
+            .in_set(PlanetStage::Event),
         record_stats.in_set(PlanetStage::Stats),
     ));
     schedule
 }
 
-fn begin_cycle(
-    mut planet: ResMut<Planet>,
-    mut res: ResMut<Resources>,
-    mut sim: ResMut<Sim>,
-    mut cache: ResMut<CycleCache>,
-    params: Res<Params>,
-) {
-    planet.update(&mut res, &mut sim, &mut cache, &params);
+fn begin_cycle(mut planet: ResMut<Planet>, mut res: ResMut<Resources>) {
     planet.cycles += 1;
     res.apply_diff();
 }
@@ -108,13 +151,153 @@ pub(crate) fn test_params() -> Params {
 mod tests {
     use super::*;
 
+    fn test_app() -> App {
+        let params = test_params();
+        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
+        let sim = Sim::new(&planet, &params);
+        let cache = CycleCache::new(&planet);
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin)
+            .insert_resource(planet)
+            .insert_resource(res)
+            .insert_resource(civs)
+            .insert_resource(events)
+            .insert_resource(sim)
+            .insert_resource(cache)
+            .insert_resource(params);
+        app
+    }
+
+    #[test]
+    fn refresh_rebuilds_derived_state_without_advancing_or_accumulating_population() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        let id = AnimalId::from("fox").unwrap();
+        let p = Coords(0, 0);
+        world.resource_mut::<Planet>().map[p].structure = Some(Structure::Settlement(Settlement {
+            id,
+            pop: 100.0.into(),
+            ..Default::default()
+        }));
+        world.resource_mut::<Planet>().stat.sum_biomass = 1000.0;
+        world.resource_mut::<Sim>().civ_sum.get_mut(id).total_pop_prev = 17.0;
+        world.resource_mut::<Resources>().material = 1234.0;
+        world.resource_mut::<Resources>().gene_point = 56.0;
+        let history = world.resource::<Planet>().stat.history().len();
+        let cycles = world.resource::<Planet>().cycles;
+        world.run_schedule(PlanetRefresh);
+        let refreshed = serde_json::to_value(world.resource::<Resources>()).unwrap();
+        assert!(world.resource::<Resources>().diff_gene_point > 0.0);
+        for _ in 0..3 {
+            world.run_schedule(PlanetRefresh);
+            assert_eq!(
+                serde_json::to_value(world.resource::<Resources>()).unwrap(),
+                refreshed
+            );
+            assert_eq!(world.resource::<Resources>().material, 1234.0);
+            assert_eq!(world.resource::<Resources>().gene_point, 56.0);
+            assert_eq!(world.resource::<Planet>().cycles, cycles);
+            assert_eq!(world.resource::<Planet>().stat.history().len(), history);
+            assert_eq!(world.resource::<CycleCache>().domain[p].unwrap().0, id);
+            assert_eq!(
+                world.resource_mut::<Sim>().civ_sum.get_mut(id).total_pop_prev,
+                17.0
+            );
+        }
+        // Cycle-only bookkeeping resets and counts the settlement exactly once.
+        world.run_system_cached(civ_energy::update_civ_energy).unwrap();
+        assert_eq!(
+            world.resource_mut::<Sim>().civ_sum.get_mut(id).total_pop_prev,
+            100.0
+        );
+        world.run_schedule(PlanetRefresh);
+        assert_eq!(
+            world.resource_mut::<Sim>().civ_sum.get_mut(id).total_pop_prev,
+            100.0
+        );
+    }
+
+    #[test]
+    fn queued_purchases_refresh_between_attempts_and_respect_all_limits() {
+        // Material, power, building limit, and a successful +5 batch.
+        for (material, power, limit, built) in [
+            (250.0, -1.0, 20, 2),
+            (1000.0, -10.0, 20, 2),
+            (1000.0, -1.0, 3, 2),
+            (1000.0, -1.0, 20, 5),
+        ] {
+            let mut app = test_app();
+            let world = app.world_mut();
+            let kind = SpaceBuilding::AsteroidMiningStation;
+            let mut params = world.resource_mut::<Params>();
+            let attrs = params.space_buildings.get_mut(&kind).unwrap();
+            attrs.cost = 100.0;
+            attrs.power = power;
+            attrs.build_max = Some(limit);
+            world.resource_mut::<Resources>().material = material;
+            world.run_schedule(PlanetRefresh);
+            let before = world.resource::<Resources>().clone();
+            let count = world.resource::<Planet>().space_building(kind).n;
+            let income = match world.resource::<Params>().building_attrs(kind).effect {
+                Some(BuildingEffect::ProduceMaterial { mass }) => mass,
+                _ => panic!("mining station must produce material"),
+            };
+            for _ in 0..5 {
+                world
+                    .commands()
+                    .run_system_cached_with(SpaceBuilding::build, kind);
+                world.commands().run_schedule(PlanetRefresh);
+            }
+            world.flush();
+            assert_eq!(
+                world.resource::<Planet>().space_building(kind).n,
+                count + built
+            );
+            let res = world.resource::<Resources>();
+            assert_eq!(res.material, material - built as f32 * 100.0);
+            assert_eq!(res.used_power, before.used_power - built as f32 * power);
+            assert_eq!(
+                res.diff_material,
+                before.diff_material + built as f32 * income
+            );
+            assert_eq!(res.gene_point, before.gene_point);
+            assert_eq!(world.resource::<Planet>().cycles, 0);
+            assert_eq!(
+                world.resource::<CycleCache>().working_buildings[&BuildingKind::Space(kind)],
+                count + built
+            );
+
+            world
+                .commands()
+                .run_system_cached_with(SpaceBuilding::demolish, (kind, built));
+            world.commands().run_schedule(PlanetRefresh);
+            world.flush();
+            assert_eq!(world.resource::<Planet>().space_building(kind).n, count);
+            assert_eq!(world.resource::<Resources>().used_power, before.used_power);
+            assert_eq!(
+                world.resource::<Resources>().diff_material,
+                before.diff_material
+            );
+            assert_eq!(
+                world.resource::<Resources>().material,
+                material - built as f32 * 100.0
+            );
+            assert_eq!(world.resource::<Planet>().cycles, 0);
+        }
+    }
+
     #[test]
     fn warmup_and_headless_cycles_run_the_same_simulation() {
         let params = test_params();
-        let (planet, res) = Planet::new(&params.default_start_params, &params);
+        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
         assert_eq!(res.material, 0.0);
         assert!(res.power > 0.0);
         assert!(res.diff_material > 0.0);
+        // These values are written by the plugin-registered heat-transfer systems.
+        // Installing only schedule() during generation left the average at zero.
+        assert!(planet.stat.average_air_temp.is_finite());
+        assert!(planet.stat.average_air_temp > 0.0);
+        assert!(planet.map.iter().any(|tile| tile.sea_temp.is_finite()));
         assert_eq!(planet.cycles, 0);
         assert_eq!(planet.stat.history().len(), 1);
         let sim = Sim::new(&planet, &params);
@@ -122,6 +305,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(SimulationPlugin)
             .insert_resource(res)
+            .insert_resource(civs)
+            .insert_resource(events)
             .insert_resource(planet)
             .insert_resource(sim)
             .insert_resource(cache)
@@ -154,14 +339,161 @@ mod tests {
         let bytes = save::to_vec(
             app.world().resource::<Planet>(),
             app.world().resource::<Resources>(),
+            app.world().resource::<Civs>(),
+            app.world().resource::<Events>(),
         )
         .unwrap();
-        let (restored, restored_res) = save::from_slice(&bytes).unwrap();
+        let (restored, restored_res, _, _) = save::from_slice(&bytes).unwrap();
         assert_eq!(
             serde_json::to_value(restored_res).unwrap(),
             serde_json::to_value(app.world().resource::<Resources>()).unwrap(),
         );
         assert_eq!(restored.cycles, 3);
         assert_eq!(restored.map.sides(), (16, 8));
+    }
+    #[test]
+    fn event_systems_advance_and_retire_independent_events() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        let id = AnimalId::from("fox").unwrap();
+        world.resource_mut::<Civs>().get_or_insert(id).name = Some("Foxes".into());
+        let mut events = world.resource_mut::<Events>();
+        events.start_event(
+            PlanetEvent::Plague(PlagueEvent {
+                i: 0,
+                start_pos: Coords(0, 0),
+            }),
+            None,
+        );
+        events.start_event(
+            PlanetEvent::Decadence(DecadenceEvent {
+                id,
+                start_pos: Coords(0, 0),
+                remaining_cycles: 3,
+                age: Age::Iron,
+            }),
+            2,
+        );
+        events.start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
+        world.run_schedule(PlanetSimulation);
+        assert!(world.resource::<Civs>().is_empty());
+        let events = world.resource::<Events>();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].progress, 1);
+        assert!(matches!(
+            events[0].event,
+            PlanetEvent::Decadence(DecadenceEvent {
+                remaining_cycles: 2,
+                ..
+            })
+        ));
+        world.run_schedule(PlanetSimulation);
+        assert!(world.resource::<Events>().is_empty());
+    }
+
+    #[test]
+    fn settlement_cycles_read_controls_and_update_independent_civilizations() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        let id = AnimalId::from("fox").unwrap();
+        world.resource_mut::<Params>().animals.insert(
+            id,
+            ron::from_str(include_str!("../../assets/animals/fox.animal.ron")).unwrap(),
+        );
+        // A habitable settlement below capacity isolates the growth-control behavior.
+        let oxygen_mass = 0.21 * world.resource::<Params>().sim.mol_per_atm * 32.0;
+        world
+            .resource_mut::<Planet>()
+            .atmo
+            .set_mass(GasKind::Oxygen, oxygen_mass);
+        world.run_system_cached(atmo::sim_atmosphere).unwrap();
+        let mut planet = world.resource_mut::<Planet>();
+        planet.cycles = 1;
+        let tile = &mut planet.map[Coords(0, 0)];
+        tile.biome = Biome::Grassland;
+        tile.temp = 293.15;
+        tile.biomass = 4.0;
+        tile.fertility = 100.0;
+        tile.structure = Some(Structure::Settlement(Settlement {
+            id,
+            pop: 1.0.into(),
+            ..Default::default()
+        }));
+        world
+            .resource_mut::<Civs>()
+            .get_or_insert(id)
+            .civ_control
+            .pop_growth = 0;
+        world.run_schedule(PlanetRefresh);
+        world.run_system_cached(civ_energy::update_civ_energy).unwrap();
+        world.run_system_cached(civ::advance_settlements).unwrap();
+        world.run_system_cached(civ::update_civilizations).unwrap();
+        let civs = world.resource::<Civs>();
+        assert_eq!(civs.len(), 1);
+        assert_eq!(civs[0].total_pop, 1.0);
+        assert_eq!(civs[0].total_settlement[0], 1);
+        assert!(civs[0].total_energy_consumption.iter().sum::<f32>() > 0.0);
+        for _ in 0..3 {
+            world.run_schedule(PlanetSimulation);
+        }
+    }
+
+    #[test]
+    fn troops_only_attack_settlements_in_an_active_war() {
+        let params = test_params();
+        let a = AnimalId::from("fox").unwrap();
+        let b = AnimalId::from("rat").unwrap();
+        for at_war in [false, true] {
+            let (mut planet, _, _, mut events) = Planet::new(&params.default_start_params, &params);
+            let mut sim = Sim::new(&planet, &params);
+            let target = Coords(1, 0);
+            planet.map[target].structure = Some(Structure::Settlement(Settlement {
+                id: b,
+                ..Default::default()
+            }));
+            planet.map[Coords(0, 0)].tile_events.insert(TileEvent::Troop {
+                id: a,
+                age: Age::Iron,
+                dest: target,
+                str: 1.0,
+            });
+            if at_war {
+                events.start_event(
+                    PlanetEvent::War(WarEvent {
+                        i: 7,
+                        kind: WarKind::interspecies(b, a),
+                        start_pos: None,
+                        ceased: false,
+                    }),
+                    10,
+                );
+            }
+            war::advance_troops(&mut planet, &mut sim, &params, &events);
+            let battle = planet.map[target].tile_events.find(TileEventKind::War);
+            assert_eq!(battle.is_some(), at_war);
+            if at_war {
+                assert!(matches!(battle, Some(TileEvent::War { i: 7, .. })));
+            }
+        }
+    }
+
+    #[test]
+    fn war_ceases_when_either_civilization_is_extinct() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        let a = AnimalId::from("fox").unwrap();
+        let b = AnimalId::from("rat").unwrap();
+        world.resource_mut::<Civs>().get_or_insert(a);
+        world.resource_mut::<Events>().start_event(
+            PlanetEvent::War(WarEvent {
+                i: 0,
+                kind: WarKind::interspecies(a, b),
+                start_pos: None,
+                ceased: false,
+            }),
+            10,
+        );
+        world.run_system_cached(war::sim_war).unwrap();
+        assert!(world.resource::<Events>().in_war(a, b).is_none());
     }
 }
