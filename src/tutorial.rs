@@ -60,7 +60,7 @@ impl Default for TutorialState {
     }
 }
 
-pub fn update_tutorial(mut save_state: ResMut<SaveState>, planet: Res<Planet>) {
+pub fn update_tutorial(mut save_state: ResMut<SaveState>, planet: Res<Planet>, civs: Res<Civs>) {
     CIVILIZEABLE.store(true, std::sync::atomic::Ordering::Relaxed);
     let Some(tutorial_state) = &mut save_state.save_file_metadata.tutorial_state else {
         return;
@@ -85,7 +85,7 @@ pub fn update_tutorial(mut save_state: ResMut<SaveState>, planet: Res<Planet>) {
     }
 
     for (item, checked) in &mut tutorial_state.checklist {
-        *checked = check(&planet, *item);
+        *checked = check(&planet, *item, &civs);
     }
 }
 
@@ -192,7 +192,7 @@ impl TutorialStep {
     }
 }
 
-fn check(planet: &Planet, item: ChecklistItem) -> bool {
+fn check(planet: &Planet, item: ChecklistItem, civs: &Civs) -> bool {
     let requirement = match item {
         ChecklistItem::PowerChecklist1 => Requirement::SpaceBuildingBuilt {
             kind: SpaceBuilding::FusionReactor,
@@ -248,7 +248,7 @@ fn check(planet: &Planet, item: ChecklistItem) -> bool {
             Requirement::OrbitalMirrorAdjust { range: -10..=-5 }
         }
     };
-    requirement.check(planet)
+    requirement.check(planet, civs)
 }
 
 fn checklist(d: TutorialStepDiscriminants) -> &'static [ChecklistItem] {
