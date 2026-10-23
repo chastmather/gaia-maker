@@ -14,7 +14,7 @@ use strum::{AsRefStr, EnumIter};
 #[derive(Clone, Copy, Debug)]
 pub struct ScreenPlugin;
 
-#[derive(Clone, Copy, Debug, Message)]
+#[derive(Clone, Copy, Debug, Event)]
 pub struct Centering(Vec2, Option<i8>);
 
 impl Centering {
@@ -28,7 +28,7 @@ impl Centering {
     }
 }
 
-#[derive(Clone, Default, Debug, Resource)]
+#[derive(Clone, Default, Debug, States, PartialEq, Eq, Hash)]
 pub enum CursorMode {
     #[default]
     Normal,
@@ -38,12 +38,12 @@ pub enum CursorMode {
     TileEvent(TileEventKind),
     SpawnAnimal(AnimalId),
     EditBiome(Biome),
-    ChangeHeight(f32),
-    PlaceSettlement(AnimalId, CivilizationAge),
+    ChangeHeight(isize),
+    PlaceSettlement(AnimalId, Age),
     CauseEvent(CauseEventKind),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, EnumIter, AsRefStr)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Hash, EnumIter, AsRefStr)]
 pub enum CauseEventKind {
     #[default]
     Decadence,
@@ -53,19 +53,19 @@ pub enum CauseEventKind {
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Centering>()
-            .add_systems(Startup, setup)
+        app.add_systems(Startup, setup)
             .init_resource::<OccupiedScreenSpace>()
             .init_resource::<InScreenTileRange>()
-            .init_resource::<CursorMode>()
+            .init_state::<CursorMode>()
             .add_systems(Startup, set_window_icon)
             .add_systems(
                 OnEnter(GameState::InGame),
                 (setup_cursor, set_scale_factor_to_occupied_screen_space),
             )
+            .add_observer(centering)
             .add_systems(
                 Update,
-                (centering, on_resize)
+                (on_resize)
                     .run_if(in_state(GameState::InGame))
                     .after(crate::manage_planet::ManagePlanetSystemSet)
                     .before(GameSystemSet::Draw),
@@ -152,20 +152,17 @@ fn set_scale_factor_to_occupied_screen_space(
 }
 
 fn mouse_event(
-    mut ew_cursor_action: MessageWriter<CursorAction>,
-    mut ew_centering: MessageWriter<Centering>,
-    window: Query<&Window, With<PrimaryWindow>>,
+    mut cmd: Commands,
+    window: Single<&Window, With<PrimaryWindow>>,
     mouse_button_input: Res<ButtonInput<MouseButton>>,
     camera_query: Query<(&Projection, &Transform)>,
     occupied_screen_space: Res<OccupiedScreenSpace>,
     hover_tile: Query<(&HoverTile, &Transform), Without<Projection>>,
     mut evr_scroll: MessageReader<bevy::input::mouse::MouseWheel>,
-    mut cursor_mode: ResMut<CursorMode>,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
+    current: Res<State<CursorMode>>,
     mut prev_tile_coords: Local<Option<Coords>>,
 ) {
-    let Ok(window) = window.single() else {
-        return;
-    };
     let pos = if let Some(pos) = window.cursor_position() {
         Vec2::new(pos.x, window.height() - pos.y)
     } else {
@@ -174,17 +171,15 @@ fn mouse_event(
 
     // Clear current selected tool
     if mouse_button_input.just_pressed(MouseButton::Right) {
-        *cursor_mode = CursorMode::Normal;
+        cursor_mode.set(CursorMode::Normal)
     }
 
     // Check covered by ui or not
-    if !occupied_screen_space.check(window.width(), window.height(), pos) {
-        if mouse_button_input.just_pressed(MouseButton::Left)
-            && !matches!(*cursor_mode, CursorMode::EditBiome(_))
-        {
-            *cursor_mode = CursorMode::Normal;
-        }
-        return;
+    if !occupied_screen_space.check(window.width(), window.height(), pos)
+        && mouse_button_input.just_pressed(MouseButton::Left)
+        && !matches!(**current, CursorMode::EditBiome(_))
+    {
+        cursor_mode.set(CursorMode::Normal);
     }
 
     // Centering
@@ -197,39 +192,35 @@ fn mouse_event(
 
         translation += d * camera_scale;
 
-        ew_centering.write(Centering::new(translation));
-        return;
+        cmd.trigger(Centering::new(translation));
     }
 
     // Zoom in or Zoom out
-    if let Some(ev) = evr_scroll.read().last() {
+    while let Some(scroll) = evr_scroll.read().last() {
         let translation = camera_query.single().unwrap().1.translation.xy();
-        if ev.y > 0.0 {
-            ew_centering.write(Centering::new(translation).scale(1));
-        } else {
-            ew_centering.write(Centering::new(translation).scale(-1));
+        if scroll.y > 0.0 {
+            cmd.trigger(Centering::new(translation).scale(1));
+        } else if scroll.y < -0.0 {
+            cmd.trigger(Centering::new(translation).scale(-1));
         }
-        return;
     }
 
     // Cursor action
     if !mouse_button_input.pressed(MouseButton::Left) {
         *prev_tile_coords = None;
-        return;
     }
 
     if let Some(coords) = hover_tile.single().unwrap().0.0 {
         if mouse_button_input.just_pressed(MouseButton::Left) {
-            ew_cursor_action.write(CursorAction {
+            cmd.trigger(CursorAction {
                 p: coords,
                 _drag: false,
             });
             *prev_tile_coords = Some(coords);
-            return;
         }
 
         if prev_tile_coords.is_some() && Some(coords) != *prev_tile_coords {
-            ew_cursor_action.write(CursorAction {
+            cmd.trigger(CursorAction {
                 p: coords,
                 _drag: true,
             });
@@ -239,97 +230,88 @@ fn mouse_event(
 }
 
 pub(crate) fn centering(
-    mut er_centering: MessageReader<Centering>,
+    on: On<Centering>,
     screen: Res<OccupiedScreenSpace>,
-    window: Query<&Window, With<PrimaryWindow>>,
+    window: Single<&Window, With<PrimaryWindow>>,
     mut in_screen_tile_range: ResMut<InScreenTileRange>,
     planet: Res<Planet>,
     mut camera_query: Query<(&mut Projection, &mut Transform)>,
     mut camera_scale_num: Local<i8>,
 ) {
-    let Ok(window) = window.single() else {
-        return;
+    if let Some(diff_scale) = on.event().1 {
+        *camera_scale_num = (*camera_scale_num + diff_scale).clamp(-1, 2);
+    }
+    let camera_scale = match *camera_scale_num {
+        -1 => 1.5,
+        0 => 1.0,
+        1 => 0.75,
+        2 => 0.5,
+        _ => unreachable!(),
     };
 
-    for e in er_centering.read() {
-        if let Some(diff_scale) = e.1 {
-            *camera_scale_num = (*camera_scale_num + diff_scale).clamp(-1, 2);
-        }
-        let camera_scale = match *camera_scale_num {
-            -1 => 1.5,
-            0 => 1.0,
-            1 => 0.75,
-            2 => 0.5,
-            _ => unreachable!(),
-        };
+    let camera = &mut camera_query.single_mut().unwrap();
+    *ortho_scale_mut(&mut camera.0) = camera_scale;
+    let cpos = &mut camera.1.translation;
+    let center = &on.event().0;
 
-        let camera = &mut camera_query.single_mut().unwrap();
-        *ortho_scale_mut(&mut camera.0) = camera_scale;
-        let cpos = &mut camera.1.translation;
-        let center = &e.0;
+    // Change camera position
+    if on.event().1.is_none() {
+        let width = TILE_SIZE * planet.map.sides().0 as f32;
+        let x = center.x;
+        cpos.x = x.rem_euclid(width);
+        cpos.y = center
+            .y
+            .clamp(-TILE_SIZE, (planet.map.sides().1 + 1) as f32 * TILE_SIZE);
 
-        // Change camera position
-        if e.1.is_none() {
-            let width = TILE_SIZE * planet.map.sides().0 as f32;
-            let x = center.x;
-            cpos.x = x.rem_euclid(width);
-            cpos.y = center
-                .y
-                .clamp(-TILE_SIZE, (planet.map.sides().1 + 1) as f32 * TILE_SIZE);
-
-            let space_adjust = Vec3::new(
-                (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-                (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
-                0.0,
-            ) / 2.0;
-            *cpos -= space_adjust;
-        }
-
-        if *camera_scale_num == 0 {
-            adjust_camera_pos(&mut cpos.x, &mut cpos.y, window.width(), window.height());
-        }
-
-        // Update in screen tile range
-        let tile_size = TILE_SIZE / camera_scale;
-        let x = cpos.x / camera_scale;
-        let y = cpos.y / camera_scale;
-        let x0 = ((x - window.width() / 2.0) / tile_size) as i32 - 1;
-        let y0 = ((y - window.height() / 2.0) / tile_size) as i32 - 1;
-        let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
-        let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
-        in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
-        let y0 = y0.clamp(0, planet.map.sides().1 as i32 - 1);
-        let y1 = y1.clamp(0, planet.map.sides().1 as i32 - 1);
-        in_screen_tile_range.from = Coords(x0, y0);
-        in_screen_tile_range.to = Coords(x1, y1);
+        let space_adjust = Vec3::new(
+            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+            0.0,
+        ) / 2.0;
+        *cpos -= space_adjust;
     }
+
+    if *camera_scale_num == 0 {
+        adjust_camera_pos(&mut cpos.x, &mut cpos.y, window.width(), window.height());
+    }
+
+    // Update in screen tile range
+    let tile_size = TILE_SIZE / camera_scale;
+    let x = cpos.x / camera_scale;
+    let y = cpos.y / camera_scale;
+    let x0 = ((x - window.width() / 2.0) / tile_size) as i32 - 1;
+    let y0 = ((y - window.height() / 2.0) / tile_size) as i32 - 1;
+    let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
+    let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
+    in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
+    let y0 = y0.clamp(0, planet.map.sides().1 as i32 - 1);
+    let y1 = y1.clamp(0, planet.map.sides().1 as i32 - 1);
+    in_screen_tile_range.from = Coords(x0, y0);
+    in_screen_tile_range.to = Coords(x1, y1);
 }
 
 fn update_hover_tile(
     mut commands: Commands,
-    window: Query<&Window, With<PrimaryWindow>>,
+    window: Single<&Window, With<PrimaryWindow>>,
     planet: Res<Planet>,
-    mut hover_tile: Query<
+    mut hover_tile: Single<
         (&mut HoverTile, &mut Transform, &mut Visibility, &mut Sprite),
         Without<Projection>,
     >,
     occupied_screen_space: Res<OccupiedScreenSpace>,
-    camera_query: Query<(&Projection, &Transform)>,
-    cursor_mode: Res<CursorMode>,
+    camera_query: Single<(&Projection, &Transform)>,
+    cursor_mode: Res<State<CursorMode>>,
     ui_assets: Res<UiAssets>,
     asset_server: Res<AssetServer>,
     mut color_entities: Local<Vec<Entity>>,
 ) {
-    let Ok(window) = window.single() else {
-        return;
-    };
     let cursor_pos = if let Some(pos) = window.cursor_position() {
         Vec2::new(pos.x, window.height() - pos.y)
     } else {
         return;
     };
 
-    let mut hover_tile = hover_tile.single_mut().unwrap();
+    let mut hover_tile = hover_tile.into_inner();
 
     // Check covered by ui or not
     if !occupied_screen_space.check(window.width(), window.height(), cursor_pos) {
@@ -338,7 +320,7 @@ fn update_hover_tile(
         return;
     }
 
-    let camera = camera_query.single().unwrap();
+    let camera = camera_query;
     let camera_scale = ortho_scale(camera.0);
     let camera_pos = camera.1.translation.xy();
 
@@ -376,7 +358,7 @@ fn update_hover_tile(
     if *hover_tile.2 == Visibility::Hidden {
         return;
     }
-    if matches!(*cursor_mode, CursorMode::Normal) {
+    if matches!(**cursor_mode, CursorMode::Normal) {
         return;
     }
 
@@ -455,29 +437,27 @@ impl OccupiedScreenSpace {
 }
 
 fn on_resize(
-    mut er: MessageReader<WindowResized>,
-    mut ew_centering: MessageWriter<Centering>,
-    camera_query: Query<(&Projection, &Transform)>,
+    mut resizes: MessageReader<WindowResized>,
+    mut cmd: Commands,
+    camera_query: Single<&Transform, With<Projection>>,
     screen: Res<OccupiedScreenSpace>,
 ) {
-    if er.read().last().is_none() {
-        return;
+    let transform = &camera_query.into_inner();
+    for e in resizes.read() {
+        let mut translation = transform.translation.xy();
+
+        let d = Vec2::new(
+            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+        ) / 2.0;
+        translation += d;
+        cmd.trigger(Centering::new(translation));
     }
-
-    let transform = camera_query.single().unwrap().1;
-    let mut translation = transform.translation.xy();
-
-    let d = Vec2::new(
-        (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-        (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
-    ) / 2.0;
-    translation += d;
-    ew_centering.write(Centering::new(translation));
 }
 
 fn keyboard_input(
+    mut cmd: Commands,
     keys: Res<ButtonInput<KeyCode>>,
-    mut ew_centering: MessageWriter<Centering>,
     mut wos: ResMut<WindowsOpenState>,
     mut speed: ResMut<GameSpeed>,
     camera_query: Query<(&Projection, &mut Transform)>,
@@ -557,7 +537,7 @@ fn keyboard_input(
             (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
         ) / 2.0;
         let new_center = camera_pos + space_adjust + Vec2::new(dx, dy) * conf.camera_move_speed;
-        ew_centering.write(Centering::new(new_center));
+        cmd.trigger(Centering::new(new_center));
     }
 }
 
