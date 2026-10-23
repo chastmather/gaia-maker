@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::{
     GameState, assets::SoundEffectSources, config::Config, manage_planet::ManagePlanetSystemSet,
-    planet::Planet,
+    planet::Civs,
 };
 
 const N_RETRY_CHOOSE_MUSIC: usize = 4;
@@ -155,7 +155,7 @@ fn check_planet_bgm(
     time: Res<Time<Real>>,
     list: Res<MusicList>,
     channel: Res<AudioChannel<MainTrack>>,
-    planet: Res<Planet>,
+    civs: Res<Civs>,
 ) {
     if bgm_state
         .instance
@@ -163,7 +163,7 @@ fn check_planet_bgm(
         .is_none_or(|instance| matches!(channel.state(instance), PlaybackState::Stopped))
     {
         for i in 0..N_RETRY_CHOOSE_MUSIC {
-            if let Some(item) = list.choose(&planet) {
+            if let Some(item) = list.choose(&civs) {
                 if item.path == bgm_state.path && i < N_RETRY_CHOOSE_MUSIC - 1 {
                     continue;
                 }
@@ -316,9 +316,9 @@ fn on_conf_change(
 }
 
 impl MusicList {
-    fn choose(&self, planet: &Planet) -> Option<&MusicItem> {
+    fn choose(&self, civs: &Civs) -> Option<&MusicItem> {
         use rand::distr::Distribution;
-        let kind_set = music_kind_set_by_planet_state(planet);
+        let kind_set = music_kind_set_by_planet_state(civs);
 
         let w = self.random_planet.iter().map(|item| {
             if kind_set.contains(&item.kind) {
@@ -332,21 +332,21 @@ impl MusicList {
     }
 }
 
-fn music_kind_set_by_planet_state(planet: &Planet) -> HashSet<MusicKind> {
+fn music_kind_set_by_planet_state(civs: &Civs) -> HashSet<MusicKind> {
     use crate::planet::*;
 
     let mut kind_list = HashSet::default();
     kind_list.insert(MusicKind::RandomPlanet);
     kind_list.insert(MusicKind::Uncivilized);
 
-    for civ in planet.civs.values() {
+    for civ in civs.iter() {
         if civ.total_pop > 0.0 {
             kind_list.remove(&MusicKind::Uncivilized);
         }
         if civ.total_pop > 1000.0 {
             kind_list.insert(MusicKind::Civilization);
         }
-        if civ.most_advanced_age >= CivilizationAge::Industrial && civ.total_pop > 10000.0 {
+        if civ.most_advanced_age >= Age::Industrial && civ.total_pop > 10000.0 {
             kind_list.insert(MusicKind::Industrial);
         }
     }
