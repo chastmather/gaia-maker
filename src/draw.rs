@@ -32,7 +32,7 @@ pub enum Overlay {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, AsRefStr, Default, EnumIter, SubStates)]
 #[strum(serialize_all = "kebab-case")]
 #[source (Overlay=Overlay::On)]
-pub enum OverlayLayerKind {
+pub enum DrawMapLayer {
     #[default]
     Height,
     AirTemperature,
@@ -70,7 +70,7 @@ impl Plugin for DrawPlugin {
         app.init_resource::<DisplayOpts>()
             .init_resource::<SeaLevel>()
             .init_state::<Overlay>()
-            .add_sub_state::<OverlayLayerKind>()
+            .add_sub_state::<DrawMapLayer>()
             .add_plugins((OverlayPlugin, bridge::PlanetBridgePlugin))
             .init_resource::<AnimationCounter>()
             .add_observer(TilePosition::attach)
@@ -90,7 +90,7 @@ impl Plugin for DrawPlugin {
                         resource_changed::<DisplayOpts>
                             .or_eager(resource_exists_and_changed::<Params>)
                             .or_eager(resource_changed::<SeaLevel>)
-                            .or_eager(state_changed::<OverlayLayerKind>)
+                            .or_eager(state_changed::<DrawMapLayer>)
                             .or_eager(state_changed::<Overlay>),
                     ),
                     AnimationCounter::advance.run_if(bevy::time::common_conditions::on_timer(
@@ -452,7 +452,7 @@ impl OverlayLayer {
         owners: Query<&ChildOf, With<Visual<Self>>>,
         tiles: Query<&Tile>,
         mut commands: Commands,
-        layer: Option<Res<State<OverlayLayerKind>>>,
+        layer: Option<Res<State<DrawMapLayer>>>,
         sea_level: Res<SeaLevel>,
         meshes: Res<TileMeshes>,
         colors: Res<ColorMaterials>,
@@ -655,7 +655,7 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
             } => {
                 let start = match kind {
                     VehicleKind::Ship => {
-                        if *age <= CivilizationAge::Iron {
+                        if *age <= Age::Iron {
                             0
                         } else {
                             4
@@ -675,7 +675,7 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
                 if tile.biome.is_sea() {
                     start += 2;
                 }
-                if *age >= CivilizationAge::Industrial {
+                if *age >= Age::Industrial {
                     start += 4;
                 }
                 AnimatedTexture {
