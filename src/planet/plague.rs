@@ -2,55 +2,48 @@ use arrayvec::ArrayVec;
 use geom::Coords;
 use rand::{RngExt, seq::IndexedRandom};
 
-use super::{Planet, Sim, defs::*};
+use super::*;
+use bevy::prelude::{Res, ResMut};
 
-pub fn cause_plague(planet: &mut Planet, _sim: &mut Sim, params: &Params, p: Coords) {
-    let plague_event: &mut PlagueEvent = 'a: {
-        for e in planet.events.in_progress_iter_mut() {
-            if let PlanetEvent::Plague(plague_event) = &mut e.event {
-                break 'a plague_event;
-            }
-        }
-        // Start new plague
-        let plague_event = PlagueEvent { i: 0, start_pos: p };
-        planet
-            .events
-            .start_event(PlanetEvent::Plague(plague_event), None);
-        for e in planet.events.in_progress_iter_mut() {
-            if let PlanetEvent::Plague(plague_event) = &mut e.event {
-                break 'a plague_event;
-            }
-        }
-        unreachable!();
-    };
-    let plague_params = &params.event.plague_list[plague_event.i as usize];
+pub fn cause_plague(planet: &mut Planet, params: &Params, p: Coords, events: &mut Events) {
+    let plague = events
+        .iter()
+        .find_map(|e| match e.event {
+            PlanetEvent::Plague(plague) => Some(plague),
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            let plague = PlagueEvent { i: 0, start_pos: p };
+            events.start_event(PlanetEvent::Plague(plague), None);
+            plague
+        });
+    let plague_params = &params.event.plague_list[plague.i];
     if let Some(Structure::Settlement(settlement)) = planet.map[p].structure {
         planet.map[p].tile_events.insert(TileEvent::Plague {
-            i: plague_event.i,
+            i: plague.i,
             cured: false,
             target_pop: f32::from(settlement.pop) * (1.0 - plague_params.lethality),
         });
     }
 }
 
-pub fn cause_plague_random(_planet: &mut Planet, _sim: &mut Sim, _params: &Params) {}
-
-/// Simutate plague, return true if the processing plague is completed
-pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
-    let elapsed_cycles = planet
-        .events
-        .in_progress_event_cycles(PlanetEventKind::Plague)
-        .next()
-        .unwrap();
-    let plague_event: &mut PlagueEvent = 'a: {
-        for e in planet.events.in_progress_iter_mut() {
-            if let PlanetEvent::Plague(plague_event) = &mut e.event {
-                break 'a plague_event;
-            }
-        }
-        unreachable!();
+/// Advance the active plague and retire it once no settlements are infected.
+pub fn sim_plague(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    let Some((plague_event, elapsed_cycles)) = events.iter().find_map(|e| match e.event {
+        PlanetEvent::Plague(plague) => Some((plague, e.progress)),
+        _ => None,
+    }) else {
+        return;
     };
-    let plague_params = &params.event.plague_list[plague_event.i as usize];
+    let plague_params = &params.event.plague_list[plague_event.i];
     let infection_enabled_by_cycles = elapsed_cycles <= plague_params.infection_limit_cycles;
     let mut count_infected = 0;
 
@@ -71,9 +64,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
             .find_mut(TileEventKind::Plague)
             .copied()
         else {
-            if settlement.age >= CivilizationAge::Industrial
-                && settlement.pop > pop_max_uninfected_settlement
-            {
+            if settlement.age >= Age::Industrial && settlement.pop > pop_max_uninfected_settlement {
                 pop_max_uninfected_settlement = settlement.pop;
                 p_pop_max_uninfected_settlement = Some(p);
             }
@@ -133,7 +124,7 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
         for p in planet.map.iter_idx() {
             planet.map[p].tile_events.remove(TileEventKind::Plague);
         }
-        true
+        events.retain(|e| e.event.kind() != PlanetEventKind::Plague);
     } else {
         // Spread to distant settlement
         if infection_enabled_by_cycles
@@ -151,6 +142,5 @@ pub fn sim_plague(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
                     * (1.0 - plague_params.lethality),
             });
         }
-        false
     }
 }
