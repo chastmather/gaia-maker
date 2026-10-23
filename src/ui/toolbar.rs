@@ -17,14 +17,14 @@ use crate::{
 use super::{UiTextures, WindowsOpenState, help::HelpItem, misc::label_with_icon};
 
 pub fn toolbar(
+    mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut cursor_mode: ResMut<CursorMode>,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     mut wos: ResMut<WindowsOpenState>,
     mut speed: ResMut<GameSpeed>,
-    (mut app_exit_events, mut ew_manage_planet, mut next_game_state): (
+    (mut app_exit_events, mut next_game_state): (
         MessageWriter<AppExit>,
-        MessageWriter<ManagePlanet>,
         ResMut<NextState<GameState>>,
     ),
     mut achievement_notification: ResMut<AchievementNotification>,
@@ -51,15 +51,12 @@ pub fn toolbar(
         .show(&mut viewport_ui, |ui| {
             ui.horizontal(|ui| {
                 toolbar_ui(
+                    &mut cmd,
                     ui,
-                    &mut cursor_mode,
+                    cursor_mode,
                     &mut wos,
                     &mut speed,
-                    (
-                        &mut app_exit_events,
-                        &mut ew_manage_planet,
-                        &mut next_game_state,
-                    ),
+                    (&mut app_exit_events, &mut next_game_state),
                     &textures,
                     (&planet, &resources),
                     &params,
@@ -81,15 +78,12 @@ pub fn toolbar(
 }
 
 fn toolbar_ui(
+    cmd: &mut Commands,
     ui: &mut egui::Ui,
-    cursor_mode: &mut CursorMode,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     wos: &mut WindowsOpenState,
     speed: &mut GameSpeed,
-    (app_exit_events, ew_manage_planet, next_game_state): (
-        &mut MessageWriter<AppExit>,
-        &mut MessageWriter<ManagePlanet>,
-        &mut NextState<GameState>,
-    ),
+    (app_exit_events, next_game_state): (&mut MessageWriter<AppExit>, &mut NextState<GameState>),
     textures: &UiTextures,
     (planet, resources): (&Planet, &Resources),
     params: &Params,
@@ -114,14 +108,7 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-game-menu"))
                 .ui(ui, |ui| {
-                    game_menu(
-                        ui,
-                        wos,
-                        app_exit_events,
-                        ew_manage_planet,
-                        next_game_state,
-                        se_player,
-                    );
+                    game_menu(cmd, ui, wos, app_exit_events, next_game_state, se_player);
                 })
                 .0
                 .clicked();
@@ -271,13 +258,13 @@ fn toolbar_ui(
 
 fn build_menu(
     ui: &mut egui::Ui,
-    cursor_mode: &mut CursorMode,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     textures: &UiTextures,
     params: &Params,
     se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("demolition")).clicked() {
-        *cursor_mode = CursorMode::Demolition;
+        cursor_mode.set(CursorMode::Demolition);
         ui.close();
         se_player.play("select-item");
     }
@@ -286,7 +273,7 @@ fn build_menu(
     for kind in StructureKind::iter().filter(|kind| kind.buildable_by_player()) {
         let response = ui.button(t!(kind));
         if response.clicked() {
-            *cursor_mode = CursorMode::Build(kind);
+            cursor_mode.set(CursorMode::Build(kind));
             ui.close();
             se_player.play("select-item");
         }
@@ -308,7 +295,7 @@ fn build_menu(
 
 fn action_menu(
     ui: &mut egui::Ui,
-    cursor_mode: &mut CursorMode,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     textures: &UiTextures,
     params: &Params,
     se_player: &mut SoundEffectPlayer,
@@ -318,7 +305,7 @@ fn action_menu(
     for &kind in params.event.tile_event_costs.keys() {
         let response = ui.button(t!(kind));
         if response.clicked() {
-            *cursor_mode = CursorMode::TileEvent(kind);
+            cursor_mode.set(CursorMode::TileEvent(kind));
             ui.close();
             se_player.play("select-item");
         }
@@ -341,7 +328,7 @@ fn action_menu(
 
     let response = ui.button(t!("civilize"));
     if response.clicked() {
-        *cursor_mode = CursorMode::Civilize;
+        cursor_mode.set(CursorMode::Civilize);
         ui.close();
         se_player.play("select-item");
     }
@@ -368,15 +355,15 @@ fn action_menu(
 }
 
 fn game_menu(
+    cmd: &mut Commands,
     ui: &mut egui::Ui,
     wos: &mut WindowsOpenState,
     app_exit_events: &mut MessageWriter<AppExit>,
-    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     next_game_state: &mut NextState<GameState>,
     se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("save")).clicked() {
-        ew_manage_planet.write(ManagePlanet::Save {
+        cmd.trigger(ManagePlanet::Save {
             auto: false,
             _new_name: None,
         });
