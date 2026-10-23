@@ -48,11 +48,8 @@ pub fn set_main_menu_state(mut command: Commands, params: Res<Params>) {
 }
 
 pub fn main_menu(
+    mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
-    (mut ew_manage_planet, mut er_manage_planet_error): (
-        MessageWriter<ManagePlanet>,
-        MessageReader<ManagePlanetError>,
-    ),
     params: Res<Params>,
     save_state: Res<SaveState>,
     mut conf: ResMut<Config>,
@@ -64,10 +61,6 @@ pub fn main_menu(
     random_name_list_map: Res<crate::text_assets::RandomNameListMap>,
     mut se_player: SoundEffectPlayer,
 ) {
-    if let Some(e) = er_manage_planet_error.read().next() {
-        state.mode = MainMenuMode::Error;
-        state.error = Some(e.clone());
-    }
     let mut logo_visibility = logo_visibility.single_mut().unwrap();
     *logo_visibility = Visibility::Hidden;
 
@@ -81,7 +74,7 @@ pub fn main_menu(
                 .resizable(false)
                 .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                        resume_ui(ui, &global_data, &mut ew_manage_planet, &save_state);
+                        resume_ui(&mut cmd, ui, &global_data, &save_state);
                         if ui.button(t!("new")).clicked() {
                             state.mode = MainMenuMode::NewPlanet;
                             se_player.play("window-open");
@@ -122,7 +115,7 @@ pub fn main_menu(
         MainMenuMode::Tutorial => {
             if let Some(cancelled) = super::saveload::check_save_limit(
                 egui_ctxs.ctx_mut().unwrap(),
-                &mut ew_manage_planet,
+                &mut cmd,
                 &save_state,
             ) {
                 if cancelled {
@@ -132,13 +125,13 @@ pub fn main_menu(
                 let mut start_params =
                     crate::planet::start_planet_to_start_params(TUTORIAL_PLANET, &params);
                 start_params.basics.name = t!(TUTORIAL_PLANET);
-                ew_manage_planet.write(ManagePlanet::New(start_params));
+                cmd.trigger(ManagePlanet::New(start_params));
             }
         }
         MainMenuMode::NewPlanet => {
             super::new_planet::new_planet(
+                &mut cmd,
                 &mut egui_ctxs,
-                ew_manage_planet,
                 &params,
                 &mut state,
                 &textures,
@@ -151,8 +144,8 @@ pub fn main_menu(
         MainMenuMode::Load => {
             let mut open_state = true;
             super::saveload::show_load_window(
+                &mut cmd,
                 egui_ctxs.ctx_mut().unwrap(),
-                &mut ew_manage_planet,
                 &mut open_state,
                 &save_state.current_save_sub_dir,
                 &mut se_player,
@@ -186,9 +179,9 @@ pub fn main_menu(
 }
 
 fn resume_ui(
+    cmd: &mut Commands,
     ui: &mut egui::Ui,
     global_data: &GlobalData,
-    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
     save_state: &SaveState,
 ) {
     if let Some((save_sub_dir, auto, n)) = &global_data.latest_save_dir_file {
@@ -197,7 +190,7 @@ fn resume_ui(
             return;
         }
         if ui.button(t!("resume")).clicked() {
-            ew_manage_planet.write(ManagePlanet::Load {
+            cmd.trigger(ManagePlanet::Load {
                 sub_dir_name: save_sub_dir.clone(),
                 auto: *auto,
                 n: *n,
