@@ -1,12 +1,14 @@
-use bevy::{diagnostic::DiagnosticsStore, prelude::*};
+use bevy::{diagnostic::DiagnosticsStore, ecs::system::SystemParam, prelude::*};
 use bevy_egui::{EguiContexts, egui};
 use geom::Coords;
 
 use crate::{
     audio::SoundEffectPlayer,
     config::Config,
-    draw::{Overlay, OverlayLayerKind},
-    planet::{Cost, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure, TileEvent},
+    draw::{Overlay, DrawMapLayer},
+    planet::{
+        Civs, Cost, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure, TileEvent,
+    },
     screen::{CursorMode, HoverTile, OccupiedScreenSpace},
     text::WithUnitDisplay,
 };
@@ -18,29 +20,41 @@ pub const TILE_INFO_INDICATOR_WIDTH: f32 = 196.0;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OverlaySelection {
     Off,
-    Layer(OverlayLayerKind),
+    Layer(DrawMapLayer),
+}
+
+#[derive(SystemParam)]
+pub struct IndicatorData<'w> {
+    planet: Res<'w, Planet>,
+    res: Res<'w, Resources>,
+    civs: Res<'w, Civs>,
+    textures: Res<'w, UiTextures>,
+    params: Res<'w, Params>,
+    conf: Res<'w, Config>,
 }
 
 pub fn indicators(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     overlay: Res<State<Overlay>>,
-    layer: Option<Res<State<OverlayLayerKind>>>,
+    layer: Option<Res<State<DrawMapLayer>>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
-    mut next_layer: ResMut<NextState<OverlayLayerKind>>,
+    mut next_layer: ResMut<NextState<DrawMapLayer>>,
     hover_tile: Query<&HoverTile>,
-    cursor_mode: Res<CursorMode>,
-    (planet, res, textures, params, conf): (
-        Res<Planet>,
-        Res<Resources>,
-        Res<UiTextures>,
-        Res<Params>,
-        Res<Config>,
-    ),
+    cursor_mode: Res<State<CursorMode>>,
+    data: IndicatorData,
     diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
     mut last_hover_tile: Local<Option<Coords>>,
 ) {
+    let IndicatorData {
+        planet,
+        res,
+        civs,
+        textures,
+        params,
+        conf,
+    } = data;
     let ctx = egui_ctxs.ctx_mut().unwrap();
     let visuals = &ctx.global_style().visuals;
     let frame = egui::Frame::default()
@@ -72,7 +86,15 @@ pub fn indicators(
         .frame(frame)
         .anchor(egui::Align2::RIGHT_TOP, [0.0, y])
         .show(ctx, |ui| {
-            tile_info_indicators(ui, p, &planet, &textures, &mut selected, &mut se_player);
+            tile_info_indicators(
+                ui,
+                p,
+                &planet,
+                &textures,
+                &mut selected,
+                &mut se_player,
+                &civs,
+            );
         })
         .unwrap()
         .response
@@ -90,7 +112,7 @@ pub fn indicators(
     y += rect.height();
 
     // Information about selected tool
-    if !matches!(*cursor_mode, CursorMode::Normal) {
+    if !matches!(**cursor_mode, CursorMode::Normal) {
         let rect = egui::Window::new("cursor-mode-indicator")
             .vscroll(false)
             .resizable(false)
@@ -247,6 +269,7 @@ pub fn tile_info_indicators(
     textures: &UiTextures,
     selection: &mut OverlaySelection,
     se_player: &mut SoundEffectPlayer,
+    civs: &Civs,
 ) {
     let tile = &planet.map[p];
     ui.horizontal(|ui| {
@@ -278,39 +301,39 @@ pub fn tile_info_indicators(
         format!("{:.1} Mt", tile.buried_carbon)
     };
 
-    let items: &[(OverlayLayerKind, &str, String, &str)] = &[
+    let items: &[(DrawMapLayer, &str, String, &str)] = &[
         (
-            OverlayLayerKind::Height,
+            DrawMapLayer::Height,
             "ui/icon-height",
             format!("{:.0} m", planet.height_above_sea_level(p)),
             "height",
         ),
         (
-            OverlayLayerKind::AirTemperature,
+            DrawMapLayer::AirTemperature,
             "ui/icon-air-temperature",
             format!("{:.1} °C", tile.temp - KELVIN_CELSIUS),
             "air-temperature",
         ),
         (
-            OverlayLayerKind::Rainfall,
+            DrawMapLayer::Rainfall,
             "ui/icon-rainfall",
             format!("{:.0} mm", tile.rainfall),
             "rainfall",
         ),
         (
-            OverlayLayerKind::Fertility,
+            DrawMapLayer::Fertility,
             "ui/icon-fertility",
             format!("{:.0} %", tile.fertility),
             "fertility",
         ),
         (
-            OverlayLayerKind::Biomass,
+            DrawMapLayer::Biomass,
             "ui/icon-biomass",
             format!("{:.1} kg/m²", tile.biomass),
             "biomass",
         ),
         (
-            OverlayLayerKind::BuriedCarbon,
+            DrawMapLayer::BuriedCarbon,
             "ui/icon-carbon",
             buried_carbon,
             "buried-carbon",
@@ -344,7 +367,7 @@ pub fn tile_info_indicators(
                 t!("settlement")
             };
             ui.label(format!("{} ({})", s, t!("age", settlement.age),));
-            ui.label(planet.civ_name(settlement.id));
+            ui.label(civs.name(settlement.id));
             ui.label(format!("{}: {:.1}", t!("population"), settlement.pop));
         }
         Some(structure) => {
@@ -374,7 +397,7 @@ pub fn tile_info_indicators(
                 }
             }
             TileEvent::Vehicle { id, .. } => {
-                ui.label(format!("{} ({})", t!("vehicle"), planet.civ_name(*id)));
+                ui.label(format!("{} ({})", t!("vehicle"), civs.name(*id)));
             }
             TileEvent::Decadence { cured, .. } => {
                 if !*cured {
@@ -388,7 +411,7 @@ pub fn tile_info_indicators(
                 ui.label(t!("nuclear-explosion"));
             }
             TileEvent::Troop { id, .. } => {
-                ui.label(format!("{} ({})", t!("troop"), planet.civ_name(*id)));
+                ui.label(format!("{} ({})", t!("troop"), civs.name(*id)));
             }
             TileEvent::Exodus { .. } => {
                 ui.label(t!("exodus"));
