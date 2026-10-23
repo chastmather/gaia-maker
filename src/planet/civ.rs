@@ -1,4 +1,7 @@
-use bevy::prelude::{Res, ResMut};
+use bevy::{
+    ecs::resource::Resource,
+    prelude::{Res, ResMut},
+};
 use std::sync::OnceLock;
 
 use arrayvec::ArrayVec;
@@ -8,23 +11,26 @@ use rand::{distr::Distribution, seq::IndexedRandom};
 
 use super::*;
 
-pub type Civs = fnv::FnvHashMap<AnimalId, Civilization>;
+#[derive(Resource, Clone, Debug, Deref, DerefMut, Default)]
+pub struct Civs(Vec<Civilization>);
 
 const SETTLEMENT_STATE_UPDATE_INTERVAL_CYCLES: u16 = 8;
 const SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES: u64 = 10;
 
-pub fn sim_civs(
+pub fn advance_settlements(
     mut planet: ResMut<Planet>,
     mut sim: ResMut<Sim>,
     mut cache: ResMut<CycleCache>,
     params: Res<Params>,
+    mut civs: ResMut<Civs>,
+    events: Res<Events>,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
     let cache = &mut *cache;
     let params = &*params;
-    let exodus_civ_id = planet.events.in_exodus_civ();
-
+    let civs = &mut *civs;
+    let exodus_civ_id = events.find_exodus();
     for pos in planet.map.iter_idx() {
         let Some(Structure::Settlement(mut settlement)) = planet.map[pos].structure else {
             continue;
@@ -48,6 +54,7 @@ pub fn sim_civs(
             &mut settlement,
             params,
             cr,
+            civs,
         );
 
         // Skip by exodus
@@ -74,45 +81,10 @@ pub fn sim_civs(
 
         // Tech exp
         if planet.cycles % params.sim.advance_tech_interval_cycles == 0 {
-            tech_exp(&mut settlement, planet, pos, params);
+            tech_exp(&mut settlement, planet, pos, params, civs);
         }
 
-        // Pop growth & decline
-        let civ_temp_bonus = params.sim.civ_temp_bonus[settlement.age];
-        let cap_animal =
-            super::animal::calc_cap_by_atmo_temp(planet, pos, animal_attr, params, civ_temp_bonus);
-        let cap =
-            params.sim.settlement_max_pop[settlement.age] * sim.planet_area_factor * cap_animal;
-        let cap = match settlement.state {
-            SettlementState::Growing => cap,
-            SettlementState::Stable => {
-                let fluct = params.sim.settlement_stable_pop_fluctuation;
-                settlement.pop.min(cap) * sim.rng.random_range((1.0 - fluct)..(1.0 + fluct))
-            }
-            SettlementState::Declining | SettlementState::Deserted => {
-                settlement.pop * params.sim.pop_factor_by_settlement_state[settlement.state]
-            }
-        };
-        let cap = cap.max(Population::from(1e-10));
-        let dn = params.sim.base_pop_growth_speed
-            * f32::from(settlement.pop)
-            * (1.0 - settlement.pop / cap);
-
-        let dn = if dn > 0.0 {
-            if !planet.map[pos].tile_events.has_blocker() {
-                let control = planet
-                    .civs
-                    .get(&animal_id)
-                    .map(|civ| civ.civ_control.pop_growth)
-                    .unwrap_or_default();
-                super::misc::apply_control_value(dn, 1.0, control)
-            } else {
-                0.0
-            }
-        } else {
-            dn
-        };
-        settlement.pop += Population::from(dn);
+        settlement.grow(planet, sim, params, animal_attr, pos, civs);
 
         // Settlement extinction
         if settlement.pop
@@ -127,7 +99,16 @@ pub fn sim_civs(
 
         // Settlement spreading
         if planet.cycles % params.sim.settlement_spread_interval_cycles == 0 {
-            spread_settlement(planet, sim, &*cache, pos, &settlement, params, animal_attr);
+            spread_settlement(
+                planet,
+                sim,
+                &*cache,
+                pos,
+                &settlement,
+                params,
+                animal_attr,
+                civs,
+            );
         }
 
         debug_assert!(settlement.pop > Population::default(), "{}", settlement.pop);
@@ -135,9 +116,16 @@ pub fn sim_civs(
         civ_sum_values.total_settlement[settlement.age as usize] += 1;
         civ_sum_values.total_pop += f64::from(settlement.pop);
     }
+}
 
-    super::civ_energy::consume_buried_carbon(planet, sim, params);
-
+pub fn update_civilizations(
+    mut planet: ResMut<Planet>,
+    sim: Res<Sim>,
+    mut civs: ResMut<Civs>,
+    events: Res<Events>,
+) {
+    let planet = &mut *planet;
+    let exodus_civ_id = events.find_exodus();
     for (id, sum_values) in sim.civ_sum.iter() {
         if let Some(exodus_civ_id) = exodus_civ_id
             && exodus_civ_id == id
@@ -148,26 +136,67 @@ pub fn sim_civs(
         if sum_values.total_settlement.iter().copied().sum::<usize>() == 0
             && sum_values.n_moving == 0
         {
-            let name = planet.civ_name(id);
-            if planet.civs.remove(&id).is_some() {
+            let name = civs.name(id);
+            if civs.iter().any(|c| c.id == id) {
+                civs.retain(|c| c.id != id);
                 planet
                     .reports
                     .append(planet.cycles, ReportContent::EventCivExtinct { id, name })
             }
             continue;
         }
-        let c = planet.civs.entry(id).or_default();
+        let c = civs.get_or_insert(id);
         c.total_settlement = sum_values.total_settlement;
         c.total_pop = sum_values.total_pop as f32;
         for (src, e) in sum_values.total_energy_consumption.iter().enumerate() {
             c.total_energy_consumption[src] = *e as f32;
         }
     }
+}
 
-    // Cause settlement random events
-    if exodus_civ_id.is_none() {
-        super::war::sim_settlement_str(planet, &*cache, params);
-        cause_random_events(planet, sim, &*cache, params);
+impl Settlement {
+    fn grow(
+        &mut self,
+        planet: &Planet,
+        sim: &mut Sim,
+        params: &Params,
+        animal_attr: &AnimalAttr,
+        p: Coords,
+        civs: &Civs,
+    ) {
+        // Pop growth & decline
+        let civ_temp_bonus = params.sim.civ_temp_bonus[self.age];
+        let cap_animal =
+            super::animal::calc_cap_by_atmo_temp(planet, p, animal_attr, params, civ_temp_bonus);
+        let cap = params.sim.settlement_max_pop[self.age] * sim.planet_area_factor * cap_animal;
+        let cap = match self.state {
+            SettlementState::Growing => cap,
+            SettlementState::Stable => {
+                let fluct = params.sim.settlement_stable_pop_fluctuation;
+                self.pop.min(cap) * sim.rng.random_range((1.0 - fluct)..(1.0 + fluct))
+            }
+            SettlementState::Declining | SettlementState::Deserted => {
+                self.pop * params.sim.pop_factor_by_settlement_state[self.state]
+            }
+        };
+        let cap = cap.max(Population::from(1e-10));
+        let dn = params.sim.base_pop_growth_speed * f32::from(self.pop) * (1.0 - self.pop / cap);
+
+        let dn = if dn > 0.0 {
+            if !planet.map[p].tile_events.has_blocker() {
+                let control = civs
+                    .iter()
+                    .find(|c| c.id == self.id)
+                    .map(|civ| civ.civ_control.pop_growth)
+                    .unwrap_or_default();
+                super::misc::apply_control_value(dn, 1.0, control)
+            } else {
+                0.0
+            }
+        } else {
+            dn
+        };
+        self.pop += Population::from(dn);
     }
 }
 
@@ -236,10 +265,11 @@ fn spread_settlement(
     settlement: &Settlement,
     params: &Params,
     animal_attr: &AnimalAttr,
+    civs: &Civs,
 ) {
-    let pop_growth_control = planet
-        .civs
-        .get(&settlement.id)
+    let pop_growth_control = civs
+        .iter()
+        .find(|c| c.id == settlement.id)
         .map(|civ| civ.civ_control.pop_growth)
         .unwrap_or_default();
     let normalized_pop =
@@ -293,10 +323,16 @@ fn spread_settlement(
 
 impl TileEvents {}
 
-fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params: &Params) {
+fn tech_exp(
+    settlement: &mut Settlement,
+    planet: &mut Planet,
+    p: Coords,
+    params: &Params,
+    civs: &mut Civs,
+) {
     let age = settlement.age;
     let normalized_pop = settlement.pop / params.sim.settlement_init_pop[age];
-    let civ = planet.civs.get_mut(&settlement.id).unwrap();
+    let civ = civs.iter_mut().find(|c| c.id == settlement.id).unwrap();
 
     let diff = if matches!(
         settlement.state,
@@ -330,7 +366,7 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
                 planet.cycles,
                 ReportContent::EventCivAdvance {
                     id: settlement.id,
-                    name: planet.civ_name(settlement.id),
+                    name: civs.name(settlement.id),
                     age: new_age,
                     pos: p,
                 },
@@ -345,30 +381,25 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
     }
 }
 
-fn cause_random_events(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
-    match planet.cycles % SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES {
-        1 => spawn_vehicles(planet, sim, params),
-        2 => super::plague::cause_plague_random(planet, sim, params),
-        3 => super::decadence::cause_decadence_random(planet, sim, params),
-        4 => super::war::cause_war_random(planet, sim, params),
-        _ => (),
-    }
-
-    super::war::spawn_troops(planet, sim, cache, params);
+pub fn random_event_turn<const TURN: u64>(planet: Res<Planet>, events: Res<Events>) -> bool {
+    events.find_exodus().is_none()
+        && planet.cycles % SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES == TURN
 }
 
-fn spawn_vehicles(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    let exodus_civ_id = planet.events.in_progress_iter().find_map(|e| {
-        if let EventInProgress {
-            event: PlanetEvent::Exodus(ExodusEvent { id }),
-            ..
-        } = e
-        {
-            Some(*id)
-        } else {
-            None
-        }
-    });
+pub fn no_exodus(events: Res<Events>) -> bool {
+    events.find_exodus().is_none()
+}
+
+pub fn spawn_vehicles(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    events: Res<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    let exodus_civ_id = events.find_exodus();
 
     for p in planet.map.iter_idx() {
         let Some(Structure::Settlement(settlement)) = planet.map[p].structure else {
@@ -404,13 +435,13 @@ fn spawn_vehicles(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                 }
             };
             if planet.map[p_adj].biome == Biome::Ocean && planet.map[p].biome.is_land() {
-                let kind = if settlement.age >= CivilizationAge::Atomic {
+                let kind = if settlement.age >= Age::Atomic {
                     if sim.rng.random_bool(0.4) {
                         VehicleKind::AirPlane
                     } else {
                         VehicleKind::Ship
                     }
-                } else if settlement.age >= CivilizationAge::Iron {
+                } else if settlement.age >= Age::Iron {
                     VehicleKind::Ship
                 } else {
                     continue;
@@ -422,7 +453,7 @@ fn spawn_vehicles(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                     direction: (dx, d.1 as _),
                     moved_counter: 0,
                 });
-            } else if settlement.age >= CivilizationAge::Atomic
+            } else if settlement.age >= Age::Atomic
                 && planet.map[p_adj].structure.is_none()
                 && sim.rng.random_bool(0.2)
             {
@@ -444,6 +475,7 @@ pub fn civilize_animal(
     pos: Coords,
     animal_id: AnimalId,
     manual: bool,
+    civs: &mut Civs,
 ) {
     if manual {
         planet.reports.append(
@@ -462,11 +494,11 @@ pub fn civilize_animal(
             },
         )
     }
-    planet.civs.insert(animal_id, Civilization::default());
+    civs.get_or_insert(animal_id);
     let settlement = Settlement {
         id: animal_id,
-        age: CivilizationAge::Stone,
-        pop: params.sim.settlement_init_pop[CivilizationAge::Stone],
+        age: Age::Stone,
+        pop: params.sim.settlement_init_pop[Age::Stone],
         ..Default::default()
     };
     for p in tile_geom::SpiralIter::new(pos).take(0xFF) {
@@ -518,7 +550,7 @@ impl Settlement {
 }
 
 pub fn civ_name(civs: &Civs, id: AnimalId) -> String {
-    if let Some(civ) = civs.get(&id) {
+    if let Some(civ) = civs.iter().find(|c| c.id == id) {
         if let Some(name) = &civ.name {
             name.into()
         } else {
@@ -529,14 +561,22 @@ pub fn civ_name(civs: &Civs, id: AnimalId) -> String {
     }
 }
 
-impl Planet {
-    pub fn civ_name(&self, id: AnimalId) -> String {
-        civ_name(&self.civs, id)
+impl Civs {
+    pub fn name(&self, id: AnimalId) -> String {
+        civ_name(self, id)
+    }
+
+    pub fn get_or_insert(&mut self, id: AnimalId) -> &mut Civilization {
+        let index = self.iter().position(|c| c.id == id).unwrap_or_else(|| {
+            self.push(Civilization::new(id));
+            self.len() - 1
+        });
+        &mut self[index]
     }
 }
 
 impl Civilization {
-    pub fn current_age(&self) -> CivilizationAge {
+    pub fn current_age(&self) -> Age {
         let max = self
             .total_settlement
             .iter()
@@ -544,6 +584,26 @@ impl Civilization {
             .map(|(age, n)| if *n > 0 { age } else { 0 })
             .max()
             .unwrap_or_default();
-        CivilizationAge::from_usize(max).unwrap_or_default()
+        Age::from_usize(max).unwrap_or_default()
+    }
+}
+
+impl Serialize for Civs {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.iter().map(|civ| (civ.id, civ)))
+    }
+}
+impl<'de> Deserialize<'de> for Civs {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = FnvHashMap::<AnimalId, Civilization>::deserialize(deserializer)?;
+        let mut civs: Vec<_> = map
+            .into_iter()
+            .map(|(id, mut civ)| {
+                civ.id = id;
+                civ
+            })
+            .collect();
+        civs.sort_by_key(|c| c.id);
+        Ok(Self(civs))
     }
 }
