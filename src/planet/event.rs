@@ -1,149 +1,84 @@
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::*;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Events {
-    in_progress: Vec<EventInProgress>,
-}
+#[derive(Clone, Debug, Default, Resource, Deref, DerefMut)]
+pub struct Events(Vec<EventInstance>);
 
 impl Events {
-    pub fn start_event(&mut self, event: PlanetEvent, duration: impl Into<Option<u64>>) {
-        self.in_progress.push(EventInProgress {
+    pub fn start_event(
+        &mut self,
+        event: PlanetEvent,
+        duration: impl Into<Option<u64>>,
+    ) -> EventInstance {
+        let event = EventInstance {
             event,
             duration: duration.into(),
             progress: 0,
-        });
+        };
+        self.0.push(event);
+        event
     }
 
-    pub fn in_progress_iter(&self) -> impl Iterator<Item = &EventInProgress> {
-        self.in_progress.iter()
+    pub fn filter_kind(&self, kind: PlanetEventKind) -> impl Iterator<Item = &EventInstance> {
+        self.0.iter().filter(move |e| e.event.kind() == kind)
     }
 
-    pub fn in_progress_iter_mut(&mut self) -> impl Iterator<Item = &mut EventInProgress> {
-        self.in_progress.iter_mut()
-    }
-
-    pub fn in_progress_event_cycles(&mut self, kind: PlanetEventKind) -> impl Iterator<Item = u64> {
-        self.in_progress.iter_mut().filter_map(move |e| {
-            if e.event.kind() == kind {
-                Some(e.progress)
-            } else {
-                None
+    pub fn in_war(&self, a: AnimalId, b: AnimalId) -> Option<WarEvent> {
+        self.iter().find_map(|e| match e.event {
+            PlanetEvent::War(war_event)
+                if !war_event.ceased && WarKind::interspecies(a, b) == war_event.kind =>
+            {
+                Some(war_event)
             }
+            _ => None,
         })
     }
 
-    pub fn in_war(&self, a: AnimalId, b: AnimalId) -> Option<usize> {
-        for e in self.in_progress_iter() {
-            if let PlanetEvent::War(war_event) = &e.event
-                && !war_event.ceased
-                && let WarKind::InterSpecies(id0, id1) = &war_event.kind
-                && ((*id0 == a && *id1 == b) || (*id0 == b && *id1 == a))
-            {
-                return Some(war_event.i);
-            }
-        }
-        None
-    }
-
-    pub fn in_exodus_civ(&self) -> Option<AnimalId> {
-        self.in_progress_iter().find_map(|e| {
-            if let EventInProgress {
-                event: PlanetEvent::Exodus(ExodusEvent { id }),
-                ..
-            } = e
-            {
-                Some(*id)
-            } else {
-                None
-            }
-        })
+    pub fn find_exodus(&self) -> Option<AnimalId> {
+        self.iter().find_map(|e| e.event.exodus().map(|e| e.id))
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct EventInProgress {
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EventInstance {
     pub event: PlanetEvent,
     pub progress: u64,
     pub duration: Option<u64>,
 }
 
-pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
-    let planet = &mut *planet;
-    let sim = &mut *sim;
-    let params = &*params;
-    let mut completed_events = Vec::new();
-    let mut plague_ended = false;
-    let mut exodus_ended = false;
-
-    let mut event_kind_list: Vec<_> = planet
-        .events
-        .in_progress
-        .iter()
-        .map(|e| e.event.kind())
-        .collect();
-    event_kind_list.sort();
-    event_kind_list.dedup();
-    for event_kind in event_kind_list {
-        match event_kind {
-            PlanetEventKind::Plague => {
-                plague_ended = super::plague::sim_plague(planet, sim, params);
-            }
-            PlanetEventKind::Decadence => {
-                super::decadence::sim_decadence(planet, sim, params);
-            }
-            PlanetEventKind::War => {
-                super::war::sim_war(planet, sim, params);
-            }
-            PlanetEventKind::Exodus => {
-                exodus_ended = super::exodus::sim_exodus(planet, sim, params);
-            }
-        }
+/// Age and expire events after their domain systems have run.
+pub fn finish_events(mut events: ResMut<Events>, sim: Res<Sim>) {
+    for event in events.iter_mut() {
+        event.progress += 1;
     }
-
-    for ein in &mut planet.events.in_progress {
-        ein.progress += 1;
-    }
-
-    if exodus_ended && let Some(id) = planet.events.in_exodus_civ() {
-        let name = planet.civ_name(id);
-        planet.reports.append(
-            planet.cycles,
-            ReportContent::EventExodusCompleted { id, name },
-        );
-        planet.civs.remove(&id);
-    }
-
-    planet.events.in_progress.retain(|ein| {
-        // Check the event is completed by the duration
-        if let Some(duration) = ein.duration
-            && ein.progress >= duration
-        {
-            completed_events.push(ein.event.clone());
-            return false;
-        }
-        // Check plague event is ended
-        if plague_ended && ein.event.kind() == PlanetEventKind::Plague {
-            return false;
-        }
-
-        // Check civil war is ended
-        if let PlanetEvent::War(WarEvent { i, kind, .. }) = &ein.event
-            && *kind == WarKind::CivilWar
-            && matches!(sim.war_counter.get(i), Some(0) | None)
+    events.retain(|event| {
+        if event
+            .duration
+            .is_some_and(|duration| event.progress >= duration)
         {
             return false;
         }
-
-        // Check exodus event is ended
-        if exodus_ended && ein.event.kind() == PlanetEventKind::Exodus {
-            return false;
-        }
-
-        true
+        !matches!(event.event, PlanetEvent::War(WarEvent { i, kind: WarKind::CivilWar, .. })
+            if matches!(sim.war_counter.get(&i), Some(0) | None))
     });
+}
 
-    super::exodus::cause_exodus(planet, sim, params);
+impl Serialize for Events {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Events", 1)?;
+        state.serialize_field("in_progress", &self.0)?;
+        state.end()
+    }
+}
+impl<'de> Deserialize<'de> for Events {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct SavedEvents {
+            in_progress: Vec<EventInstance>,
+        }
+        Ok(Self(SavedEvents::deserialize(deserializer)?.in_progress))
+    }
 }
