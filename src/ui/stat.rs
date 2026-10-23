@@ -30,6 +30,7 @@ pub fn stat_window(
     mut current_panel: Local<Panel>,
     mut current_civ_id: Local<Option<AnimalId>>,
     mut current_graph_item: Local<GraphItem>,
+    civs: Res<Civs>,
 ) {
     if !wos.stat {
         let rect = egui::Window::new("stat-expander")
@@ -92,10 +93,11 @@ pub fn stat_window(
                     &textures,
                     &planet,
                     save_state.save_file_metadata.debug_mode_enabled,
+                    &civs,
                 ),
                 Panel::Atmosphere => atmo_stat(ui, &textures, &planet, &params),
                 Panel::Civilization => {
-                    civ_stat(ui, &textures, &planet, &mut current_civ_id, &mut se_player)
+                    civ_stat(ui, &textures, &mut current_civ_id, &mut se_player, &civs)
                 }
                 Panel::History => history_stat(
                     ui,
@@ -119,6 +121,7 @@ fn planet_stat(
     textures: &UiTextures,
     planet: &Planet,
     debug_mode_enabled: bool,
+    civs: &Civs,
 ) {
     let grid = egui::Grid::new("table_planet")
         .striped(true)
@@ -171,7 +174,7 @@ fn planet_stat(
             .on_hover_text(&hover_text);
         ui.end_row();
 
-        let sum_pop: f32 = planet.civs.iter().map(|civ| civ.1.total_pop).sum();
+        let sum_pop: f32 = civs.iter().map(|civ| civ.total_pop).sum();
         let hover_text = t!("stat_item", "population");
         ui.image(textures.get("ui/icon-population"))
             .on_hover_text(&hover_text);
@@ -240,28 +243,28 @@ fn atmo_stat(ui: &mut egui::Ui, textures: &UiTextures, planet: &Planet, params: 
 fn civ_stat(
     ui: &mut egui::Ui,
     textures: &UiTextures,
-    planet: &Planet,
     current_civ_id: &mut Option<AnimalId>,
     se_player: &mut SoundEffectPlayer,
+    civs: &Civs,
 ) {
-    if planet.civs.is_empty() {
+    if civs.is_empty() {
         ui.label(t!("no-civilization"));
         *current_civ_id = None;
         return;
     }
 
-    let civ_ids: Vec<AnimalId> = planet.civs.keys().copied().collect();
+    let civ_ids: Vec<AnimalId> = civs.iter().map(|c| c.id).collect();
     if current_civ_id.is_none() {
         *current_civ_id = Some(civ_ids[0]);
     }
     let mut selected_civ_id = current_civ_id.unwrap();
 
     let response = egui::ComboBox::from_id_salt("select-civilization")
-        .selected_text(planet.civ_name(selected_civ_id))
+        .selected_text(civs.name(selected_civ_id))
         .show_ui(ui, |ui| {
             for &id in &civ_ids {
                 if ui
-                    .selectable_value(&mut selected_civ_id, id, planet.civ_name(id))
+                    .selectable_value(&mut selected_civ_id, id, civs.name(id))
                     .clicked()
                 {
                     se_player.play("select-item");
@@ -274,7 +277,7 @@ fn civ_stat(
     }
 
     *current_civ_id = Some(selected_civ_id);
-    let Some(c) = planet.civs.get(&selected_civ_id) else {
+    let Some(c) = civs.iter().find(|c| c.id == selected_civ_id) else {
         *current_civ_id = None;
         return;
     };
@@ -286,7 +289,7 @@ fn civ_stat(
     egui::Grid::new("table_cities")
         .min_col_width(16.0)
         .show(ui, |ui| {
-            for age in CivilizationAge::iter() {
+            for age in Age::iter() {
                 let help_item = HelpItem::CivilizationAges(age);
                 let hover_text = t!("help", help_item);
                 ui.image(textures.get(format!("ui/icon-age-{}", age.as_ref())))
