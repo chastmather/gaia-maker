@@ -1,21 +1,34 @@
+use bevy::prelude::{Res, ResMut};
 use rand::seq::IndexedRandom;
 
 use super::*;
 
+use itertools::*;
+
 const SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES: u64 = 3;
 const TROOP_STR_THRESHOLD: f32 = 0.01;
 
-pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn cause_war_random(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    civs: Res<Civs>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    let events = &mut *events;
     for p in planet.map.iter_idx() {
         let Some(Structure::Settlement(settlement)) = planet.map[p].structure else {
             continue;
         };
-        let aggressiveness = planet
-            .civs
-            .get(&settlement.id)
-            .map(|civ| civ.civ_control.aggressiveness)
+        let aggressiveness = civs
+            .iter()
+            .find_map(|civ| (civ.id == settlement.id).then_some(civ.civ_control.aggressiveness))
             .unwrap_or_default() as f32
             / 100.0;
+
         let a = if aggressiveness > 1.0 {
             aggressiveness * aggressiveness
         } else {
@@ -24,29 +37,27 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
         let prob = params.event.base_civil_war_prob.get() * a;
         if sim.rng.random_bool(prob as f64) {
-            start_civil_war(planet, sim, params, p, settlement);
+            start_civil_war(planet, sim, params, p, settlement, events);
         }
     }
 
-    for (id_a, id_b) in civ_combinations(&planet.civs) {
-        let civ0 = &planet.civs[&id_a];
-        let civ1 = &planet.civs[&id_b];
-        let age = civ0.current_age().max(civ1.current_age());
+    for [a, b] in civs.iter().array_combinations() {
+        let age = a.current_age().max(b.current_age());
 
-        let a0 = civ0.civ_control.aggressiveness as f64 / 100.0;
-        let a1 = civ1.civ_control.aggressiveness as f64 / 100.0;
-        let a = (a0 * a0 + a1 * a1).sqrt();
+        let a0 = a.civ_control.aggressiveness as f64 / 100.0;
+        let a1 = b.civ_control.aggressiveness as f64 / 100.0;
+        let sq = (a0 * a0 + a1 * a1).sqrt();
 
         if !sim
             .rng
-            .random_bool(params.event.inter_species_war_prob[age].get() * a)
+            .random_bool(params.event.inter_species_war_prob[age].get() * sq)
         {
             continue;
         }
-        if planet.events.in_progress_iter().any(|e| {
+        if events.iter().any(|e| {
             if let PlanetEvent::War(WarEvent { kind, .. }) = &e.event {
-                *kind == WarKind::InterSpecies(id_a, id_b)
-                    || *kind == WarKind::InterSpecies(id_b, id_a)
+                *kind == WarKind::InterSpecies(a.id, b.id)
+                    || *kind == WarKind::InterSpecies(b.id, a.id)
             } else {
                 false
             }
@@ -58,34 +69,32 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         let duration = sim.rng.sample(params.event.inter_species_war_interval_cycles)
             + params.event.inter_species_war_duration_cycles.end();
         let planet_event = WarEvent {
-            i: empty_war_id(planet),
-            kind: WarKind::InterSpecies(id_a, id_b),
+            i: empty_war_id(events),
+            kind: WarKind::InterSpecies(a.id, b.id),
             start_pos: None,
             ceased: false,
         };
-        planet
-            .events
-            .start_event(PlanetEvent::War(planet_event), duration);
+        events.start_event(PlanetEvent::War(planet_event), duration);
         sim.new_achievements.insert(Achievement::InterSpeciesWar);
         planet.reports.append(
             planet.cycles,
             ReportContent::EventInterSpeciesWar {
-                id_a,
-                id_b,
-                name_a: planet.civ_name(id_a),
-                name_b: planet.civ_name(id_b),
+                id_a: a.id,
+                id_b: b.id,
+                name_a: civs.name(a.id),
+                name_b: civs.name(b.id),
             },
         );
     }
 
-    if !planet.events.in_progress_iter().any(|e| {
-        if let PlanetEvent::War(WarEvent { kind, .. }) = &e.event {
-            *kind == WarKind::NuclearWar
+    if !events.iter().any(|e| {
+        if let PlanetEvent::War(WarEvent { kind, .. }) = e.event {
+            kind == WarKind::NuclearWar
         } else {
             false
         }
     }) {
-        for civ in planet.civs.values() {
+        for civ in civs.iter() {
             let aggressiveness = civ.civ_control.aggressiveness as f64 / 100.0;
             let a = if aggressiveness > 1.0 {
                 aggressiveness * aggressiveness
@@ -97,12 +106,12 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             if sim.rng.random_bool(prob) {
                 // Start nuclear war
                 let planet_event = WarEvent {
-                    i: empty_war_id(planet),
+                    i: empty_war_id(events),
                     kind: WarKind::NuclearWar,
                     start_pos: None,
                     ceased: false,
                 };
-                planet.events.start_event(
+                events.start_event(
                     PlanetEvent::War(planet_event),
                     params.event.nuclear_war_interval_cycles,
                 );
@@ -115,8 +124,17 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    if let Some((e, progress)) = planet.events.in_progress_iter_mut().find_map(|e| {
+pub fn sim_war(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    civs: Res<Civs>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    if let Some((e, progress)) = events.iter_mut().find_map(|e| {
         if let PlanetEvent::War(event) = &mut e.event {
             if event.kind == WarKind::NuclearWar && !event.ceased {
                 Some((event, e.progress))
@@ -136,7 +154,7 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                 continue;
             };
 
-            if settlement.age >= CivilizationAge::Industrial
+            if settlement.age >= Age::Industrial
                 && sim.rng.sample(params.event.nuclear_war_bomb_prob)
             {
                 planet.map[p].tile_events.insert(TileEvent::NuclearExplosion {
@@ -146,22 +164,16 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         }
     }
 
-    for (e, progress, id_a, id_b) in planet.events.in_progress_iter_mut().filter_map(|e| {
-        if let PlanetEvent::War(event) = &mut e.event {
-            if let WarKind::InterSpecies(id_a, id_b) = event.kind {
-                if !event.ceased {
-                    Some((event, e.progress, id_a, id_b))
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+    for (e, progress, id_a, id_b) in events.iter_mut().filter_map(|e| {
+        if let PlanetEvent::War(event) = &mut e.event
+            && let WarKind::InterSpecies(id_a, id_b) = event.kind
+        {
+            (!event.ceased).then_some((event, e.progress, id_a, id_b))
         } else {
             None
         }
     }) {
-        let extinct = !planet.civs.contains_key(&id_a) || !planet.civs.contains_key(&id_b);
+        let extinct = !civs.iter().any(|c| c.id == id_a) || !civs.iter().any(|c| c.id == id_b);
         if progress > params.event.inter_species_war_duration_cycles.start() || extinct {
             let prob = if progress > params.event.inter_species_war_duration_cycles.end() {
                 1.0
@@ -170,7 +182,7 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                     - params.event.inter_species_war_duration_cycles.start())
                     as f64
             };
-            if sim.rng.random_bool(prob) {
+            if extinct || sim.rng.random_bool(prob) {
                 e.ceased = true;
                 if !extinct {
                     planet.reports.append(
@@ -178,8 +190,8 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                         ReportContent::EventInterSpeciesWarCeased {
                             id_a,
                             id_b,
-                            name_a: super::civ::civ_name(&planet.civs, id_a),
-                            name_b: super::civ::civ_name(&planet.civs, id_b),
+                            name_a: super::civ::civ_name(&civs, id_a),
+                            name_b: super::civ::civ_name(&civs, id_b),
                         },
                     );
                 }
@@ -188,7 +200,10 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn sim_settlement_str(planet: &mut Planet, cache: &CycleCache, params: &Params) {
+pub fn sim_settlement_str(mut planet: ResMut<Planet>, cache: Res<CycleCache>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let cache = &*cache;
+    let params = &*params;
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 0 {
         return;
     }
@@ -206,7 +221,17 @@ pub fn sim_settlement_str(planet: &mut Planet, cache: &CycleCache, params: &Para
     }
 }
 
-pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
+pub fn spawn_troops(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+    events: Res<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let cache = &*cache;
+    let params = &*params;
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 1 {
         return;
     }
@@ -223,7 +248,7 @@ pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, para
             continue;
         }
 
-        if let Some(dest) = choose_target(planet, sim, p, settlement.id) {
+        if let Some(dest) = choose_target(planet, sim, p, settlement.id, &events) {
             let str = 0.5 * settlement.str;
             settlement.str = str;
             let tile = &mut planet.map[p];
@@ -239,7 +264,13 @@ pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, para
     }
 }
 
-fn choose_target(planet: &Planet, sim: &mut Sim, p: Coords, src_id: AnimalId) -> Option<Coords> {
+fn choose_target(
+    planet: &Planet,
+    sim: &mut Sim,
+    p: Coords,
+    src_id: AnimalId,
+    events: &Events,
+) -> Option<Coords> {
     let adj_iter = geom::CHEBYSHEV_DISTANCE_1_COORDS
         .iter()
         .chain(geom::CHEBYSHEV_DISTANCE_2_COORDS)
@@ -247,13 +278,13 @@ fn choose_target(planet: &Planet, sim: &mut Sim, p: Coords, src_id: AnimalId) ->
     for p_adj in adj_iter {
         if let Some(Structure::Settlement(Settlement { id, .. })) = &planet.map[p_adj].structure
             && src_id != *id
-            && planet.events.in_war(src_id, *id).is_some()
+            && events.in_war(src_id, *id).is_some()
         {
             return Some(p_adj);
         }
     }
 
-    if let Some(enemy_id) = get_enemies(&planet.events, src_id).choose(&mut sim.rng) {
+    if let Some(enemy_id) = get_enemies(events, src_id).choose(&mut sim.rng) {
         sim.war_target_settlements.get(enemy_id).map(|(_, p)| *p)
     } else {
         None
@@ -283,7 +314,7 @@ fn update_target_settlements(planet: &Planet, sim: &mut Sim, params: &Params) {
                 }
             }
         }
-        let pop_score = *pop / params.sim.settlement_max_pop[CivilizationAge::EarlySpace];
+        let pop_score = *pop / params.sim.settlement_max_pop[Age::EarlySpace];
         let score = energy_score + pop_score;
 
         sim.war_target_settlements
@@ -304,22 +335,23 @@ pub fn start_civil_war(
     params: &Params,
     p: Coords,
     settlement: Settlement,
+    events: &mut Events,
 ) {
-    let i = empty_war_id(planet);
+    let i = empty_war_id(events);
     let planet_event = WarEvent {
         i,
         kind: WarKind::CivilWar,
         start_pos: Some(p),
         ceased: false,
     };
-    planet.events.start_event(PlanetEvent::War(planet_event), None);
+    events.start_event(PlanetEvent::War(planet_event), None);
 
-    let region1 = if settlement.age >= CivilizationAge::Iron {
+    let region1 = if settlement.age >= Age::Iron {
         geom::CHEBYSHEV_DISTANCE_1_COORDS
     } else {
         &[]
     };
-    let region2 = if settlement.age >= CivilizationAge::Industrial && sim.rng.random_bool(0.5) {
+    let region2 = if settlement.age >= Age::Industrial && sim.rng.random_bool(0.5) {
         geom::CHEBYSHEV_DISTANCE_2_COORDS
     } else {
         &[]
@@ -346,7 +378,7 @@ pub fn start_civil_war(
     }
 }
 
-pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params, events: &Events) {
     let mut moved_troops = Vec::new();
 
     for p_prev in planet.map.iter_idx() {
@@ -363,7 +395,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         let d = direction(p_prev, dest, sim.size.0);
         if d.0 == 0 && d.1 == 0 {
             // Choose new target
-            if let Some(dest) = choose_target(planet, sim, p_prev, id) {
+            if let Some(dest) = choose_target(planet, sim, p_prev, id, events) {
                 moved_troops.push((p_prev, id, str, dest, age));
             }
         } else {
@@ -386,11 +418,10 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         });
 
         if let Some(Structure::Settlement(target_settlement)) = tile.structure {
-            let war_i = if troop_id != target_settlement.id {
-                planet.events.in_war(troop_id, target_settlement.id)
-            } else {
-                None
-            };
+            let war_i = (troop_id != target_settlement.id)
+                .then(|| events.in_war(troop_id, target_settlement.id))
+                .flatten();
+
             if let Some(war_i) = war_i {
                 if let Some(TileEvent::War {
                     i,
@@ -416,7 +447,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                     });
                 } else {
                     tile.tile_events.insert(TileEvent::War {
-                        i: war_i,
+                        i: war_i.i,
                         offence: troop_id,
                         offence_str: troop_str,
                     });
@@ -432,7 +463,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
                         } else {
                             (troop_id, *age, *dest, troop_str + *str)
                         }
-                    } else if planet.events.in_war(troop_id, *id).is_some() {
+                    } else if events.in_war(troop_id, *id).is_some() {
                         // Execute combat
                         let mut troop_str = troop_str;
                         let mut str = *str;
@@ -512,7 +543,7 @@ pub fn exec_combat_until_finish(defence_str: &mut f32, offence_str: &mut f32) {
 
 fn get_enemies(events: &Events, id: AnimalId) -> smallvec::SmallVec<[AnimalId; 2]> {
     let mut enemies = smallvec::SmallVec::new();
-    for e in events.in_progress_iter() {
+    for e in events.iter() {
         if let PlanetEvent::War(event) = &e.event
             && !event.ceased
         {
@@ -530,9 +561,9 @@ fn get_enemies(events: &Events, id: AnimalId) -> smallvec::SmallVec<[AnimalId; 2
     enemies
 }
 
-fn empty_war_id(planet: &Planet) -> usize {
+fn empty_war_id(events: &Events) -> usize {
     'i_loop: for a in 0.. {
-        for e in planet.events.in_progress_iter() {
+        for e in events.iter() {
             if let PlanetEvent::War(WarEvent { i, .. }) = &e.event
                 && *i == a
             {
@@ -542,16 +573,4 @@ fn empty_war_id(planet: &Planet) -> usize {
         return a;
     }
     unreachable!()
-}
-
-fn civ_combinations(map: &Civs) -> Vec<(AnimalId, AnimalId)> {
-    if map.len() < 2 {
-        return Vec::new();
-    }
-    let keys: Vec<_> = map.keys().copied().collect();
-    let n = keys.len();
-    let ref_keys = &keys;
-    (0..n)
-        .flat_map(|i| ((i + 1)..n).map(move |j| (ref_keys[i], ref_keys[j])))
-        .collect()
 }
