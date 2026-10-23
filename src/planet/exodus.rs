@@ -1,12 +1,20 @@
-use std::collections::HashMap;
+use bevy::prelude::{Res, ResMut};
 
 use super::*;
 
 const CAUSE_EXODUS_INTERVAL_CYCLES: u64 = 4;
 
-pub fn sim_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
-    let Some(id) = planet.events.in_exodus_civ() else {
-        return true;
+pub fn sim_exodus(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    mut civs: ResMut<Civs>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let Some(id) = events.find_exodus() else {
+        return;
     };
 
     let mut remaining_settlements = 0;
@@ -43,40 +51,35 @@ pub fn sim_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) -> bool {
 
     if remaining_settlements == 0 {
         delete_civ(planet, id);
-        true
-    } else {
-        false
+        planet.reports.append(
+            planet.cycles,
+            ReportContent::EventExodusCompleted {
+                id,
+                name: civs.name(id),
+            },
+        );
+        civs.retain(|c| c.id != id);
+        events.retain(|e| e.event.kind() != PlanetEventKind::Exodus);
     }
 }
 
-pub fn cause_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    if planet.cycles % CAUSE_EXODUS_INTERVAL_CYCLES != 0 {
-        return;
-    }
-
-    if planet
-        .civs
-        .values()
-        .all(|civ| civ.most_advanced_age < CivilizationAge::EarlySpace)
+pub fn cause_exodus(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    civs: Res<Civs>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    if planet.cycles % CAUSE_EXODUS_INTERVAL_CYCLES != 0
+        || civs.iter().all(|civ| civ.most_advanced_age < Age::EarlySpace)
     {
         return;
     }
 
-    let mut tech_level_sum: HashMap<AnimalId, (usize, f32)> = HashMap::default();
-
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {
-            continue;
-        };
-
-        if settlement.age == CivilizationAge::EarlySpace {
-            let e = tech_level_sum.entry(settlement.id).or_default();
-            e.0 += 1;
-            e.1 += settlement.tech_exp;
-        }
-    }
-
-    for event in planet.events.in_progress_iter() {
+    for event in events.iter() {
         if matches!(
             event.event,
             PlanetEvent::Decadence(_)
@@ -88,45 +91,56 @@ pub fn cause_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         }
     }
 
-    for (&id, civ) in &planet.civs {
-        let Some((n, tech_level_sum)) = tech_level_sum.remove(&id) else {
+    for civ in civs.iter() {
+        let id = civ.id;
+        let Some(average) = tech_avg(&planet.map, id) else {
             continue;
         };
-        let tech_level_average = tech_level_sum / n as f32;
 
-        if tech_level_average < params.event.exodus_tech_level_threshold
+        if average < params.event.exodus_tech_level_threshold
             || civ.total_pop < params.event.exodus_pop_threshold
         {
             continue;
         }
 
         let tech_control_weight = (civ.civ_control.tech_development as f32 / 100.0).powi(2);
+
         let nuclear_control = civ.civ_control.energy_weight[&EnergySource::Nuclear] as f32 / 100.0;
         let atomic_weight = if nuclear_control < 0.5 {
             0.0
         } else {
             nuclear_control.powi(2)
         };
-        let exodus_prob = params.event.base_exodus_prob.get()
+
+        let exodus_prob: f32 = params.event.base_exodus_prob.get()
             * tech_control_weight
             * atomic_weight
-            * (tech_level_average / params.event.exodus_tech_level_threshold)
+            * (average / params.event.exodus_tech_level_threshold)
             * (civ.total_pop / params.event.exodus_pop_threshold);
 
         if sim.rng.random_bool(exodus_prob.clamp(0.0, 1.0).into()) {
-            planet
-                .events
-                .start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
+            events.start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
             sim.new_achievements.insert(Achievement::Exodus);
             planet.reports.append(
                 planet.cycles,
                 ReportContent::EventExodus {
                     id,
-                    name: planet.civ_name(id),
+                    name: civs.name(id),
                 },
             );
         }
     }
+}
+
+fn tech_avg(map: &PlanetMap<Tile>, id: AnimalId) -> Option<f32> {
+    let (sum, count) = map
+        .iter()
+        .filter_map(|tile| match tile.structure {
+            Some(Structure::Settlement(s)) if s.id == id => Some(s.tech_exp),
+            _ => None,
+        })
+        .fold((0.0, 0), |(sum, count), exp| (sum + exp, count + 1));
+    (count > 0).then(|| sum / count as f32)
 }
 
 pub fn delete_civ(planet: &mut Planet, civ_id: AnimalId) {
