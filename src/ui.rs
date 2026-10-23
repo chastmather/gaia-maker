@@ -19,6 +19,8 @@ mod toolbar;
 mod tools_expander;
 mod tutorial;
 
+pub use map::MapLayer;
+
 use bevy::prelude::*;
 use bevy_egui::{
     EguiContexts, EguiPlugin, EguiPrimaryContextPass,
@@ -38,7 +40,7 @@ use crate::{
     assets::UiAssets,
     config::Config,
     gz::GunzipBin,
-    manage_planet::{ManagePlanetError, SwitchPlanet},
+    manage_planet::SwitchPlanet,
     planet::AnimalId,
     screen::{CursorMode, OccupiedScreenSpace},
 };
@@ -63,7 +65,6 @@ pub struct WindowsOpenState {
     pub preferences: bool,
     pub debug_tools: bool,
     pub dialogs: Vec<Dialog>,
-    pub error_popup: Option<ManagePlanetError>,
 }
 
 impl Default for WindowsOpenState {
@@ -82,7 +83,6 @@ impl Default for WindowsOpenState {
             preferences: false,
             debug_tools: false,
             dialogs: Vec::new(),
-            error_popup: None,
         }
     }
 }
@@ -149,15 +149,15 @@ impl Plugin for UiPlugin {
                     saveload::load_window,
                     tutorial::tutorial_popup,
                     achievements::achievements_window,
-                    dialogs::error_popup,
                     dialogs::dialogs,
                     preferences::preferences_window,
                     debug_tools::debug_tools_window,
-                    reset_window_open_state,
                 )
                     .run_if(in_state(GameState::InGame))
                     .in_set(UiWindowsSystemSet),
             )
+            .add_observer(reset_on_switch)
+            .add_observer(dialogs::error_popup)
             .add_systems(
                 EguiPrimaryContextPass,
                 hover_tile_tooltip::hover_tile_tooltip
@@ -338,13 +338,8 @@ fn bevy_image_to_egui_texture(
     )
 }
 
-pub fn reset_window_open_state(
-    mut wos: ResMut<WindowsOpenState>,
-    mut er_switch_planet: MessageReader<SwitchPlanet>,
-) {
-    if er_switch_planet.read().last().is_some() {
-        wos.dialogs.clear();
-    }
+pub fn reset_on_switch(_: On<SwitchPlanet>, mut wos: ResMut<WindowsOpenState>) {
+    wos.dialogs.clear()
 }
 
 fn check_windows_open_state(
