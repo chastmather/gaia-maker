@@ -36,7 +36,7 @@ pub mod save;
 
 pub use achievement::{ACHIEVEMENTS, Achievement, check_achievements};
 pub use atmo::Atmosphere;
-use civ::Civs;
+pub use civ::Civs;
 pub use defs::*;
 pub use event::*;
 pub use params::*;
@@ -46,7 +46,7 @@ pub use resources::*;
 pub use sim::{CoordsConverter, CycleCache, Sim};
 #[cfg(test)]
 pub(crate) use simulation::test_params;
-pub use simulation::{PlanetSimulation, PlanetStage, SimulationPlugin};
+pub use simulation::{PlanetRefresh, PlanetSimulation, PlanetStage, SimulationPlugin};
 pub use stat::{Record, Stat};
 pub use tile_event::TileEvents;
 pub use water::*;
@@ -119,12 +119,13 @@ pub struct Building {
     DerefMut,
     From,
     Index,
-    IndexMut
+    IndexMut,
+    Default
 )]
 #[serde(transparent)]
 pub struct PlanetMap<T>(Array2d<T>);
 
-impl<T> PlanetMap<T> {
+impl<T: Default> PlanetMap<T> {
     pub fn place(&mut self, p: Coords, new: T) {
         self[p] = new
     }
@@ -141,13 +142,11 @@ pub enum BuildingControlValue {
 pub struct Planet {
     pub cycles: u64,
     pub basics: Basics,
-    pub state: State,
+    pub state: PlanetState, //jesus
     pub map: PlanetMap<Tile>,
     pub atmo: Atmosphere,
     pub water: Water,
     pub space_buildings: FnvHashMap<SpaceBuilding, Building>,
-    pub events: Events,
-    pub civs: Civs,
     pub stat: Stat,
     pub reports: Reports,
 }
@@ -155,27 +154,6 @@ pub struct Planet {
 impl Planet {
     fn sides(&self) -> (usize, usize) {
         self.map.sides()
-    }
-
-    /// Update after user action without advance the cycle
-    pub fn update(
-        &mut self,
-        res: &mut Resources,
-        sim: &mut Sim,
-        cache: &mut CycleCache,
-        params: &Params,
-    ) {
-        // Variables need to initialize before simulation
-        res.reset_before_update();
-        self.reset_solar_multiplier();
-
-        civ_energy::update_civ_domain(self, sim, cache);
-        buildings::update(self, res, cache, params);
-
-        self.apply_solar_multiplier();
-
-        // Add gene point based on planet biomass
-        res.diff_gene_point = (self.stat.sum_biomass / params.sim.coef_gene_point_income).sqrt();
     }
 
     pub fn size(&self) -> usize {
