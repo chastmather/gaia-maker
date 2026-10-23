@@ -1,4 +1,6 @@
-use bevy::{ecs::world::FromWorld, prelude::MessageWriter};
+use bevy::
+    ecs::{system::Commands, world::FromWorld}
+;
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
 
@@ -46,8 +48,8 @@ impl NewPlanetState {
 }
 
 pub fn new_planet(
+    cmd: &mut Commands,
     egui_ctxs: &mut EguiContexts,
-    mut ew_manage_planet: MessageWriter<ManagePlanet>,
     params: &Params,
     state: &mut MainMenuState,
     textures: &UiTextures,
@@ -56,11 +58,9 @@ pub fn new_planet(
     save_state: &SaveState,
     se_player: &mut SoundEffectPlayer,
 ) {
-    if let Some(cancelled) = super::saveload::check_save_limit(
-        egui_ctxs.ctx_mut().unwrap(),
-        &mut ew_manage_planet,
-        save_state,
-    ) {
+    if let Some(cancelled) =
+        super::saveload::check_save_limit(egui_ctxs.ctx_mut().unwrap(), cmd, save_state)
+    {
         if cancelled {
             state.mode = MainMenuMode::Menu;
         }
@@ -162,18 +162,14 @@ pub fn new_planet(
                     )
                     .clicked()
                 {
-                    start(&mut ew_manage_planet, params, state);
+                    start(cmd, params, state);
                 }
             });
         })
         .unwrap();
 }
 
-fn start(
-    ew_manage_planet: &mut MessageWriter<ManagePlanet>,
-    params: &Params,
-    state: &MainMenuState,
-) {
+fn start(cmd: &mut Commands, params: &Params, state: &MainMenuState) {
     let mut start_params = match &state.new_planet.planet {
         NewPlanetKind::Id(id) => crate::planet::start_planet_to_start_params(id, params),
         NewPlanetKind::Custom => {
@@ -201,7 +197,7 @@ fn start(
 
     start_params.basics.name = state.new_planet.name.clone();
 
-    ew_manage_planet.write(ManagePlanet::New(start_params));
+    cmd.trigger(ManagePlanet::New(start_params));
 }
 
 fn planet_desc(ui: &mut egui::Ui, id: &str, params: &Params, textures: &UiTextures) {
