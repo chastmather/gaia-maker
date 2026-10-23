@@ -18,9 +18,8 @@ pub fn space_buildings_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
-    mut res: ResMut<Resources>,
-    mut sim: ResMut<Sim>,
-    mut cache: ResMut<CycleCache>,
+    res: Res<Resources>,
+    mut commands: Commands,
     window: bevy::prelude::Query<
         &mut bevy::window::Window,
         bevy::prelude::With<bevy::window::PrimaryWindow>,
@@ -63,12 +62,10 @@ pub fn space_buildings_window(
                             ui,
                             kind,
                             &mut planet,
-                            &mut res,
-                            &mut sim,
-                            &mut cache,
+                            &res,
+                            &mut commands,
                             &textures,
-                            &params,
-                            params.building_attrs(kind),
+                            (&params, params.building_attrs(kind)),
                             window_width,
                             &mut se_player,
                         );
@@ -86,12 +83,10 @@ pub fn buildng_row(
     ui: &mut egui::Ui,
     kind: SpaceBuilding,
     planet: &mut Planet,
-    res: &mut Resources,
-    sim: &mut Sim,
-    cache: &mut CycleCache,
+    res: &Resources,
+    commands: &mut Commands,
     textures: &UiTextures,
-    params: &Params,
-    attrs: &BuildingAttrs,
+    (params, attrs): (&Params, &BuildingAttrs),
     window_width: f32,
     se_player: &mut SoundEffectPlayer,
 ) {
@@ -132,7 +127,8 @@ pub fn buildng_row(
             ui.add_enabled(false, egui::Button::new("+1"))
                 .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
         } else if ui.button("+1").clicked() {
-            planet.build_space_building(kind, sim, cache, params, res);
+            commands.run_system_cached_with(SpaceBuilding::build, kind);
+            commands.run_schedule(PlanetRefresh);
             se_player.play("build-space");
         }
 
@@ -142,13 +138,8 @@ pub fn buildng_row(
                     .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
             } else if ui.button("+5").clicked() {
                 for _ in 0..5 {
-                    if attrs.buildable(res).is_continue()
-                        && build_max > planet.space_building(kind).n
-                    {
-                        planet.build_space_building(kind, sim, cache, params, res);
-                    } else {
-                        break;
-                    }
+                    commands.run_system_cached_with(SpaceBuilding::build, kind);
+                    commands.run_schedule(PlanetRefresh);
                 }
                 se_player.play("build-space");
             }
@@ -157,11 +148,13 @@ pub fn buildng_row(
         if attrs.power < 0.0 {
             if n > 0 {
                 if ui.button("-1").clicked() {
-                    planet.demolish_space_building(kind, 1, sim, cache, params, res);
+                    commands.run_system_cached_with(SpaceBuilding::demolish, (kind, 1));
+                    commands.run_schedule(PlanetRefresh);
                     se_player.play("demolish");
                 }
                 if build_max >= 5 && ui.button("-5").clicked() {
-                    planet.demolish_space_building(kind, 5, sim, cache, params, res);
+                    commands.run_system_cached_with(SpaceBuilding::demolish, (kind, 5));
+                    commands.run_schedule(PlanetRefresh);
                     se_player.play("demolish");
                 }
             } else {
@@ -182,6 +175,7 @@ pub fn buildng_row(
                 .add(egui::Slider::new(rate, -100..=100).suffix("%"))
                 .changed()
             {
+                commands.run_schedule(PlanetRefresh);
                 se_player.play_if_stopped("slider");
             }
         }
