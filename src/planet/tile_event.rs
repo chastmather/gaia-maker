@@ -53,6 +53,8 @@ pub fn advance(
     mut sim: ResMut<Sim>,
     cache: Res<CycleCache>,
     params: Res<Params>,
+    civs: Res<Civs>,
+    events: Res<Events>,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -197,8 +199,8 @@ pub fn advance(
         }
     }
 
-    advance_vehicle(planet, sim, cache, params);
-    super::war::advance_troops(planet, sim, params);
+    advance_vehicle(planet, sim, cache, params, &civs);
+    super::war::advance_troops(planet, sim, params, &events);
 }
 
 pub fn cause_tile_event(
@@ -207,6 +209,7 @@ pub fn cause_tile_event(
     kind: TileEventKind,
     sim: &mut Sim,
     params: &Params,
+    events: &mut Events,
 ) -> bool {
     let event = match kind {
         TileEventKind::Fire => {
@@ -226,7 +229,7 @@ pub fn cause_tile_event(
         },
         TileEventKind::Plague => {
             if let Some(Structure::Settlement(_)) = &mut planet.map[p].structure {
-                super::plague::cause_plague(planet, sim, params, p);
+                super::plague::cause_plague(planet, params, p, events);
             }
             return false;
         }
@@ -243,7 +246,13 @@ pub fn cause_tile_event(
     true
 }
 
-fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
+fn advance_vehicle(
+    planet: &mut Planet,
+    sim: &mut Sim,
+    cache: &CycleCache,
+    params: &Params,
+    civs: &Civs,
+) {
     let mut moved_vehicles = Vec::new();
     let moved_counter_max = planet.map.sides().0 as u16;
 
@@ -304,13 +313,13 @@ fn advance_vehicle(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, param
             // Build settlement if habitable
 
             // Check by pop growth control
-            let pop_growth_control = planet
-                .civs
-                .get(&id)
-                .map(|civ| civ.civ_control.pop_growth)
+            let pop_growth_control = civs
+                .iter()
+                .find_map(|civ| (civ.id == id).then_some(civ.civ_control.pop_growth))
                 .unwrap_or_default() as f64
                 / 100.0;
-            if sim.rng.random_bool((1.0 - pop_growth_control).clamp(0.0, 1.0)) {
+
+            if rand::rng().random_bool((1.0 - pop_growth_control).clamp(0.0, 1.0)) {
                 continue;
             }
 
