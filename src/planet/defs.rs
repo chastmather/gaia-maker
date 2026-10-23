@@ -8,7 +8,7 @@
 //! - enum spellings (`snake_case`, `kebab-case`, or variant names),
 //! - enum-indexed parameter tables, serialized as fixed-length tuples.
 //!
-//! Curves, probabilities, and sampling ranges validate during deserialization.
+//! PLCurves, probabilities, and sampling ranges validate during deserialization.
 //! Population remains a transparent scalar in assets and saves.
 //!
 //! RON does not encode float width; the target Rust type selects `f32` or `f64`.
@@ -27,9 +27,9 @@ use std::{
 
 use bevy::{
     ecs::{component::Component, resource::Resource, world::FromWorld},
-    prelude::{Deref, DerefMut},
+    prelude::*,
 };
-use derive_more::{From, Into};
+use derive_more::{From, Into, IsVariant};
 use fnv::FnvHashMap;
 use geom::Coords;
 use num_derive::FromPrimitive;
@@ -69,7 +69,7 @@ pub struct Basics {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
-pub struct State {
+pub struct PlanetState {
     solar_power: SolarPower,
     /// Biomass increase speed
     #[serde(default)]
@@ -95,7 +95,7 @@ impl Planet {
 
     pub fn forest_mut(&mut self) -> &mut i32 {
         let Self {
-            state: State {
+            state: PlanetState {
                 forestation_speed: num,
                 ..
             },
@@ -106,7 +106,7 @@ impl Planet {
 
     pub fn animal_evolution_mut(&mut self) -> &mut i32 {
         let Self {
-            state: State {
+            state: PlanetState {
                 animal_evolution: num,
                 ..
             },
@@ -117,7 +117,7 @@ impl Planet {
 
     pub fn civ_prob_mut(&mut self) -> &mut i32 {
         let Self {
-            state: State { civ_prob: num, .. },
+            state: PlanetState { civ_prob: num, .. },
             ..
         } = self;
         num
@@ -243,7 +243,7 @@ impl Planet {
     }
 }
 
-impl State {
+impl PlanetState {
     pub fn multiplier_add_assign(&mut self, val: impl Into<f32>) {
         self.solar_power.multiplier_add_assign(val.into())
     }
@@ -377,7 +377,7 @@ pub enum TileEvent {
     Vehicle {
         kind: VehicleKind,
         id: AnimalId,
-        age: CivilizationAge,
+        age: Age,
         direction: (i8, i8),
         moved_counter: u16,
     },
@@ -394,7 +394,7 @@ pub enum TileEvent {
     },
     Troop {
         id: AnimalId,
-        age: CivilizationAge,
+        age: Age,
         dest: Coords,
         str: f32,
     },
@@ -497,15 +497,23 @@ pub struct Animal {
     pub evo_exp: f32,
 }
 
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Civilization {
+    #[serde(skip)]
+    pub id: AnimalId,
     pub name: Option<String>,
-    pub most_advanced_age: CivilizationAge,
+    pub most_advanced_age: Age,
     pub total_pop: f32,
-    pub total_settlement: [usize; CivilizationAge::COUNT],
+    pub total_settlement: [usize; Age::COUNT],
     pub total_energy_consumption: [f32; EnergySource::COUNT],
     #[serde(default)]
     pub civ_control: CivControl,
+}
+
+impl Civilization {
+    pub fn new(id: AnimalId) -> Self {
+        Self { id, ..default() }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -530,7 +538,7 @@ impl Default for CivControl {
 #[derive(Clone, Copy, PartialEq, Default, Debug, Serialize, Deserialize)]
 pub struct Settlement {
     pub id: AnimalId,
-    pub age: CivilizationAge,
+    pub age: Age,
     pub pop: Population,
     pub tech_exp: f32,
     pub str: f32,
@@ -606,7 +614,7 @@ impl From<Population> for f64 {
 )]
 #[repr(usize)]
 #[strum(serialize_all = "kebab-case")]
-pub enum CivilizationAge {
+pub enum Age {
     #[default]
     Stone,
     Bronze,
@@ -650,21 +658,27 @@ where
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 #[derive(
-    Serialize_repr,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    Debug,
     Deserialize_repr,
-    AsRefStr,
-    FromPrimitive,
-    EnumCount,
+    Serialize_repr,
     PartialOrd,
-    FromRepr
+    Ord,
+    EnumCount,
+    FromPrimitive,
+    FromRepr,
+    AsRefStr
 )]
-#[strum(serialize_all = "kebab-case")]
 #[repr(u8)]
+#[strum(serialize_all = "kebab-case")]
 pub enum SettlementState {
     #[default]
-    Growing = 0,
+    Growing,
     Stable,
     Declining,
     Deserted,
@@ -799,7 +813,7 @@ pub enum BuildingEffect {
     AdjustSolarPower,
     RemoveAtmo {
         mass: f32,
-        efficiency_table: Curve,
+        efficiency_table: PLCurve,
     },
     SprayToAtmo {
         kind: GasKind,
@@ -829,9 +843,9 @@ pub enum BuildingEffect {
     },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, EnumDiscriminants)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, EnumDiscriminants, IsVariant)]
 #[strum_discriminants(name(PlanetEventKind))]
-#[strum_discriminants(derive(PartialOrd, Ord, Hash, Serialize, Deserialize, EnumIter, AsRefStr))]
+#[strum_discriminants(derive(PartialOrd, Ord, Hash, Serialize, Deserialize, EnumIter, AsRefStr,))]
 #[strum_discriminants(serde(rename_all = "snake_case"))]
 #[strum_discriminants(strum(serialize_all = "kebab-case"))]
 pub enum PlanetEvent {
@@ -842,26 +856,33 @@ pub enum PlanetEvent {
 }
 
 impl PlanetEvent {
+    pub fn exodus(&self) -> Option<ExodusEvent> {
+        match self {
+            PlanetEvent::Exodus(out) => Some(*out),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> PlanetEventKind {
         self.into()
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct PlagueEvent {
     pub i: usize,
     pub start_pos: Coords,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct DecadenceEvent {
     pub id: AnimalId,
     pub start_pos: Coords,
     pub remaining_cycles: i32,
-    pub age: CivilizationAge,
+    pub age: Age,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WarEvent {
     pub i: usize,
     pub kind: WarKind,
@@ -869,7 +890,7 @@ pub struct WarEvent {
     pub ceased: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum WarKind {
     CivilWar,
     InterCity,
@@ -877,7 +898,24 @@ pub enum WarKind {
     NuclearWar,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+impl WarKind {
+    pub fn interspecies(me: AnimalId, them: AnimalId) -> Self {
+        WarKind::InterSpecies(me, them)
+    }
+}
+
+impl PartialEq for WarKind {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::InterSpecies(l0, l1), Self::InterSpecies(r0, r1)) => {
+                l0 == r0 && l1 == r1 || l0 == r1 && l1 == r0
+            }
+            _ => core::mem::discriminant(self) == core::mem::discriminant(other),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ExodusEvent {
     pub id: AnimalId,
 }
@@ -973,7 +1011,7 @@ pub struct InitialBuriedCarbon {
 /// Simulation tuning from `sim` in `assets/planet.params.ron`.
 ///
 /// Probability wrappers retain the original f32/f64 precision. Enum tables
-/// accept only their domain key; curves own interpolation and validation.
+/// accept only their domain key; PLCurves own interpolation and validation.
 #[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SimParams {
@@ -993,7 +1031,7 @@ pub struct SimParams {
     /// Max thickness of deep sea layer [m]
     pub max_deep_sea_layer_thickness: f32,
     /// Latitude and averaged insolation table
-    pub latitude_insolation_table: Curve,
+    pub latitude_insolation_table: PLCurve,
     /// The ratio of tile air diffusion
     pub air_diffusion_factor: f32,
     /// The ratio of tile sea diffusion
@@ -1001,15 +1039,15 @@ pub struct SimParams {
     /// The number of loop of atmosphere heat transfer calculation
     pub n_loop_atmo_heat_calc: usize,
     /// Albedo by cloud table
-    pub cloud_albedo_table: Curve,
+    pub cloud_albedo_table: PLCurve,
     /// Aerosol remaining rate per one cycle
     pub aerosol_remaining_rate: f32,
     /// Aerosol to cloud table
-    pub aerosol_cloud_table: Curve,
+    pub aerosol_cloud_table: PLCurve,
     /// Greeh house effect table of CO2
-    pub co2_green_house_effect_table: Curve,
+    pub co2_green_house_effect_table: PLCurve,
     /// Greeh house effect table of cloud
-    pub cloud_green_house_effect_table: Curve,
+    pub cloud_green_house_effect_table: PLCurve,
     /// Greeh house effect decrease by height at 1atm
     pub green_house_effect_height_decrease: f32,
     /// The number of loop of vapor transfer calculation
@@ -1022,18 +1060,18 @@ pub struct SimParams {
     pub vapor_loss_ratio: f32,
     /// Vaporizaion from ocean tile - °C table
     #[serde_as(as = "CelsiusCurve")]
-    pub ocean_vaporization_table: Curve,
+    pub ocean_vaporization_table: PLCurve,
     /// Drying factors for humidity calculation (humidity = rainfall - factors.0 * (temperature + factors.1))
     pub drying_factors: (f32, f32),
     /// Max fertility table by temperature
     #[serde_as(as = "CelsiusCurve")]
-    pub temperature_fertility_table: Curve,
+    pub temperature_fertility_table: PLCurve,
     /// Max fertility table by humidity
-    pub humidity_fertility_table: Curve,
+    pub humidity_fertility_table: PLCurve,
     /// Max fertility table by nitrogen atm
-    pub nitrogen_fertility_table: Curve,
+    pub nitrogen_fertility_table: PLCurve,
     /// Fertility growth from biomass
-    pub fertility_growth_from_biomass_table: Curve,
+    pub fertility_growth_from_biomass_table: PLCurve,
     /// Base decrement value of fertility
     pub fertility_base_decrement: f32,
     /// Factor of fertility from adjacent tiles
@@ -1047,13 +1085,13 @@ pub struct SimParams {
     /// Nitrogen in soil per area [m2] each percent
     pub soil_nitrogen: f32,
     /// Max biomass by fertility
-    pub max_biomass_fertility_table: Curve,
+    pub max_biomass_fertility_table: PLCurve,
     /// Max biomass by humidity
-    pub max_biomass_humidity_table: Curve,
+    pub max_biomass_humidity_table: PLCurve,
     /// Max biomass by O2
-    pub max_biomass_factor_o2_table: Curve,
+    pub max_biomass_factor_o2_table: PLCurve,
     /// Max biomass by settlement population
-    pub max_biomass_pop_table: Curve,
+    pub max_biomass_pop_table: PLCurve,
     /// Max biomass by settlement population effect to adjacent tiles
     pub max_biomass_pop_adj_factor: f32,
     /// Base biomass increase speed
@@ -1063,15 +1101,15 @@ pub struct SimParams {
     /// The controllable ratio of biomass increase speed by forestation speed
     pub biomass_increase_speed_control_ratio: f32,
     /// Biomass growth speed factor by atm
-    pub biomass_growth_speed_atm_table: Curve,
+    pub biomass_growth_speed_atm_table: PLCurve,
     /// Biomass growth speed factor by CO2
-    pub biomass_growth_speed_co2_table: Curve,
+    pub biomass_growth_speed_co2_table: PLCurve,
     /// Biomass increase penalty by adjacent settlements
     pub biomass_increase_speed_factor_by_settlements: f32,
     /// Table of decreased biomass to buried carbon ratio by oxygen atm
-    pub biomass_to_buried_carbon_ratio_o2_table: Curve,
+    pub biomass_to_buried_carbon_ratio_o2_table: PLCurve,
     /// Table of decreased biomass to buried carbon ratio by carbon dioxide atm
-    pub biomass_to_buried_carbon_ratio_co2_table: Curve,
+    pub biomass_to_buried_carbon_ratio_co2_table: PLCurve,
     /// Sea biomass factor compared to land
     pub sea_biomass_factor: f32,
     /// Required thickness of ice for ice sheet [m]
@@ -1081,7 +1119,7 @@ pub struct SimParams {
     /// Ice melting speed [m/K]
     pub ice_melting_height_per_temp: f32,
     /// Table to calculate (rainfall - 0.1 * temp[°C]) -> ice thickness limit [m]
-    pub ice_thickness_limit_table: Curve,
+    pub ice_thickness_limit_table: PLCurve,
     /// Factor for adding ice height from rainfall [m/(rainfall)mm]
     pub fallen_snow_factor: f32,
     /// Biome transition probability before start simulation
@@ -1181,11 +1219,11 @@ pub struct SimParams {
     /// Required tech exp to evolve the age
     pub tech_exp_evolution: AgeThresholds,
     /// Rainfall to hydro energy source table [mm] - [GJ/m^2]
-    pub table_rainfall_hydro: Curve,
+    pub table_rainfall_hydro: PLCurve,
     /// Available geothermal ratio by civilization
     pub available_geothermal_ratio: f32,
     /// Solar constant to wind & solar energy source table [W/m^2] - [GJ/m^2]
-    pub table_solar_constant_wind_solar: Curve,
+    pub table_solar_constant_wind_solar: PLCurve,
     /// Threshold of buried carbon to be available as fossil fuel [Mt]
     pub buried_carbon_energy_threshold: f32,
     /// The number of tiles to mine fossil fuel
@@ -1207,9 +1245,9 @@ pub struct SimParams {
     /// Energy efficiency with high qualicty
     pub energy_high_efficiency: ByAge<ByEnergySource<f32>>,
     /// Biomass energy efficiency factor by density [kg/m^2] table
-    pub biomass_energy_efficiency_density_factor_table: Curve,
+    pub biomass_energy_efficiency_density_factor_table: PLCurve,
     /// Biomass energy efficiency factor by fertility [kg/m^2] table
-    pub biomass_energy_efficiency_sea_fertility_factor_table: Curve,
+    pub biomass_energy_efficiency_sea_fertility_factor_table: PLCurve,
     /// High efficiency energy limit by ratio to supply
     pub high_efficiency_limit_by_supply: ByEnergySource<f32>,
     /// High efficiency energy limit by ratio to demand
