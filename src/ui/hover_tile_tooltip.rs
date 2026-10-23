@@ -13,7 +13,7 @@ pub fn hover_tile_tooltip(
     mut egui_ctxs: EguiContexts,
     (res, textures, params, _conf): (Res<Resources>, Res<UiTextures>, Res<Params>, Res<Config>),
     window: Query<&Window, With<PrimaryWindow>>,
-    cursor_mode: Res<CursorMode>,
+    cursor_mode: Res<State<CursorMode>>,
     occupied_screen_space: Res<OccupiedScreenSpace>,
 ) {
     let window = window.single().unwrap();

@@ -5,18 +5,18 @@ use bevy_egui::{EguiContexts, egui};
 use compact_str::format_compact;
 
 #[derive(Debug)]
-pub struct State {
+pub(super) struct State {
     ordered_ids: Vec<AnimalId>,
     current: AnimalId,
     civ_default_name: String,
     civ_name: String,
 }
 
-pub fn animals_window(
+pub(super) fn animals_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
-    mut cursor_mode: ResMut<CursorMode>,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     planet: Res<Planet>,
     params: Res<Params>,
     textures: Res<UiTextures>,
@@ -59,7 +59,7 @@ pub fn animals_window(
                         &planet,
                         &params,
                         &textures,
-                        &mut cursor_mode,
+                        cursor_mode,
                         &mut se_player,
                     );
                 });
@@ -77,7 +77,7 @@ fn contents(
     _planet: &Planet,
     params: &Params,
     textures: &UiTextures,
-    cursor_mode: &mut CursorMode,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     se_player: &mut SoundEffectPlayer,
 ) {
     ui.horizontal(|ui| {
@@ -134,7 +134,7 @@ fn contents(
     ui.separator();
     ui.horizontal(|ui| {
         if ui.button(t!("spawn")).clicked() {
-            *cursor_mode = CursorMode::SpawnAnimal(state.current);
+            cursor_mode.set(CursorMode::SpawnAnimal(state.current));
             se_player.play("select-item");
         }
     });

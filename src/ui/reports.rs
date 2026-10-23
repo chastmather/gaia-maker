@@ -2,7 +2,6 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::{
-    audio::SoundEffectPlayer,
     manage_planet::SwitchPlanet,
     planet::{Planet, TILE_SIZE},
     screen::{Centering, OccupiedScreenSpace},
@@ -14,29 +13,19 @@ const DEFAULT_WINDOW_WIDTH: f32 = 220.0;
 const DEFAULT_WINDOW_HEIGHT: f32 = 105.0;
 
 pub fn reports_window(
+    _: On<SwitchPlanet>,
+    cmd: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
-    mut ew_centering: MessageWriter<Centering>,
     textures: Res<UiTextures>,
     planet: Res<Planet>,
-    mut se_player: SoundEffectPlayer,
-    mut er_switch_planet: MessageReader<SwitchPlanet>,
-    mut n_items_prev: Local<Option<usize>>,
+    // mut se_player: SoundEffectPlayer,
+    // mut n_items_prev: Local<Option<usize>>,
 ) {
-    if er_switch_planet.read().last().is_some() {
-        *n_items_prev = None;
-    }
-
-    let n_items = planet.reports.n_reports();
-    if let Some(n_items_prev) = &mut *n_items_prev {
-        if *n_items_prev < n_items {
-            se_player.play("report");
-            *n_items_prev = n_items;
-        }
-    } else {
-        *n_items_prev = Some(n_items);
-    }
+    // if er_switch_planet.read().last().is_some() {
+    //     *n_items_prev = None;
+    // }
 
     if !wos.reports {
         let rect = egui::Window::new("reports-expander")
@@ -85,7 +74,7 @@ pub fn reports_window(
             egui::ScrollArea::vertical()
                 .auto_shrink(egui::Vec2b::new(false, false))
                 .show(ui, |ui| {
-                    report_list(ui, &planet, &mut ew_centering);
+                    report_list(ui, &planet, cmd);
                 });
         })
         .unwrap()
@@ -94,11 +83,7 @@ pub fn reports_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-pub fn report_list(
-    ui: &mut egui::Ui,
-    planet: &Planet,
-    ew_centering: &mut MessageWriter<Centering>,
-) {
+pub fn report_list(ui: &mut egui::Ui, planet: &Planet, mut cmd: Commands) {
     for report in planet.reports.iter() {
         let (style, text) = report.text();
         ui.horizontal(|ui| {
@@ -106,7 +91,7 @@ pub fn report_list(
             ui.label(style.icon());
             if let Some(pos) = report.content.pos() {
                 if ui.link(text).clicked() {
-                    ew_centering.write(Centering::new(Vec2::new(
+                    cmd.trigger(Centering::new(Vec2::new(
                         pos.0 as f32 * TILE_SIZE,
                         pos.1 as f32 * TILE_SIZE,
                     )));

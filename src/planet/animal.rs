@@ -21,6 +21,7 @@ pub fn sim_animal(
     mut sim: ResMut<Sim>,
     cache: Res<CycleCache>,
     params: Res<Params>,
+    mut civs: ResMut<Civs>,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -32,7 +33,7 @@ pub fn sim_animal(
 
     for p in planet.map.iter_idx() {
         for size in AnimalSize::iter() {
-            process_each_animal(planet, sim, cache, p, size, params);
+            process_each_animal(planet, sim, cache, p, size, params, &mut civs);
         }
     }
 
@@ -57,6 +58,7 @@ fn process_each_animal(
     p: Coords,
     size: AnimalSize,
     params: &Params,
+    civs: &mut Civs,
 ) {
     let (animal_id, attr, n) = if let Some(ref mut animal) = planet.map[p].animal[size as usize] {
         (animal.id, &params.animals[&animal.id], animal.n)
@@ -162,10 +164,13 @@ fn process_each_animal(
             }
 
             return;
-        } else if sim.rng.random_bool(calc_civ_prob(planet, attr, params).into()) {
+        } else if sim
+            .rng
+            .random_bool(calc_civ_prob(planet, attr, params, civs).into())
+        {
             // Civilize
             if cache.domain[p].is_none() {
-                super::civ::civilize_animal(planet, params, p, animal_id, false);
+                super::civ::civilize_animal(planet, params, p, animal_id, false, civs);
             }
         }
     }
@@ -244,13 +249,13 @@ fn calc_cap(planet: &Planet, p: Coords, attr: &AnimalAttr, params: &Params) -> f
         * settlement_effect
 }
 
-fn calc_civ_prob(planet: &Planet, attr: &AnimalAttr, params: &Params) -> f32 {
+fn calc_civ_prob(planet: &Planet, attr: &AnimalAttr, params: &Params, civs: &Civs) -> f32 {
     if !crate::tutorial::CIVILIZEABLE.load(std::sync::atomic::Ordering::Relaxed) {
         return 0.0;
     }
 
     let mut existing_civ_factor = 1.0;
-    for civ in planet.civs.values() {
+    for civ in civs.iter() {
         existing_civ_factor *= params.sim.civ_prob_factor_by_existing_civs[civ.current_age()]
     }
 

@@ -5,7 +5,8 @@ use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 use crate::{
     audio::SoundEffectPlayer,
     planet::{
-        AnimalId, BuildingControlValue, Params, Planet, Requirement, SpaceBuilding, StructureKind,
+        AnimalId, BuildingControlValue, Civs, Params, Planet, PlanetRefresh, Requirement,
+        SpaceBuilding, StructureKind,
     },
     screen::OccupiedScreenSpace,
 };
@@ -23,6 +24,7 @@ pub enum Panel {
 }
 
 pub fn control_window(
+    mut commands: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
@@ -31,6 +33,7 @@ pub fn control_window(
     mut current_panel: Local<Panel>,
     mut current_civ_id: Local<Option<AnimalId>>,
     mut se_player: SoundEffectPlayer,
+    mut civs: ResMut<Civs>,
 ) {
     if !wos.control {
         return;
@@ -69,11 +72,18 @@ pub fn control_window(
             egui::ScrollArea::vertical()
                 .auto_shrink(egui::Vec2b::new(false, false))
                 .show(ui, |ui| match *current_panel {
-                    Panel::Planet => planet_control(ui, &textures, &mut planet, &mut se_player),
-                    Panel::Civilization => civ_control(
+                    Panel::Planet => planet_control(
                         ui,
                         &textures,
                         &mut planet,
+                        &mut se_player,
+                        &mut commands,
+                        &civs,
+                    ),
+                    Panel::Civilization => civ_control(
+                        ui,
+                        &textures,
+                        &mut civs,
                         &params,
                         &mut current_civ_id,
                         &mut se_player,
@@ -91,6 +101,8 @@ fn planet_control(
     textures: &UiTextures,
     planet: &mut Planet,
     se_player: &mut SoundEffectPlayer,
+    commands: &mut Commands,
+    civs: &Civs,
 ) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.spacing_mut().slider_width = SLIDER_WIDTH;
@@ -108,6 +120,7 @@ fn planet_control(
                 .add(egui::Slider::new(rate, -100..=100).suffix("%"))
                 .changed()
         {
+            commands.run_schedule(PlanetRefresh);
             se_player.play_if_stopped("slider");
         }
     } else {
@@ -128,7 +141,7 @@ fn planet_control(
         kind: StructureKind::FertilizationPlant,
         n: 1,
     };
-    if requirement.check(planet) {
+    if requirement.check(planet, civs) {
         if ui
             .add(egui::Slider::new(planet.forest_mut(), 0..=100).suffix("%"))
             .changed()
@@ -172,32 +185,27 @@ fn planet_control(
 fn civ_control(
     ui: &mut egui::Ui,
     textures: &UiTextures,
-    planet: &mut Planet,
+    civs: &mut Civs,
     params: &Params,
     current_civ_id: &mut Option<AnimalId>,
     se_player: &mut SoundEffectPlayer,
 ) {
     let x_tooltip = ui.response().rect.right_top().x + 3.0;
-
-    if planet.civs.is_empty() {
-        ui.label(t!("no-civilization"));
+    let Some(first) = civs.first() else {
         *current_civ_id = None;
+        ui.label(t!("no-civilization"));
         return;
-    }
+    };
+    let mut selected = current_civ_id
+        .filter(|id| civs.iter().any(|c| c.id == *id))
+        .unwrap_or(first.id);
     ui.spacing_mut().slider_width = SLIDER_WIDTH;
-
-    let civ_ids: Vec<AnimalId> = planet.civs.keys().copied().collect();
-    if current_civ_id.is_none() {
-        *current_civ_id = Some(civ_ids[0]);
-    }
-    let mut selected_civ_id = current_civ_id.unwrap();
-
     let response = egui::ComboBox::from_id_salt("select-civilization")
-        .selected_text(planet.civ_name(selected_civ_id))
+        .selected_text(civs.name(selected))
         .show_ui(ui, |ui| {
-            for &id in &civ_ids {
+            for civ in civs.iter() {
                 if ui
-                    .selectable_value(&mut selected_civ_id, id, planet.civ_name(id))
+                    .selectable_value(&mut selected, civ.id, civs.name(civ.id))
                     .clicked()
                 {
                     se_player.play("select-item");
@@ -208,13 +216,8 @@ fn civ_control(
     if response.clicked() {
         se_player.play("select-item");
     }
-
-    *current_civ_id = Some(selected_civ_id);
-    let Some(c) = planet.civs.get_mut(&selected_civ_id) else {
-        *current_civ_id = None;
-        return;
-    };
-    let civ_control = &mut c.civ_control;
+    *current_civ_id = Some(selected);
+    let civ_control = &mut civs.iter_mut().find(|c| c.id == selected).unwrap().civ_control;
 
     ui.separator();
 

@@ -142,9 +142,7 @@ impl Plugin for UiPlugin {
                     space_buildings::space_buildings_window,
                     animals::animals_window,
                     control::control_window,
-                    map::map_window,
                     stat::stat_window,
-                    reports::reports_window,
                     help::help_window,
                     saveload::load_window,
                     tutorial::tutorial_popup,
@@ -156,6 +154,8 @@ impl Plugin for UiPlugin {
                     .run_if(in_state(GameState::InGame))
                     .in_set(UiWindowsSystemSet),
             )
+            .add_observer(map::map_window)
+            .add_observer(reports::reports_window)
             .add_observer(reset_on_switch)
             .add_observer(dialogs::error_popup)
             .add_systems(

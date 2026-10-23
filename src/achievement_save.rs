@@ -79,6 +79,7 @@ fn check_periodic(
     mut unlocked_achievements: ResMut<UnlockedAchievements>,
     mut achievement_notification: ResMut<AchievementNotification>,
     mut sim: ResMut<Sim>,
+    civs: Res<crate::planet::Civs>,
     mut se_player: SoundEffectPlayer,
     time: Res<Time<Real>>,
 ) {
@@ -102,6 +103,7 @@ fn check_periodic(
         &mut new_achievements,
         &params,
         &sim,
+        &civs,
     );
 
     sim.new_achievements.extend(new_achievements);

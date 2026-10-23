@@ -28,46 +28,23 @@ arrayvec = { version = "0.7", features = ["serde"] }
 base64 = "0.23"
 # Expanded from Bevy's `2d` profile without `scene`/`picking`.
 # `custom_cursor` is omitted because it re-enables `bevy_picking`.
-bevy = {
-  version = "0.20.0",
-  default-features = false,
-  features = [
-    "default_app",
-    "default_font",
-    "2d_bevy_render",
-    "bevy_ui_render",
-    "bevy_winit",
-    "multi_threaded",
-    "std",
-    "wayland",
-    "webgl2",
-    "x11",
-  ]
-}
 bevy_asset_loader = "0.28"
+# bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", optional = true }
 bevy_common_assets = { version = "0.18", features = ["ron"] }
-bevy_egui = {
-  version = "0.43.1",
-  default-features = false,
-  features = [
-    "default_fonts",
-    "bevy_ui",
-    "manage_clipboard",
-    "render",
-  ]
-}
 bevy_kira_audio = { version = "0.27.1", default-features = false, features = ["ogg"] }
 byteorder = "1"
 bytes = "1.12.1"
 clap = { version = "4", features = ["derive"] }
 compact_str = { version = "0.10.0", features = ["serde"] }
 crossbeam = "0.8"
+derive_more = { version = "2.1.1", features = ["full", "into_iterator", "mul"] }
 dirs = "7"
 egui_extras = "0.36.2"
 egui_plot = "0.37"
 flate2 = "1"
 fnv = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+itertools = "0.15.0"
 log = "0.4"
 noise = "0.9"
 num-derive = "0.5.1"
@@ -84,12 +61,35 @@ serde_repr = "0.1"
 serde_with = "3.24.0"
 smallvec = { version = "1", features = ["serde"] }
 strum = { version = "0.28.0", features = ["derive"] }
+tile-geom = { path = "crates/tile-geom" }
 toml = "1"
 winit = { version = "0.30", default-features = false }
 
-bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", rev = "27be55a3f239c8635d9c2b7b71996755b6df589c", optional = true }
-derive_more = { version = "2.1.1", features = ["full", "into_iterator", "mul"] }
-tile-geom = { path = "crates/tile-geom" }
+[dependencies.bevy]
+version = "0.20.0"
+default-features = false
+features = [
+  "default_app",
+  "default_font",
+  "2d_bevy_render",
+  "bevy_ui_render",
+  "bevy_winit",
+  "multi_threaded",
+  "std",
+  "wayland",
+  "webgl2",
+  "x11",
+]
+
+[dependencies.bevy_egui]
+version = "0.43.1"
+default-features = false
+features = [
+  "default_fonts",
+  "bevy_ui",
+  "manage_clipboard",
+  "render",
+]
 
 [dev-dependencies]
 criterion = "0.8"
@@ -102,10 +102,10 @@ getrandom = { version = "0.4", features = ["wasm_js"] }  # For rand v0.9
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["Location", "Storage", "Window"] }
 
-[features]
-default = []
-asset_tar = ["dep:bevy_asset_tar"]
-deb = ["asset_tar"]
+# [features]
+# default = []
+# # asset_tar = ["dep:bevy_asset_tar"]
+# # deb = ["asset_tar"]
 
 [profile.dev]
 opt-level = 0
@@ -113,7 +113,7 @@ opt-level = 0
 [profile.release]
 strip = true
 
-[profile.profiling]
-inherits = "release"
-debug = true
-strip = false
+# [profile.profiling]
+# inherits = "release"
+# debug = true
+# strip = false

@@ -26,8 +26,8 @@ fn main() {
     std::fs::create_dir_all(dir).expect("cannot create benches/fixtures");
 
     for (id, start_params) in planets {
-        let (planet, res) = Planet::new(&start_params, &params);
-        let bytes = gaia_maker::planet::save::to_vec(&planet, &res)
+        let (planet, res, civs, events) = Planet::new(&start_params, &params);
+        let bytes = gaia_maker::planet::save::to_vec(&planet, &res, &civs, &events)
             .expect("cannot serialize planet fixture");
         let path = dir.join(format!("{id}.msgpack"));
         std::fs::write(&path, &bytes).expect("cannot write planet fixture");

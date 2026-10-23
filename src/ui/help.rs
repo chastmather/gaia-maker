@@ -5,8 +5,8 @@ use strum::{AsRefStr, EnumDiscriminants, EnumIter, IntoEnumIterator};
 use super::{UiTextures, WindowsOpenState, misc::label_with_icon};
 use crate::audio::SoundEffectPlayer;
 use crate::planet::{
-    Biome, BuildingAttrs, BuildingEffect, CivilizationAge, Cost, EnergySource, GasKind, Params,
-    SpaceBuilding, StructureKind, TileEventKind,
+    Age, Biome, BuildingAttrs, BuildingEffect, Cost, EnergySource, GasKind, Params, SpaceBuilding,
+    StructureKind, TileEventKind,
 };
 use crate::screen::OccupiedScreenSpace;
 use crate::text::WithUnitDisplay;
@@ -25,7 +25,7 @@ pub enum HelpItem {
     TileEvents(TileEventKind),
     Biomes(Biome),
     Atmosphere(GasKind),
-    CivilizationAges(CivilizationAge),
+    CivilizationAges(Age),
     EnergySources(EnergySource),
     Glossary(&'static str),
 }
@@ -40,12 +40,12 @@ impl AsRef<str> for HelpItem {
             HelpItem::Biomes(biome) => biome.as_ref(),
             HelpItem::Atmosphere(gas_kind) => gas_kind.as_ref(),
             HelpItem::CivilizationAges(age) => match age {
-                CivilizationAge::Stone => "age/stone",
-                CivilizationAge::Bronze => "age/bronze",
-                CivilizationAge::Iron => "age/iron",
-                CivilizationAge::Industrial => "age/industrial",
-                CivilizationAge::Atomic => "age/atomic",
-                CivilizationAge::EarlySpace => "age/early-space",
+                Age::Stone => "age/stone",
+                Age::Bronze => "age/bronze",
+                Age::Iron => "age/iron",
+                Age::Industrial => "age/industrial",
+                Age::Atomic => "age/atomic",
+                Age::EarlySpace => "age/early-space",
             },
             HelpItem::EnergySources(energy_source) => match energy_source {
                 EnergySource::Biomass => "energy_source/biomass",
@@ -119,9 +119,7 @@ static ITEM_LIST: LazyLock<BTreeMap<ItemGroup, Vec<HelpItem>>> = LazyLock::new(|
     );
     map.insert(
         ItemGroup::CivilizationAges,
-        CivilizationAge::iter()
-            .map(HelpItem::CivilizationAges)
-            .collect(),
+        Age::iter().map(HelpItem::CivilizationAges).collect(),
     );
     map.insert(
         ItemGroup::EnergySources,

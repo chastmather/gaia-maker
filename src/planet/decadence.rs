@@ -1,31 +1,39 @@
 use super::*;
 use arrayvec::ArrayVec;
+use bevy::prelude::{Res, ResMut};
 use geom::Coords;
 use rand::seq::IndexedRandom;
 use std::collections::HashMap;
 
 use super::{Planet, ReportContent, Sim, defs::*};
 
-pub fn cause_decadence_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    let events: HashMap<_, _> = planet
-        .events
-        .in_progress_iter()
-        .filter_map(|e| match &e.event {
-            PlanetEvent::Decadence(decadence) => Some((decadence.id, decadence.clone())),
-            _ => None,
-        })
-        .collect();
-
+pub fn cause_decadence_random(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    mut events: ResMut<Events>,
+    civs: Res<Civs>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     for p in planet.map.iter_idx() {
         let Some(Structure::Settlement(settlement)) = &mut planet.map[p].structure else {
             continue;
         };
-        if events.contains_key(&settlement.id) {
+        if events
+            .iter()
+            .any(|e| matches!(e.event, PlanetEvent::Decadence(d) if d.id == settlement.id))
+        {
             continue;
         }
-        let civ_age = planet.civs[&settlement.id].most_advanced_age;
+        let civ_age = civs
+            .iter()
+            .find(|c| c.id == settlement.id)
+            .unwrap()
+            .most_advanced_age;
 
-        if civ_age < CivilizationAge::Iron {
+        if civ_age < Age::Iron {
             continue;
         }
 
@@ -39,7 +47,7 @@ pub fn cause_decadence_random(planet: &mut Planet, sim: &mut Sim, params: &Param
                 > params.sim.settlement_max_pop[civ_age] * params.event.decadence_pop_threshold
             && decadence_roll(sim, params)
         {
-            cause_decadence(planet, sim, params, p);
+            cause_decadence(planet, sim, params, p, &mut events, &civs);
         }
     }
 }
@@ -48,7 +56,14 @@ fn decadence_roll(sim: &mut Sim, params: &Params) -> bool {
     sim.rng.sample(params.event.decadence_prob)
 }
 
-pub fn cause_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params, p: Coords) {
+pub fn cause_decadence(
+    planet: &mut Planet,
+    sim: &mut Sim,
+    params: &Params,
+    p: Coords,
+    events: &mut Events,
+    civs: &Civs,
+) {
     let Some(Structure::Settlement(settlement)) = planet.map[p].structure else {
         return;
     };
@@ -59,10 +74,10 @@ pub fn cause_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params, p: C
     let remaining_cycles = sim.rng.sample(params.event.decadence_cycles);
     let duration = remaining_cycles + sim.rng.sample(params.event.decadence_interval_cycles);
 
-    planet.events.start_event(
+    events.start_event(
         PlanetEvent::Decadence(DecadenceEvent {
-            id: settlement.id,
             start_pos: p,
+            id: settlement.id,
             age: settlement.age,
             remaining_cycles: remaining_cycles as i32,
         }),
@@ -71,21 +86,28 @@ pub fn cause_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params, p: C
     planet.reports.append(
         planet.cycles,
         ReportContent::EventCivDecadence {
-            id: settlement.id,
-            name: planet.civ_name(settlement.id),
             pos: p,
+            id: settlement.id,
+            name: civs.name(settlement.id),
         },
     );
 }
 
-pub fn sim_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    let events: HashMap<_, _> = planet
-        .events
-        .in_progress_iter_mut()
+pub fn sim_decadence(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    mut events: ResMut<Events>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
+    let events: HashMap<_, _> = events
+        .iter_mut()
         .filter_map(|e| match &mut e.event {
             PlanetEvent::Decadence(decadence) => {
                 decadence.remaining_cycles -= 1;
-                Some((decadence.id, decadence.clone()))
+                Some((decadence.id, *decadence))
             }
             _ => None,
         })
@@ -105,11 +127,15 @@ pub fn sim_decadence(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             let Some(Structure::Settlement(settlement)) = &mut tile.structure else {
                 continue;
             };
-            let DecadenceEvent {
+            let Some(&DecadenceEvent {
                 remaining_cycles,
                 age,
                 ..
-            } = events[&settlement.id];
+            }) = events.get(&settlement.id)
+            else {
+                tile.tile_events.remove(TileEventKind::Decadence);
+                continue;
+            };
 
             if remaining_cycles <= 0 {
                 tile.tile_events.remove(TileEventKind::Decadence);

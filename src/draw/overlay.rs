@@ -3,7 +3,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{MaterialExtension2d, SpriteMaterialPlugin};
 
-use super::{Overlay, OverlayLayerKind};
+use super::{DrawMapLayer, Overlay};
 use crate::planet::{Biome, Params, Tile};
 
 #[derive(Clone, Copy, Debug)]
@@ -75,16 +75,17 @@ impl ColorMaterials {
         &self,
         tile: &Tile,
         sea_level: f32,
-        kind: OverlayLayerKind,
+        kind: DrawMapLayer,
         params: &Params,
     ) -> &(Color, Handle<ColorMaterial>) {
         match kind {
-            OverlayLayerKind::AirTemperature => self.air_temp_color(tile),
-            OverlayLayerKind::Rainfall => self.rainfall_color(tile),
-            OverlayLayerKind::Height => self.height_color(tile, sea_level),
-            OverlayLayerKind::Fertility => self.fertility_color(tile),
-            OverlayLayerKind::Biomass => self.biomass_color(tile),
-            OverlayLayerKind::BuriedCarbon => self.carbon_color(tile, params),
+            DrawMapLayer::AirTemperature => self.air_temp_color(tile),
+            DrawMapLayer::Rainfall => self.rainfall_color(tile),
+            DrawMapLayer::Height => self.height_color(tile, sea_level),
+            DrawMapLayer::Fertility => self.fertility_color(tile),
+            DrawMapLayer::Biomass => self.biomass_color(tile),
+            DrawMapLayer::BuriedCarbon => self.carbon_color(tile, params),
+            _ => unreachable!("need to clean up those duplicate uses of layer enums"),
         }
     }
 
@@ -154,19 +155,13 @@ impl ColorMaterials {
         &self,
         tile: &Tile,
         sea_level: f32,
-        kind: OverlayLayerKind,
+        kind: DrawMapLayer,
         params: &Params,
     ) -> Handle<ColorMaterial> {
         self.get(tile, sea_level, kind, params).1.clone()
     }
 
-    pub fn get_rgb(
-        &self,
-        tile: &Tile,
-        sea_level: f32,
-        kind: OverlayLayerKind,
-        params: &Params,
-    ) -> [u8; 3] {
+    pub fn get_rgb(&self, tile: &Tile, sea_level: f32, kind: DrawMapLayer, params: &Params) -> [u8; 3] {
         let color: Srgba = self.get(tile, sea_level, kind, params).0.into();
 
         [

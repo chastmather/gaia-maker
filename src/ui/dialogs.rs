@@ -5,15 +5,17 @@ use super::{Dialog, OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
     manage_planet::ManagePlanetError,
-    planet::{Params, Planet, Resources},
+    planet::{Params, Planet, PlanetRefresh, Resources},
 };
 
 pub fn dialogs(
+    mut commands: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
     mut res: ResMut<Resources>,
+    mut civs: ResMut<crate::planet::Civs>,
     params: Res<Params>,
     mut se_player: SoundEffectPlayer,
 ) {
@@ -33,7 +35,8 @@ pub fn dialogs(
             ui.label(t!("animal", id));
             ui.separator();
             if ui.button(t!("ok")).clicked() {
-                planet.civilize_animal(*p, *id, &params, &mut res);
+                planet.civilize_animal(*p, *id, &params, &mut res, &mut civs);
+                commands.run_schedule(PlanetRefresh);
                 close = true;
                 se_player.play_with_priority("civilize", true);
             }
@@ -50,36 +53,22 @@ pub fn dialogs(
 }
 
 pub fn error_popup(
+    on: On<ManagePlanetError>,
     mut egui_ctxs: EguiContexts,
-    mut er_manage_planet_error: MessageReader<ManagePlanetError>,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut wos: ResMut<WindowsOpenState>,
 ) {
-    if wos.error_popup.is_none()
-        && let Some(e) = er_manage_planet_error.read().next()
-    {
-        wos.error_popup = Some(e.clone());
-    }
-    let Some(e) = &wos.error_popup else {
-        return;
-    };
-
     occupied_screen_space.opening_modal = true;
 
-    let mut close = false;
     egui::Modal::new("error_popup".into()).show(egui_ctxs.ctx_mut().unwrap(), |ui| {
         ui.vertical_centered(|ui| {
-            ui_management_planet_error(ui, e);
+            ui_management_planet_error(ui, on.event());
             ui.separator();
             if ui.button(t!("close")).clicked() {
-                close = true;
+                occupied_screen_space.opening_modal = false;
+                ui.close()
             }
         });
     });
-
-    if close {
-        wos.error_popup = None;
-    }
 }
 
 pub fn ui_management_planet_error(ui: &mut egui::Ui, e: &ManagePlanetError) {

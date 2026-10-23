@@ -41,7 +41,7 @@ fn test_app() -> App {
     app.update();
 
     let params = test_params();
-    let (mut planet, res) = Planet::new(&params.default_start_params, &params);
+    let (mut planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
     for tile in planet.map.iter_mut() {
         *tile = Tile::default();
     }
@@ -83,6 +83,8 @@ fn test_app() -> App {
     ))
     .insert_resource(params)
     .insert_resource(res)
+    .insert_resource(civs)
+    .insert_resource(events)
     .insert_resource(planet);
     app
 }
@@ -113,13 +115,13 @@ fn enter_game(app: &mut App) {
     app.update();
 }
 
-fn show_overlay(app: &mut App, layer: OverlayLayerKind) {
+fn show_overlay(app: &mut App, layer: DrawMapLayer) {
     app.world_mut()
         .resource_mut::<NextState<Overlay>>()
         .set(Overlay::On);
     app.update();
     app.world_mut()
-        .resource_mut::<NextState<OverlayLayerKind>>()
+        .resource_mut::<NextState<DrawMapLayer>>()
         .set(layer);
     app.update();
 }
@@ -149,7 +151,7 @@ fn scene_retains_children_and_cleans_up_on_state_exit() {
     assert_eq!(entities::<TilePosition>(&mut app), tiles);
     assert_eq!(entities::<Sprite>(&mut app), sprites);
 
-    show_overlay(&mut app, OverlayLayerKind::Height);
+    show_overlay(&mut app, DrawMapLayer::Height);
     assert_eq!(entities::<TilePosition>(&mut app), tiles);
     // Switching the overlay must keep the tile view and show an overlay visual.
     assert!(!visible_entities::<Visual<OverlayLayer>>(&mut app).is_empty());
@@ -179,7 +181,7 @@ fn scene_retains_children_and_cleans_up_on_state_exit() {
 fn children_preserve_world_positions_display_options_and_animation() {
     let mut app = test_app();
     let settlement = Settlement {
-        age: CivilizationAge::Industrial,
+        age: Age::Industrial,
         ..default()
     };
     {
@@ -265,7 +267,7 @@ fn children_preserve_world_positions_display_options_and_animation() {
     app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)]
         .tile_events
         .insert(TileEvent::Fire);
-    show_overlay(&mut app, OverlayLayerKind::Height);
+    show_overlay(&mut app, DrawMapLayer::Height);
     assert_eq!(desaturation_amount(&app), 1.0);
     let event = visible_entities::<Visual<EventLayer>>(&mut app)[0];
     assert!(
@@ -434,7 +436,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].height = 1500.0;
     app.world_mut().resource_mut::<Planet>().water.sea_level = 0.0;
     enter_game(&mut app);
-    show_overlay(&mut app, OverlayLayerKind::Height);
+    show_overlay(&mut app, DrawMapLayer::Height);
     let overlays = entities::<Visual<OverlayLayer>>(&mut app);
     let overlay = overlays[0];
     let material = |app: &App| {
@@ -458,11 +460,11 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
     assert_eq!(material(&app), height);
     app.world_mut()
-        .insert_resource(State::new(OverlayLayerKind::AirTemperature));
+        .insert_resource(State::new(DrawMapLayer::AirTemperature));
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
     assert_ne!(material(&app), height);
     assert_ne!(material(&app), submerged);
-    app.world_mut().remove_resource::<State<OverlayLayerKind>>();
+    app.world_mut().remove_resource::<State<DrawMapLayer>>();
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
     assert!(visible_entities::<Visual<OverlayLayer>>(&mut app).is_empty());
     assert_eq!(entities::<Visual<OverlayLayer>>(&mut app), overlays);
@@ -500,7 +502,7 @@ fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
             w as f32 * TILE_SIZE + TILE_SIZE / 2.0
         ]
     );
-    show_overlay(&mut app, OverlayLayerKind::Height);
+    show_overlay(&mut app, DrawMapLayer::Height);
     assert_eq!(
         visible_entities::<Visual<OverlayLayer>>(&mut app).len(),
         (2 * w + 1) * h
@@ -577,13 +579,12 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
     let (width, height) = app.world().resource::<Planet>().map.sides();
     let world_width = width as f32 * TILE_SIZE;
     let sidebar_offset = TILE_SIZE;
-    app.add_message::<Centering>()
-        .insert_resource(OccupiedScreenSpace {
-            occupied_left: 2.0 * sidebar_offset,
-            scale_factor: 1.0,
-            ..default()
-        })
-        .add_systems(Update, centering.before(GameSystemSet::Draw));
+    app.insert_resource(OccupiedScreenSpace {
+        occupied_left: 2.0 * sidebar_offset,
+        scale_factor: 1.0,
+        ..default()
+    })
+    .add_observer(centering);
     app.world_mut().spawn((
         Window {
             resolution: (384, 192).into(),
@@ -593,10 +594,10 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
     ));
     let camera = app.world_mut().spawn(Camera2d).id();
     enter_game(&mut app);
-    app.world_mut().write_message(Centering::new(Vec2::ZERO));
+    app.world_mut().trigger(Centering::new(Vec2::ZERO));
     // Exercise the widest supported zoom, including the sidebar adjustment.
     app.world_mut()
-        .write_message(Centering::new(Vec2::ZERO).scale(-1));
+        .trigger(Centering::new(Vec2::ZERO).scale(-1));
     app.update();
 
     let retained_entities = |app: &mut App| {
@@ -612,7 +613,7 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
         for _ in 0..width {
             let position = app.world().get::<Transform>(camera).unwrap().translation;
             // Match keyboard movement: restore the logical center before moving.
-            app.world_mut().write_message(Centering::new(Vec2::new(
+            app.world_mut().trigger(Centering::new(Vec2::new(
                 position.x + sidebar_offset + direction * TILE_SIZE,
                 position.y,
             )));

@@ -83,7 +83,7 @@ struct MapTexture(egui::TextureHandle);
 // }
 
 #[derive(Resource)]
-struct MapWindowTexture {
+pub struct MapWindowTexture {
     texture: egui::TextureHandle,
 }
 
@@ -266,7 +266,7 @@ fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
 }
 
 #[derive(Resource, From, TypePath, Clone, Deref, DerefMut, Into)]
-struct MapImage(egui::ImageData);
+pub (super) struct MapImage(egui::ImageData);
 
 impl FromWorld for MapImage {
     fn from_world(world: &mut World) -> Self {

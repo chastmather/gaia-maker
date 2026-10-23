@@ -1,10 +1,10 @@
-use bevy::prelude::{Mut, World};
+use bevy::prelude::{App, Mut};
 use sim::CoordsConverter;
 
 use super::*;
 
 impl Planet {
-    pub fn new(start_params: &StartParams, params: &Params) -> (Planet, Resources) {
+    pub fn new(start_params: &StartParams, params: &Params) -> (Planet, Resources, Civs, Events) {
         let mut map = Array2d::new(start_params.size.0, start_params.size.1, Tile::default());
 
         let gen_conf = map_generator::GenConf {
@@ -23,15 +23,13 @@ impl Planet {
         let mut planet = Planet {
             cycles: 0,
             basics: start_params.basics.clone(),
-            state: State::default(),
+            state: PlanetState::default(),
             map,
             atmo: Atmosphere::new(start_params, params),
             water: Water::new(start_params),
             space_buildings: SpaceBuilding::iter()
                 .map(|kind| (kind, Building::default()))
                 .collect(),
-            events: Events::default(),
-            civs: Civs::default(),
             stat: Stat::new(params),
             reports: Reports::default(),
         };
@@ -82,13 +80,14 @@ impl Planet {
         // Simulate before start
         let sim = Sim::new(&planet, params);
         let cache = CycleCache::new(&planet);
-        let mut world = World::new();
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        let world = app.world_mut();
         world.insert_resource(planet);
         world.insert_resource(Resources::new(start_params));
         world.insert_resource(cache);
         world.insert_resource(sim);
         world.insert_resource(params.clone());
-        world.add_schedule(simulation::schedule());
         world.run_schedule(PlanetSimulation);
         world.resource_scope(|world, mut planet: Mut<Planet>| {
             let mut sim = world.resource_mut::<Sim>();
@@ -128,7 +127,12 @@ impl Planet {
         res.material = 0.0;
         self::stat::record_stats(&mut planet, params);
 
-        (planet, res)
+        (
+            planet,
+            res,
+            world.remove_resource::<Civs>().unwrap(),
+            world.remove_resource::<Events>().unwrap(),
+        )
     }
 }
 

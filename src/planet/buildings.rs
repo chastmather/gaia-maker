@@ -1,6 +1,5 @@
 use super::{atmo::CO2_CARBON_WEIGHT_RATIO, *};
 use bevy::prelude::{Res, ResMut};
-use fnv::FnvHashMap;
 
 impl Planet {
     pub fn space_building(&self, kind: SpaceBuilding) -> &Building {
@@ -27,37 +26,25 @@ impl Planet {
     }
 }
 
-pub fn update(planet: &mut Planet, res: &mut Resources, cache: &mut CycleCache, params: &Params) {
-    update_working_buildings(planet, &mut cache.working_buildings);
-
+pub(super) fn update_solar_power(
+    mut planet: ResMut<Planet>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+) {
+    planet.reset_solar_multiplier();
     for (&kind, &n) in &cache.working_buildings {
-        if n == 0 {
-            continue;
-        }
-        let attrs = params.building_attrs(kind);
-        let control_value = if let BuildingKind::Space(kind) = kind {
-            Some(planet.space_building(kind).control)
-        } else {
-            None
-        };
-        if attrs.power > 0.0 {
-            res.power += attrs.power * n as f32;
-        } else {
-            res.used_power += -attrs.power * n as f32;
-        }
-
-        match &attrs.effect {
-            Some(BuildingEffect::ProduceMaterial { mass }) => {
-                res.diff_material += mass * n as f32;
-            }
-            Some(BuildingEffect::AdjustSolarPower) => {
-                if let Some(BuildingControlValue::IncreaseRate(rate)) = control_value {
-                    planet.state.multiplier_add_assign(rate as f32 / 100.0);
-                }
-            }
-            _ => (),
+        if n > 0
+            && matches!(
+                params.building_attrs(kind).effect,
+                Some(BuildingEffect::AdjustSolarPower)
+            )
+            && let BuildingKind::Space(kind) = kind
+            && let BuildingControlValue::IncreaseRate(rate) = planet.space_building(kind).control
+        {
+            planet.state.multiplier_add_assign(rate as f32 / 100.0);
         }
     }
+    planet.apply_solar_multiplier();
 }
 
 pub fn advance(
@@ -141,10 +128,8 @@ fn process_building_on_tile(planet: &mut Planet, p: Coords, sim: &mut Sim, param
     }
 }
 
-fn update_working_buildings(
-    planet: &Planet,
-    working_buildings: &mut FnvHashMap<BuildingKind, usize>,
-) {
+pub(super) fn update_working_buildings(planet: Res<Planet>, mut cache: ResMut<CycleCache>) {
+    let working_buildings = &mut cache.working_buildings;
     working_buildings.clear();
 
     for kind in SpaceBuilding::iter() {

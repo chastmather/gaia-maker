@@ -35,7 +35,7 @@ pub enum Requirement {
 }
 
 impl Requirement {
-    pub fn check(&self, planet: &Planet) -> bool {
+    pub fn check(&self, planet: &Planet, civs: &Civs) -> bool {
         match self {
             Self::StructureBuilt { kind, n } => {
                 planet
@@ -86,21 +86,13 @@ impl Requirement {
                     .count()
                     >= *n
             }
-            Self::CivPopGrowthAdjust { range } => {
-                for civ in planet.civs.values() {
-                    if range.contains(&civ.civ_control.pop_growth) {
-                        return true;
-                    }
-                }
-                false
-            }
+            Self::CivPopGrowthAdjust { range } => civs
+                .iter()
+                .any(|civ| range.contains(&civ.civ_control.pop_growth)),
             Self::OrbitalMirrorAdjust { range } => {
-                if let BuildingControlValue::IncreaseRate(rate) =
-                    &planet.space_building(SpaceBuilding::OrbitalMirror).control
-                {
-                    range.contains(rate)
-                } else {
-                    false
+                match &planet.space_building(SpaceBuilding::OrbitalMirror).control {
+                    BuildingControlValue::IncreaseRate(rate) => range.contains(rate),
+                    _ => false,
                 }
             }
         }

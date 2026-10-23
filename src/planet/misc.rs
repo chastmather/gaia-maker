@@ -82,6 +82,7 @@ pub fn calc_congestion_rate<F: FnMut(Coords) -> f32>(
 }
 
 // XXX: Dubious, assess
+//
 pub fn apply_control_value(value: f32, ratio: f32, control: i32) -> f32 {
     debug_assert!((0.0..=1.0).contains(&ratio));
     value * (1.0 - ratio + ratio * (control as f32 / 100.0))

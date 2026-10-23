@@ -136,7 +136,7 @@ impl fmt::Display for Coords {
 }
 
 /// Base type for 2D map
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Array2d<T> {
     w: usize,
     h: usize,

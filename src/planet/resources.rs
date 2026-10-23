@@ -1,5 +1,5 @@
 use super::*;
-use bevy::ecs::resource::Resource;
+use bevy::prelude::{Res, ResMut, Resource};
 use serde::{Deserialize, Serialize};
 
 const MATERIAL_MAX: f32 = 0.999e+6;
@@ -27,11 +27,36 @@ impl Resources {
         self.power - self.used_power
     }
 
-    pub fn reset_before_update(&mut self) {
-        self.power = 0.0;
-        self.used_power = 0.0;
-        self.diff_material = 0.0;
-        self.diff_gene_point = 0.0;
+    pub(super) fn update_building_income(
+        mut res: ResMut<Self>,
+        cache: Res<CycleCache>,
+        params: Res<Params>,
+    ) {
+        res.power = 0.0;
+        res.used_power = 0.0;
+        res.diff_material = 0.0;
+        for (&kind, &n) in &cache.working_buildings {
+            if n == 0 {
+                continue;
+            }
+            let attrs = params.building_attrs(kind);
+            if attrs.power > 0.0 {
+                res.power += attrs.power * n as f32;
+            } else {
+                res.used_power += -attrs.power * n as f32;
+            }
+            if let Some(BuildingEffect::ProduceMaterial { mass }) = attrs.effect {
+                res.diff_material += mass * n as f32;
+            }
+        }
+    }
+
+    pub(super) fn update_gene_income(
+        mut res: ResMut<Self>,
+        planet: Res<Planet>,
+        params: Res<Params>,
+    ) {
+        res.diff_gene_point = (planet.stat.sum_biomass / params.sim.coef_gene_point_income).sqrt();
     }
 
     pub fn apply_diff(&mut self) {

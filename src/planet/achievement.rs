@@ -51,10 +51,11 @@ pub fn check_achievements(
     new_achievements: &mut FnvHashSet<Achievement>,
     params: &Params,
     sim: &Sim,
+    civs: &Civs,
 ) {
     for achievement in Achievement::iter() {
         if !unlocked_achievements.contains(&achievement)
-            && achievement.check(planet, res, params, sim)
+            && achievement.check(planet, res, params, sim, civs)
         {
             new_achievements.insert(achievement);
         }
@@ -62,13 +63,20 @@ pub fn check_achievements(
 }
 
 impl Achievement {
-    fn check(self, planet: &Planet, res: &Resources, params: &Params, sim: &Sim) -> bool {
+    fn check(
+        self,
+        planet: &Planet,
+        res: &Resources,
+        params: &Params,
+        sim: &Sim,
+        civs: &Civs,
+    ) -> bool {
         match self {
             Achievement::Grasslands => Requirement::BiomeTiles {
                 biomes: vec![Biome::Grassland],
                 n: 10,
             }
-            .check(planet),
+            .check(planet, civs),
             Achievement::Forests => Requirement::BiomeTiles {
                 biomes: vec![
                     Biome::BorealForest,
@@ -77,7 +85,7 @@ impl Achievement {
                 ],
                 n: 50,
             }
-            .check(planet),
+            .check(planet, civs),
             Achievement::Animals => planet
                 .map
                 .iter()
@@ -130,7 +138,7 @@ impl Achievement {
             }
             Achievement::IndustrialRevolution => planet.map.iter().any(|tile| {
                 if let Some(Structure::Settlement(settlement)) = &tile.structure {
-                    settlement.age >= CivilizationAge::Industrial
+                    settlement.age >= Age::Industrial
                 } else {
                     false
                 }
@@ -150,10 +158,10 @@ impl Achievement {
                     .filter(|tile| matches!(tile.structure, Some(Structure::Settlement(_))))
                     .count()
                     > (planet.map.sides().0 * planet.map.sides().1 / 2)
-                    && planet.civs.iter().map(|civ| civ.1.total_pop).sum::<f32>() > 7500000.0
+                    && civs.iter().map(|civ| civ.total_pop).sum::<f32>() > 7500000.0
             }
-            Achievement::MagicalEnergy => planet.civs.iter().any(|(_, civ)| {
-                civ.current_age() == CivilizationAge::Iron
+            Achievement::MagicalEnergy => civs.iter().any(|civ| {
+                civ.current_age() == Age::Iron
                     && civ.total_energy_consumption[EnergySource::Gift as usize] > 1.0
             }),
             Achievement::AbundantPower => res.power >= 30000.0,
@@ -161,12 +169,12 @@ impl Achievement {
                 kind: SpaceBuilding::OrbitalMirror,
                 n: 1,
             }
-            .check(planet),
+            .check(planet, civs),
             Achievement::LowCarbonDioxide => {
                 planet.atmo.partial_pressure(GasKind::CarbonDioxide) < 30.0 * 1.0e-6
             }
             Achievement::DestroyPlanet => {
-                if planet.stat.sum_biomass < 1.0 && planet.civs.is_empty() {
+                if planet.stat.sum_biomass < 1.0 && civs.is_empty() {
                     if let Some(record) = planet.stat.record(3000, params) {
                         record.biomass > 500_000.0 && record.pop.values().sum::<f32>() > 1000.0
                     } else {
@@ -192,12 +200,7 @@ impl Achievement {
                 biomass_consumption_on_land > 10000.0
             }
             Achievement::ThreeWayDeadlock => {
-                planet
-                    .civs
-                    .iter()
-                    .filter(|(_, civ)| civ.total_pop > 3000000.0)
-                    .count()
-                    == 3
+                civs.iter().filter(|civ| civ.total_pop > 3000000.0).count() == 3
             }
             _ => false,
         }

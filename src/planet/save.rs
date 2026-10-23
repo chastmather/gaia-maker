@@ -1,4 +1,4 @@
-//! Save boundary for the independent planet and economy resources.
+//! Save boundary for the independent planet, economy, civilization and event resources.
 //!
 //! Keep the legacy field order so existing saves and benchmark fixtures remain readable.
 use super::*;
@@ -8,7 +8,7 @@ use super::*;
 struct SavedPlanet {
     cycles: u64,
     basics: Basics,
-    state: State,
+    state: PlanetState,
     res: Resources,
     map: PlanetMap<Tile>,
     atmo: Atmosphere,
@@ -20,8 +20,13 @@ struct SavedPlanet {
     reports: Reports,
 }
 
-/// Encode both ECS resources in the original compact Planet format, without cloning the map.
-pub fn to_vec(planet: &Planet, res: &Resources) -> Result<Vec<u8>, rmp_serde::encode::Error> {
+/// Encode the ECS resources in the original compact Planet format, without cloning the map.
+pub fn to_vec(
+    planet: &Planet,
+    res: &Resources,
+    civs: &Civs,
+    events: &Events,
+) -> Result<Vec<u8>, rmp_serde::encode::Error> {
     rmp_serde::to_vec(&(
         &planet.cycles,
         &planet.basics,
@@ -31,15 +36,17 @@ pub fn to_vec(planet: &Planet, res: &Resources) -> Result<Vec<u8>, rmp_serde::en
         &planet.atmo,
         &planet.water,
         &planet.space_buildings,
-        &planet.events,
-        &planet.civs,
+        events,
+        civs,
         &planet.stat,
         &planet.reports,
     ))
 }
 
 /// Decode the legacy save record into its runtime resources.
-pub fn from_slice(bytes: &[u8]) -> Result<(Planet, Resources), rmp_serde::decode::Error> {
+pub fn from_slice(
+    bytes: &[u8],
+) -> Result<(Planet, Resources, Civs, Events), rmp_serde::decode::Error> {
     let saved: SavedPlanet = rmp_serde::from_slice(bytes)?;
     Ok((
         Planet {
@@ -50,12 +57,12 @@ pub fn from_slice(bytes: &[u8]) -> Result<(Planet, Resources), rmp_serde::decode
             atmo: saved.atmo,
             water: saved.water,
             space_buildings: saved.space_buildings,
-            events: saved.events,
-            civs: saved.civs,
             stat: saved.stat,
             reports: saved.reports,
         },
         saved.res,
+        saved.civs,
+        saved.events,
     ))
 }
 
@@ -74,9 +81,9 @@ mod tests {
             }
             let bytes = std::fs::read(path).unwrap();
             let legacy: SavedPlanet = rmp_serde::from_slice(&bytes).unwrap();
-            let (planet, res) = from_slice(&bytes).unwrap();
+            let (planet, res, civs, events) = from_slice(&bytes).unwrap();
             assert!(!planet.map.is_empty());
-            let encoded = to_vec(&planet, &res).unwrap();
+            let encoded = to_vec(&planet, &res, &civs, &events).unwrap();
             let restored: SavedPlanet = rmp_serde::from_slice(&encoded).unwrap();
             assert_eq!(
                 serde_json::to_value(legacy).unwrap(),
@@ -85,5 +92,74 @@ mod tests {
             count += 1;
         }
         assert!(count > 0);
+    }
+    #[test]
+    fn populated_legacy_records_restore_resource_identity_and_event_progress() {
+        let params = test_params();
+        let (mut planet, res, _, _) = Planet::new(&params.default_start_params, &params);
+        let id = AnimalId::from("fox").unwrap();
+        let p = Coords(2, 3);
+        planet.map[p].structure = Some(Structure::Settlement(Settlement {
+            id,
+            age: Age::Iron,
+            pop: 123.0.into(),
+            state: SettlementState::Declining,
+            ..Default::default()
+        }));
+        // These tuples describe the old record independently of Civs/Events serde.
+        // Civilization identity was a map key; Events had one field wrapping the list.
+        let legacy_civs = FnvHashMap::from_iter([(
+            id,
+            (
+                Some("Foxes".to_owned()),
+                Age::Iron,
+                123.0_f32,
+                [0_usize, 0, 1, 0, 0, 0],
+                [1.0_f32; 6],
+                CivControl::default(),
+            ),
+        )]);
+        let legacy_events = (vec![(
+            PlanetEvent::Decadence(DecadenceEvent {
+                id,
+                start_pos: p,
+                remaining_cycles: 17,
+                age: Age::Iron,
+            }),
+            3_u64,
+            Some(20_u64),
+        )],);
+        let bytes = rmp_serde::to_vec(&(
+            planet.cycles,
+            &planet.basics,
+            &planet.state,
+            &res,
+            &planet.map,
+            &planet.atmo,
+            &planet.water,
+            &planet.space_buildings,
+            &legacy_events,
+            &legacy_civs,
+            &planet.stat,
+            &planet.reports,
+        ))
+        .unwrap();
+        let (planet, res, civs, events) = from_slice(&bytes).unwrap();
+        assert_eq!(civs.len(), 1);
+        assert_eq!(civs[0].id, id);
+        assert_eq!(civs[0].name.as_deref(), Some("Foxes"));
+        assert_eq!(civs[0].total_pop, 123.0);
+        assert_eq!(events[0].progress, 3);
+        assert!(
+            matches!(events[0].event, PlanetEvent::Decadence(DecadenceEvent { remaining_cycles: 17, start_pos, .. }) if start_pos == p)
+        );
+        assert!(matches!(
+            planet.map[p].structure,
+            Some(Structure::Settlement(Settlement {
+                state: SettlementState::Declining,
+                ..
+            }))
+        ));
+        assert_eq!(to_vec(&planet, &res, &civs, &events).unwrap(), bytes);
     }
 }

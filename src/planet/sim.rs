@@ -134,6 +134,8 @@ impl Sim {
     }
 }
 
+type Congestion = PlanetMap<f32>;
+
 /// Derived values rebuilt at the start of each cycle.
 ///
 /// Every field has exactly one producer and is read only by later stages. They
@@ -144,7 +146,7 @@ pub struct CycleCache {
     /// Civilization domain
     pub domain: Array2d<Option<(AnimalId, f32)>>,
     /// Settlement congestion rate
-    pub settlement_cr: Array2d<f32>,
+    pub settlement_cr: Congestion,
     /// The number of working buildings
     pub working_buildings: fnv::FnvHashMap<BuildingKind, usize>,
     /// Energy efficiency
@@ -160,7 +162,7 @@ impl CycleCache {
         let size = planet.map.sides();
         Self {
             domain: Array2d::new(size.0, size.1, None),
-            settlement_cr: Array2d::new(size.0, size.1, 0.0),
+            settlement_cr: Array2d::new(size.0, size.1, 0.0).into(),
             working_buildings: HashMap::default(),
             energy_eff: Array2d::new(size.0, size.1, 0.0),
             energy_hydro_geothermal: Array2d::new(size.0, size.1, 0.0),
@@ -217,7 +219,7 @@ impl CivSum {
 pub struct CivSumValues {
     pub total_pop: f64,
     pub total_pop_prev: f64,
-    pub total_settlement: [usize; CivilizationAge::COUNT],
+    pub total_settlement: [usize; Age::COUNT],
     pub total_energy_consumption: [f64; EnergySource::COUNT],
     pub fossil_fuel_src_tiles: BTreeMap<ordered_float::NotNan<f32>, Coords>,
     pub fossil_fuel_supply: f32,

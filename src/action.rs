@@ -6,7 +6,6 @@ use crate::planet::debug::PlanetDebug;
 use crate::planet::*;
 use crate::screen::{CauseEventKind, CursorMode};
 use crate::ui::{Dialog, WindowsOpenState};
-use crate::{GameState, GameSystemSet};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ActionPlugin;
@@ -19,12 +18,12 @@ pub struct CursorAction {
 
 impl Plugin for ActionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            queue_cursor_actions
-                .run_if(in_state(GameState::InGame).and(in_state(CursorMode::Normal)))
-                .before(GameSystemSet::Draw),
-        );
+        // app.add_systems(
+        //     Update,
+        //     queue_cursor_actions
+        //         .run_if(in_state(GameState::InGame).and(in_state(CursorMode::Normal)))
+        //         .before(GameSystemSet::Draw),
+        // );
     }
 }
 
@@ -39,7 +38,7 @@ fn cursor_action(
     params: Res<Params>,
     mut planet: ResMut<Planet>,
     mut res: ResMut<Resources>,
-    mut wos: ResMut<WindowsOpenState>,
+    wos: ResMut<WindowsOpenState>,
     mut se_player: SoundEffectPlayer,
     mut civs: ResMut<crate::planet::Civs>,
     mut events: ResMut<crate::planet::Events>,
@@ -128,7 +127,7 @@ fn fun_name6(
     sim: &mut ResMut<'_, Sim>,
     params: &Res<'_, Params>,
     planet: &mut ResMut<'_, Planet>,
-    value: usize,
+    value: isize,
 ) {
     planet.change_height(p, value as f32, sim, params);
 }

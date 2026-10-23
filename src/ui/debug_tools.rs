@@ -22,9 +22,9 @@ pub enum Panel {
 pub fn debug_tools_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut planet: ResMut<Planet>,
-    mut res: ResMut<Resources>,
-    mut cursor_mode: ResMut<CursorMode>,
+    (mut planet, mut res): (ResMut<Planet>, ResMut<Resources>),
+    (mut civs, mut events): (ResMut<Civs>, ResMut<Events>),
+    cursor_mode: ResMut<NextState<CursorMode>>,
     mut wos: ResMut<WindowsOpenState>,
     mut save_state: ResMut<SaveState>,
     params: Res<Params>,
@@ -79,7 +79,14 @@ pub fn debug_tools_window(
             match *current_panel {
                 Panel::TileInfo => info_ui(ui, &planet, &sim, &cache, p),
                 Panel::Sim => sim_ui(ui, &mut res),
-                Panel::Map => map_panel.ui(ui, &mut planet, &mut cursor_mode, &params),
+                Panel::Map => map_panel.ui(
+                    ui,
+                    &mut planet,
+                    cursor_mode,
+                    &params,
+                    &mut civs,
+                    &mut events,
+                ),
                 Panel::Planet => planet_ui(ui, &mut planet),
                 Panel::Atmo => atmo_ui(ui, &mut planet),
             }
@@ -120,7 +127,7 @@ fn sim_ui(ui: &mut egui::Ui, res: &mut Resources) {
 #[derive(Default, Debug)]
 pub struct MapPanel {
     biome: Biome,
-    settlement_age: CivilizationAge,
+    settlement_age: Age,
     animal_id: Option<AnimalId>,
     cause_event: CauseEventKind,
 }
@@ -130,8 +137,10 @@ impl MapPanel {
         &mut self,
         ui: &mut egui::Ui,
         planet: &mut Planet,
-        cursor_mode: &mut CursorMode,
+        mut cursor_mode: ResMut<NextState<CursorMode>>,
         params: &Params,
+        civs: &mut Civs,
+        events: &mut Events,
     ) {
         let default_civ_animal = *params.animals.iter().next().unwrap().0;
         if self.animal_id.is_none() {
@@ -146,16 +155,15 @@ impl MapPanel {
                         ui.selectable_value(&mut self.biome, b, AsRef::<str>::as_ref(&b));
                     }
                 });
-            if ui.button("Edit biome").clicked() || matches!(*cursor_mode, CursorMode::EditBiome(_))
-            {
-                *cursor_mode = CursorMode::EditBiome(self.biome);
+            if ui.button("Edit biome").clicked() {
+                cursor_mode.set(CursorMode::EditBiome(self.biome))
             }
         });
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("debug_tool_civ_ages")
                 .selected_text(AsRef::<str>::as_ref(&self.settlement_age))
                 .show_ui(ui, |ui| {
-                    for age in CivilizationAge::iter() {
+                    for age in Age::iter() {
                         ui.selectable_value(
                             &mut self.settlement_age,
                             age,
@@ -175,10 +183,12 @@ impl MapPanel {
                     }
                 });
             if ui.button("Place settlement").clicked()
-                || matches!(*cursor_mode, CursorMode::PlaceSettlement(_, _))
+            //            || matches!(*cursor_mode, CursorMode::PlaceSettlement(_, _))
             {
-                *cursor_mode =
-                    CursorMode::PlaceSettlement(self.animal_id.unwrap(), self.settlement_age);
+                cursor_mode.set(CursorMode::PlaceSettlement(
+                    self.animal_id.unwrap(),
+                    self.settlement_age,
+                ))
             }
         });
         ui.horizontal(|ui| {
@@ -190,25 +200,25 @@ impl MapPanel {
                     }
                 });
             if ui.button("Cause event").clicked()
-                || matches!(*cursor_mode, CursorMode::CauseEvent(_))
+            //             || matches!(*cursor_mode, CursorMode::CauseEvent(_))
             {
-                *cursor_mode = CursorMode::CauseEvent(self.cause_event);
+                cursor_mode.set(CursorMode::CauseEvent(self.cause_event))
             }
         });
 
         ui.horizontal(|ui| {
             if ui.button("height +100").clicked() {
-                *cursor_mode = CursorMode::ChangeHeight(100.0);
+                cursor_mode.set(CursorMode::ChangeHeight(100))
             }
             if ui.button("height -100").clicked() {
-                *cursor_mode = CursorMode::ChangeHeight(-100.0);
+                cursor_mode.set(CursorMode::ChangeHeight(-100))
             }
         });
 
         ui.separator();
 
         if ui.button("delete all civilization").clicked() {
-            planet.delete_civilization();
+            planet.delete_civilization(civs, events);
         }
 
         if ui.button("delete all animals").clicked() {

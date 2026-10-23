@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::mem::discriminant;
 
-use super::{AnimalId, CivilizationAge};
+use super::{Age, AnimalId};
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Reports {
@@ -116,7 +116,7 @@ pub enum ReportContent {
         pos: Coords,
         id: AnimalId,
         name: String,
-        age: CivilizationAge,
+        age: Age,
     },
     EventCivExtinct {
         id: AnimalId,
@@ -166,8 +166,7 @@ impl ReportContent {
             Self::EventAnimalBorn { pos, .. }
             | Self::EventAchieveCivilization { pos, .. }
             | Self::EventCivilized { pos, .. }
-            | Self::EventCivAdvance { pos, .. }
-            | Self::EventCivDecadence { pos, .. } => Some(*pos),
+            | Self::EventCivAdvance { pos, .. } => Some(*pos),
             _ => None,
         }
     }

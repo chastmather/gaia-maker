@@ -114,11 +114,18 @@ fn animals_debug_text_in_tile(animal: &Option<Animal>) -> String {
 pub trait PlanetDebug {
     fn edit_biome(&mut self, p: Coords, biome: Biome);
     fn change_height(&mut self, p: Coords, value: f32, sim: &mut Sim, params: &Params);
-    fn place_settlement(&mut self, p: Coords, settlement: Settlement);
-    fn cause_decadence(&mut self, p: Coords, sim: &mut Sim, params: &Params);
-    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params);
+    fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs);
+    fn cause_decadence(
+        &mut self,
+        p: Coords,
+        sim: &mut Sim,
+        params: &Params,
+        events: &mut Events,
+        civs: &Civs,
+    );
+    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params, events: &mut Events);
     fn cause_nuclear_explosion(&mut self, p: Coords, sim: &mut Sim, params: &Params);
-    fn delete_civilization(&mut self);
+    fn delete_civilization(&mut self, civs: &mut Civs, events: &mut Events);
     fn delete_animals(&mut self);
     fn height_map_as_string(&self) -> String;
 }
@@ -134,20 +141,27 @@ impl PlanetDebug for Planet {
         super::water::update_sea_level(self, sim, params);
     }
 
-    fn place_settlement(&mut self, p: Coords, settlement: Settlement) {
+    fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs) {
         if self.map[p].structure.is_none() {
-            self.civs.entry(settlement.id).or_default();
+            civs.get_or_insert(settlement.id);
             self.map[p].structure = Some(Structure::Settlement(settlement));
         }
     }
 
-    fn cause_decadence(&mut self, p: Coords, sim: &mut Sim, params: &Params) {
-        super::decadence::cause_decadence(self, sim, params, p);
+    fn cause_decadence(
+        &mut self,
+        p: Coords,
+        sim: &mut Sim,
+        params: &Params,
+        events: &mut Events,
+        civs: &Civs,
+    ) {
+        super::decadence::cause_decadence(self, sim, params, p, events, civs);
     }
 
-    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params) {
+    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params, events: &mut Events) {
         if let Some(Structure::Settlement(settlement)) = self.map[p].structure {
-            super::war::start_civil_war(self, sim, params, p, settlement);
+            super::war::start_civil_war(self, sim, params, p, settlement, events);
         }
     }
 
@@ -157,7 +171,9 @@ impl PlanetDebug for Planet {
         });
     }
 
-    fn delete_civilization(&mut self) {
+    fn delete_civilization(&mut self, civs: &mut Civs, events: &mut Events) {
+        civs.clear();
+        events.clear();
         for p in self.map.iter_idx() {
             if matches!(self.map[p].structure, Some(Structure::Settlement(_))) {
                 self.map[p].structure = None;

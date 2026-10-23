@@ -69,21 +69,21 @@ impl<'de> DeserializeAs<'de, f32> for Percent {
 /// Celsius-authored response curves store their input axis in Kelvin.
 pub struct CelsiusCurve;
 
-impl SerializeAs<super::Curve> for CelsiusCurve {
+impl SerializeAs<super::PLCurve> for CelsiusCurve {
     fn serialize_as<S: serde::Serializer>(
-        source: &super::Curve,
+        source: &super::PLCurve,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         <Vec<(Celsius, serde_with::Same)>>::serialize_as(&source.as_ref().to_vec(), serializer)
     }
 }
 
-impl<'de> DeserializeAs<'de, super::Curve> for CelsiusCurve {
+impl<'de> DeserializeAs<'de, super::PLCurve> for CelsiusCurve {
     fn deserialize_as<D: serde::Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<super::Curve, D::Error> {
+    ) -> Result<super::PLCurve, D::Error> {
         let points: Vec<(f32, f32)> =
             <Vec<(Celsius, serde_with::Same)>>::deserialize_as(deserializer)?;
-        super::Curve::try_from(points).map_err(serde::de::Error::custom)
+        super::PLCurve::try_from(points).map_err(serde::de::Error::custom)
     }
 }

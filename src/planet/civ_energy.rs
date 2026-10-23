@@ -9,13 +9,19 @@ pub fn update_civ_energy(
     mut sim: ResMut<Sim>,
     mut cache: ResMut<CycleCache>,
     params: Res<Params>,
+    civs: Res<Civs>,
 ) {
     let planet = &*planet;
     let sim = &mut *sim;
     let cache = &mut *cache;
     let params = &*params;
-    sim.civ_sum.reset(planet.civs.keys().copied());
-    update_civ_domain(planet, sim, cache);
+    sim.civ_sum.reset(civs.iter().map(|c| c.id));
+    // Cycle bookkeeping is separate from repeatable domain refreshes.
+    for tile in planet.map.iter() {
+        if let Some(Structure::Settlement(settlement)) = &tile.structure {
+            sim.civ_sum.get_mut(settlement.id).total_pop_prev += f64::from(settlement.pop);
+        }
+    }
 
     // Update settlement congestion rate
     let size = planet.map.sides();
@@ -95,7 +101,7 @@ pub fn update_civ_energy(
     }
 }
 
-pub fn update_civ_domain(planet: &Planet, sim: &mut Sim, cache: &mut CycleCache) {
+pub(super) fn update_civ_domain(planet: Res<Planet>, sim: Res<Sim>, mut cache: ResMut<CycleCache>) {
     cache.domain.fill(None);
 
     for p in planet.map.iter_idx() {
@@ -103,7 +109,6 @@ pub fn update_civ_domain(planet: &Planet, sim: &mut Sim, cache: &mut CycleCache)
             continue;
         };
         cache.domain[p] = Some((settlement.id, f32::INFINITY));
-        sim.civ_sum.get_mut(settlement.id).total_pop_prev += f64::from(settlement.pop);
 
         for d in geom::CHEBYSHEV_DISTANCE_1_COORDS {
             if let Some(p_adj) = sim.convert_p_cyclic(p + *d) {
@@ -127,16 +132,20 @@ pub fn process_settlement_energy(
     settlement: &mut Settlement,
     params: &Params,
     cr: f32,
+    civs: &Civs,
 ) {
     let age = settlement.age;
     let animal_id = settlement.id;
 
     let mut limit_by_control = ByEnergySource::from([0.0; EnergySource::COUNT]);
+
     for src in EnergySource::iter() {
-        if let Some(civ_control) = planet.civs.get(&animal_id).map(|civ| &civ.civ_control) {
-            limit_by_control[src] =
-                civ_control.energy_weight.get(&src).copied().unwrap_or_default() as f32 / 100.0;
-        }
+        let civ_ctrl = civs
+            .iter()
+            .find_map(|civ| (civ.id == animal_id).then_some(&civ.civ_control))
+            .unwrap();
+        limit_by_control[src] =
+            civ_ctrl.energy_weight.get(&src).copied().unwrap_or_default() as f32 / 100.0;
     }
 
     let demand = f32::from(settlement.pop) * params.sim.energy_demand_per_pop[age];
@@ -167,10 +176,8 @@ pub fn process_settlement_energy(
 
     // Calculate nuclear energy supply
     let a = match settlement.age {
-        CivilizationAge::Atomic => {
-            (params.sim.base_nuclear_ratio + settlement.tech_exp).clamp(0.0, 1.0)
-        }
-        CivilizationAge::EarlySpace => 1.0,
+        Age::Atomic => (params.sim.base_nuclear_ratio + settlement.tech_exp).clamp(0.0, 1.0),
+        Age::EarlySpace => 1.0,
         _ => 0.0,
     };
     supply[EnergySource::Nuclear] = demand * a;
@@ -287,7 +294,10 @@ pub fn process_settlement_energy(
     settlement.biomass_consumption = impact_on_biomass / params.sim.biomass_energy_factor;
 }
 
-pub fn consume_buried_carbon(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn consume_buried_carbon(mut planet: ResMut<Planet>, sim: Res<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &*sim;
+    let params = &*params;
     for (_, sum_values) in sim.civ_sum.iter() {
         let mass = sum_values.total_energy_consumption[EnergySource::FossilFuel as usize] as f32
             / params.sim.fossil_fuel_combustion_energy;

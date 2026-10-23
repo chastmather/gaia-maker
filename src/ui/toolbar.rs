@@ -20,7 +20,7 @@ pub fn toolbar(
     mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut cursor_mode: ResMut<NextState<CursorMode>>,
+    cursor_mode: ResMut<NextState<CursorMode>>,
     mut wos: ResMut<WindowsOpenState>,
     mut speed: ResMut<GameSpeed>,
     (mut app_exit_events, mut next_game_state): (
@@ -80,7 +80,7 @@ pub fn toolbar(
 fn toolbar_ui(
     cmd: &mut Commands,
     ui: &mut egui::Ui,
-    mut cursor_mode: ResMut<NextState<CursorMode>>,
+    cursor_mode: ResMut<NextState<CursorMode>>,
     wos: &mut WindowsOpenState,
     speed: &mut GameSpeed,
     (app_exit_events, next_game_state): (&mut MessageWriter<AppExit>, &mut NextState<GameState>),
@@ -118,7 +118,7 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-build"))
                 .ui(ui, |ui| {
-                    build_menu(ui, cursor_mode, textures, params, se_player);
+ //FIXME:                   build_menu(ui, &mut cursor_mode, textures, params, se_player);
                 })
                 .0
                 .clicked()

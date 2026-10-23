@@ -103,11 +103,11 @@ pub fn load_start_planets(params: &mut Params) -> Vec<(String, StartParams)> {
 /// Places settlements on land tiles. Picks the lexicographically smallest animal
 /// whose habitat matches each tile so the workload is reproducible. Returns how
 /// many were placed; a fixture with no habitable land simply yields 0.
-pub fn place_settlements(planet: &mut Planet, params: &Params) -> usize {
+pub fn place_settlements(planet: &mut Planet, civs: &mut Civs, params: &Params) -> usize {
     let mut ids: Vec<AnimalId> = params.animals.keys().copied().collect();
     ids.sort();
 
-    let age = CivilizationAge::Industrial;
+    let age = Age::Industrial;
     let pop = params.sim.settlement_max_pop[age] * 0.5;
     let mut placed = 0;
 
@@ -136,6 +136,7 @@ pub fn place_settlements(planet: &mut Planet, params: &Params) -> usize {
                 pop,
                 ..Default::default()
             },
+            civs,
         );
         placed += 1;
     }

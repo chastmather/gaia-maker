@@ -17,7 +17,7 @@ use rand::distr::weighted::WeightedIndex;
 use serde::{Deserialize, Serialize};
 use strum::EnumCount;
 
-use super::{AnimalSize, CivilizationAge, EnergySource, SettlementState, UniformEnum};
+use super::{Age, AnimalSize, EnergySource, SettlementState, UniformEnum};
 
 macro_rules! enum_table {
     ($name:ident, $enum_key:ty) => {
@@ -99,7 +99,7 @@ impl<E: MinMax> rand::distr::Distribution<E> for WeightedEnum<E> {
     }
 }
 
-enum_table!(ByAge, CivilizationAge);
+enum_table!(ByAge, Age);
 enum_table!(ByEnergySource, EnergySource);
 enum_table!(ByAnimalSize, AnimalSize);
 enum_table!(BySettlementState, SettlementState);
@@ -107,15 +107,15 @@ enum_table!(BySettlementState, SettlementState);
 /// Advancement thresholds for the five ages that have a successor.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct AgeThresholds([f32; CivilizationAge::COUNT - 1]);
+pub struct AgeThresholds([f32; Age::COUNT - 1]);
 
 impl AgeThresholds {
-    pub fn get(&self, age: CivilizationAge) -> Option<f32> {
+    pub fn get(&self, age: Age) -> Option<f32> {
         self.0.get(age as usize).copied()
     }
 }
 
-impl CivilizationAge {
+impl Age {
     pub fn next(self) -> Option<Self> {
         use num_traits::FromPrimitive;
         Self::from_usize(self as usize + 1)
@@ -132,9 +132,9 @@ impl CivilizationAge {
 /// Construction validates the data once, before a simulation can consume it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<(f32, f32)>", into = "Vec<(f32, f32)>")]
-pub struct Curve(Vec<(f32, f32)>);
+pub struct PLCurve(Vec<(f32, f32)>);
 
-impl TryFrom<Vec<(f32, f32)>> for Curve {
+impl TryFrom<Vec<(f32, f32)>> for PLCurve {
     type Error = &'static str;
 
     fn try_from(points: Vec<(f32, f32)>) -> Result<Self, Self::Error> {
@@ -151,19 +151,19 @@ impl TryFrom<Vec<(f32, f32)>> for Curve {
     }
 }
 
-impl From<Curve> for Vec<(f32, f32)> {
-    fn from(curve: Curve) -> Self {
+impl From<PLCurve> for Vec<(f32, f32)> {
+    fn from(curve: PLCurve) -> Self {
         curve.0
     }
 }
 
-impl AsRef<[(f32, f32)]> for Curve {
+impl AsRef<[(f32, f32)]> for PLCurve {
     fn as_ref(&self) -> &[(f32, f32)] {
         &self.0
     }
 }
 
-impl Curve {
+impl PLCurve {
     pub fn sample(&self, x: f32) -> f32 {
         let first = self.0[0];
         let last = self.0[self.0.len() - 1];
@@ -187,7 +187,7 @@ impl Curve {
 /// Optional terrain remapping. An empty RON list means the identity function.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(try_from = "Vec<(f32, f32)>", into = "Vec<(f32, f32)>")]
-pub struct HeightCurve(Option<Curve>);
+pub struct HeightCurve(Option<PLCurve>);
 
 impl TryFrom<Vec<(f32, f32)>> for HeightCurve {
     type Error = &'static str;
@@ -196,7 +196,7 @@ impl TryFrom<Vec<(f32, f32)>> for HeightCurve {
         if points.is_empty() {
             Ok(Self::default())
         } else {
-            Curve::try_from(points).map(|curve| Self(Some(curve)))
+            PLCurve::try_from(points).map(|curve| Self(Some(curve)))
         }
     }
 }
@@ -353,7 +353,7 @@ mod tests {
             assert!(Uniform::new_inclusive(E::MAX, E::MIN).is_err());
         }
 
-        check::<CivilizationAge>();
+        check::<Age>();
         check::<EnergySource>();
         check::<AnimalSize>();
         check::<SettlementState>();
@@ -400,11 +400,11 @@ mod tests {
     fn existing_asset_loads_and_round_trips() {
         let params: Params = ron::from_str(include_str!("../../assets/planet.params.ron")).unwrap();
         assert_eq!(
-            params.sim.energy_efficiency[CivilizationAge::Industrial][EnergySource::FossilFuel],
+            params.sim.energy_efficiency[Age::Industrial][EnergySource::FossilFuel],
             35.0
         );
         assert_eq!(
-            params.sim.settlement_init_pop[CivilizationAge::Stone],
+            params.sim.settlement_init_pop[Age::Stone],
             Population::from(1.0)
         );
         assert_eq!(
@@ -439,9 +439,9 @@ mod tests {
             "[(NaN, 1.0), (1.0, 2.0)]",
             "[(0.0, 1.0), (1.0, inf)]",
         ] {
-            assert!(ron::from_str::<Curve>(source).is_err(), "{source}");
+            assert!(ron::from_str::<PLCurve>(source).is_err(), "{source}");
         }
-        let curve = Curve::try_from(vec![(0.0, 2.0), (2.0, 6.0), (4.0, 0.0)]).unwrap();
+        let curve = PLCurve::try_from(vec![(0.0, 2.0), (2.0, 6.0), (4.0, 0.0)]).unwrap();
         for (x, expected) in [(-1.0, 2.0), (0.0, 2.0), (1.0, 4.0), (3.0, 3.0), (5.0, 0.0)] {
             assert_eq!(curve.sample(x), expected);
         }
@@ -503,14 +503,11 @@ mod tests {
 
     #[test]
     fn age_transitions_handle_both_endpoints() {
-        assert_eq!(CivilizationAge::Stone.previous(), None);
-        assert_eq!(CivilizationAge::EarlySpace.next(), None);
-        assert_eq!(
-            CivilizationAge::Iron.next(),
-            Some(CivilizationAge::Industrial)
-        );
+        assert_eq!(Age::Stone.previous(), None);
+        assert_eq!(Age::EarlySpace.next(), None);
+        assert_eq!(Age::Iron.next(), Some(Age::Industrial));
         let thresholds: AgeThresholds = ron::from_str("(150, 200, 300, 500, 800)").unwrap();
-        assert_eq!(thresholds.get(CivilizationAge::Atomic), Some(800.0));
-        assert_eq!(thresholds.get(CivilizationAge::EarlySpace), None);
+        assert_eq!(thresholds.get(Age::Atomic), Some(800.0));
+        assert_eq!(thresholds.get(Age::EarlySpace), None);
     }
 }
