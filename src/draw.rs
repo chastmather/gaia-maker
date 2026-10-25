@@ -3,6 +3,7 @@
 mod bridge;
 mod convert;
 mod overlay;
+mod picking;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -12,12 +13,14 @@ use crate::{GameSystemSet, planet::*};
 use bevy::ecs::{schedule::SystemCondition, system::EntityCommands};
 use bevy::prelude::State;
 use bevy::prelude::*;
+use bevy::sprite::Anchor;
 use bevy::sprite_render::SpriteMaterial;
 use compact_str::CompactString;
 use convert::{StructureVisuals, TextureVisuals, TileWorld};
 use geom::Coords;
 pub(crate) use overlay::ColorMaterials;
 use overlay::*;
+pub(crate) use picking::{TilePickingPlugin, TilePickingSystems};
 use std::marker::PhantomData;
 use strum::{AsRefStr, EnumIter};
 use terrain::{TerrainLayer, TerrainNeighborhood, TerrainPiece};
@@ -68,7 +71,6 @@ impl Default for DisplayOpts {
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DisplayOpts>()
-            .init_resource::<SeaLevel>()
             .init_state::<Overlay>()
             .add_sub_state::<DrawMapLayer>()
             .add_plugins((OverlayPlugin, bridge::PlanetBridgePlugin))
@@ -89,7 +91,6 @@ impl Plugin for DrawPlugin {
                     RefreshVisual::request.run_if(
                         resource_changed::<DisplayOpts>
                             .or_eager(resource_exists_and_changed::<Params>)
-                            .or_eager(resource_changed::<SeaLevel>)
                             .or_eager(state_changed::<DrawMapLayer>)
                             .or_eager(state_changed::<Overlay>),
                     ),
@@ -105,9 +106,25 @@ impl Plugin for DrawPlugin {
     }
 }
 
-/// Presentation input for height overlays, independent of the simulation's storage.
-#[derive(Resource, Default, PartialEq)]
-struct SeaLevel(f32);
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Default, Debug, EnumIter)]
+pub enum ZoomLevel {
+    Far, // ortho.scale = 1.5
+    #[default]
+    Normal, // 1.0
+    Near, // 0.75
+    Closest, // 0.5
+}
+
+impl ZoomLevel {
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Far => 1.5,
+            Self::Normal => 1.0,
+            Self::Near => 0.75,
+            Self::Closest => 0.5,
+        }
+    }
+}
 
 #[derive(Resource)]
 pub(crate) struct TileMeshes(Handle<Mesh>);
@@ -155,10 +172,11 @@ impl PlanetView {
 
 /// One map tile in the presentation hierarchy. Insert a `Tile` snapshot to
 /// refresh its visual children; this component never reads simulation storage.
-#[derive(Component)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(Transform, Visibility, Children)]
-pub(crate) struct TilePosition {
+struct TilePosition {
     pos: Coords,
+    canonical: Coords,
 }
 
 impl TilePosition {
@@ -166,6 +184,11 @@ impl TilePosition {
         commands
             .entity(on.entity)
             .observe(Self::refresh)
+            .insert((
+                Sprite::from_color(Color::NONE, Vec2::splat(TILE_SIZE)),
+                Anchor::BOTTOM_LEFT,
+                Pickable::default(),
+            ))
             .with_children(|parent| {
                 TerrainLayer::spawn(parent);
                 parent.spawn((Visual::<StructureLayer>::new(), Sprite::default()));
@@ -453,7 +476,6 @@ impl OverlayLayer {
         tiles: Query<&Tile>,
         mut commands: Commands,
         layer: Option<Res<State<DrawMapLayer>>>,
-        sea_level: Res<SeaLevel>,
         meshes: Res<TileMeshes>,
         colors: Res<ColorMaterials>,
         params: Res<Params>,
@@ -473,7 +495,7 @@ impl OverlayLayer {
             .insert_if_neq(Mesh2d(meshes.0.clone()))
             .insert_if_neq(MeshMaterial2d(colors.get_handle(
                 tile,
-                sea_level.0,
+                //       sea_level.0,
                 *layer.get(),
                 &params,
             )))

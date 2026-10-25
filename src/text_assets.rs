@@ -169,7 +169,7 @@ struct TextLoader;
 impl AssetLoader for TextLoader {
     type Asset = TranslationText;
     type Settings = ();
-    type Error = anyhow::Error;
+    type Error = BevyError;
 
     async fn load(
         &self,

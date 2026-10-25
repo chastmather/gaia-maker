@@ -26,8 +26,6 @@ name = "sim_cycles"
 anyhow = "1"
 arrayvec = { version = "0.7", features = ["serde"] }
 base64 = "0.23"
-# Expanded from Bevy's `2d` profile without `scene`/`picking`.
-# `custom_cursor` is omitted because it re-enables `bevy_picking`.
 bevy_asset_loader = "0.28"
 # bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", optional = true }
 bevy_common_assets = { version = "0.18", features = ["ron"] }
@@ -68,18 +66,7 @@ winit = { version = "0.30", default-features = false }
 [dependencies.bevy]
 version = "0.20.0"
 default-features = false
-features = [
-  "default_app",
-  "default_font",
-  "2d_bevy_render",
-  "bevy_ui_render",
-  "bevy_winit",
-  "multi_threaded",
-  "std",
-  "wayland",
-  "webgl2",
-  "x11",
-]
+features = ["default_app", "default_font", "2d_bevy_render", "bevy_ui_render", "bevy_winit", "multi_threaded", "sprite_picking", "std", "wayland", "webgl2", "x11"]
 
 [dependencies.bevy_egui]
 version = "0.43.1"
@@ -88,6 +75,7 @@ features = [
   "default_fonts",
   "bevy_ui",
   "manage_clipboard",
+  "picking",
   "render",
 ]
 

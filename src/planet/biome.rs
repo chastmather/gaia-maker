@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use bevy::ecs::system::{Res, ResMut};
 use geom::{CDistRangeIter, Direction};
 use sim::CoordsConverter;
@@ -6,6 +8,83 @@ use super::*;
 
 const FERTILITY_MAX: f32 = 100.0;
 const FERTILITY_MIN: f32 = 0.0;
+
+#[derive(
+    Component,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Debug,
+    Serialize,
+    Deserialize,
+    strum::EnumString,
+    derive_more::Display,
+    strum::EnumIter,
+    strum::AsRefStr
+)]
+//#[strum(serialize_all = "kebab-case")]
+//#[repr(u8)]
+pub enum Biome {
+    #[default]
+    // Barren
+    Rock = 1,
+    IceSheet,
+    Desert,
+    // Water
+    Ocean = 21,
+    SeaIce,
+    // Grassland
+    Grassland = 41,
+    Tundra,
+    // Forest
+    BorealForest = 61,
+    TemperateForest,
+    TropicalRainforest,
+}
+
+impl Biome {
+    pub fn is_land(&self) -> bool {
+        !self.is_sea()
+    }
+
+    pub fn is_sea(&self) -> bool {
+        matches!(*self, Biome::Ocean | Biome::SeaIce)
+    }
+
+    pub fn z(&self, attrs: &AttrMap<Self>) -> f32 {
+        attrs.get(self).unwrap().z
+    }
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize, Resource)]
+pub struct BiomeAttrs {
+    pub z: f32,
+    pub albedo: f32,
+    pub revaporization_ratio: f32,
+    pub priority: usize,
+    pub mean_transition_time: f32,
+    pub requirements: BiomeRequirements,
+    pub color: [u8; 3],
+}
+
+impl Attributes for Biome {
+    type Attrs = BiomeAttrs;
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Resource)]
+pub struct BiomeRequirements {
+    /// Required temperature [°C]
+    pub temp: Range<f32>,
+    /// Required rainfall [mm/year]
+    pub rainfall: Range<f32>,
+    /// Required fertility [%]
+    pub fertility: f32,
+    /// Required carbon biomass [kg/m2]
+    pub biomass: f32,
+}
 
 pub fn sim_biome(
     mut planet: ResMut<Planet>,
@@ -221,7 +300,7 @@ fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
             };
 
             if current_biome.is_sea() {
-                let sea_ice_temp = params.biomes[&Biome::SeaIce].requirements.temp.1;
+                let sea_ice_temp = params.biomes[&Biome::SeaIce].requirements.temp.end;
                 let next_biome = if tile.temp < sea_ice_temp {
                     Biome::SeaIce
                 } else {
@@ -285,20 +364,30 @@ fn process_biome_transition(planet: &mut Planet, sim: &Sim, params: &Params) {
 }
 
 fn check_requirements(tile: &Tile, biome: Biome, params: &Params) -> bool {
-    if biome == Biome::IceSheet && tile.ice <= params.sim.ice_thickness_of_ice_sheet {
+    let Tile {
+        biomass: biomass_1,
+        fertility: fertility_1,
+        temp: temp_1,
+        rainfall: rainfall_1,
+        ice,
+        ..
+    } = tile;
+
+    if biome == Biome::IceSheet && ice <= &params.sim.ice_thickness_of_ice_sheet {
         return false;
     }
 
-    let req = &params.biomes[&biome].requirements;
+    let BiomeRequirements {
+        temp,
+        rainfall,
+        fertility,
+        biomass,
+    } = &params.biomes[&biome].requirements;
 
-    let temp = tile.temp;
-
-    req.temp.0 <= temp
-        && temp <= req.temp.1
-        && req.rainfall.0 <= tile.rainfall
-        && tile.rainfall <= req.rainfall.1
-        && req.fertility <= tile.fertility
-        && req.biomass <= tile.biomass
+    temp.contains(temp_1)
+        && rainfall.contains(rainfall_1)
+        && fertility <= fertility_1
+        && biomass <= biomass_1
 }
 
 fn calc_tile_max_biomass_density(

@@ -36,6 +36,7 @@ pub mod save;
 
 pub use achievement::{ACHIEVEMENTS, Achievement, check_achievements};
 pub use atmo::Atmosphere;
+pub use biome::{Biome, BiomeAttrs};
 pub use civ::Civs;
 pub use defs::*;
 pub use event::*;
@@ -51,7 +52,7 @@ pub use stat::{Record, Stat};
 pub use tile_event::TileEvents;
 pub use water::*;
 
-use bevy::prelude::{Component, Deref, DerefMut};
+use bevy::{ecs::world::FromWorld, prelude::*};
 use derive_more::{From, Index, IndexMut};
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
@@ -63,7 +64,7 @@ use strum::IntoEnumIterator;
 
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct Tile {
-    pub biome: Biome,
+    pub biome: biome::Biome,
     pub structure: Option<Structure>,
     pub animal: [Option<Animal>; AnimalSize::LEN],
     pub height: f32,
@@ -86,7 +87,7 @@ pub struct Tile {
 impl Default for Tile {
     fn default() -> Self {
         Self {
-            biome: Biome::Rock,
+            biome: biome::Biome::Rock,
             structure: None,
             animal: [None, None, None],
             height: 0.0,
@@ -138,7 +139,7 @@ pub enum BuildingControlValue {
     IncreaseRate(i32),
 }
 
-#[derive(Clone, Debug, bevy::prelude::Resource)]
+#[derive(Clone, Debug, bevy::prelude::Resource, FromWorld)]
 pub struct Planet {
     pub cycles: u64,
     pub basics: Basics,

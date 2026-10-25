@@ -1,15 +1,20 @@
 use bevy::prelude::*;
 use geom::Coords;
 
+use crate::GameState;
 use crate::audio::SoundEffectPlayer;
+use crate::draw::TilePickingSystems;
+use crate::manage_planet::SwitchPlanet;
 use crate::planet::debug::PlanetDebug;
 use crate::planet::*;
-use crate::screen::{CauseEventKind, CursorMode};
+use crate::screen::{CauseEventKind, CursorMode, OccupiedScreenSpace};
 use crate::ui::{Dialog, WindowsOpenState};
+use bevy::window::PrimaryWindow;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ActionPlugin;
 
+///TODO: This should be replaced with Bevy's first-party picking API. Should be an [EntityEvent] to decouple from game position.
 #[derive(Clone, Copy, Debug, Event)]
 pub struct CursorAction {
     pub p: Coords,
@@ -18,212 +23,198 @@ pub struct CursorAction {
 
 impl Plugin for ActionPlugin {
     fn build(&self, app: &mut App) {
-        // app.add_systems(
-        //     Update,
-        //     queue_cursor_actions
-        //         .run_if(in_state(GameState::InGame).and(in_state(CursorMode::Normal)))
-        //         .before(GameSystemSet::Draw),
-        // );
-    }
-}
-
-// fn queue_cursor_actions(on: On<CursorAction>, mut commands: Commands) {
-//     commands.run_system_cached_with(cursor_action;
-//     commands.run_schedule(PlanetRefresh);
-// }
-
-fn cursor_action(
-    In((p, cursor_mode)): In<(Coords, CursorMode)>,
-    mut sim: ResMut<Sim>,
-    params: Res<Params>,
-    mut planet: ResMut<Planet>,
-    mut res: ResMut<Resources>,
-    wos: ResMut<WindowsOpenState>,
-    mut se_player: SoundEffectPlayer,
-    mut civs: ResMut<crate::planet::Civs>,
-    mut events: ResMut<crate::planet::Events>,
-) {
-    match cursor_mode {
-        CursorMode::Normal => (),
-        CursorMode::Demolition => fun_name(p, &mut planet, &mut se_player),
-        CursorMode::Civilize => fun_name1(
-            p,
-            &params,
-            &mut planet,
-            &mut res,
-            wos,
-            &mut se_player,
-            &mut civs,
-        ),
-        CursorMode::Build(kind) => {
-            fun_name2(p, &params, &mut planet, &mut res, &mut se_player, kind)
-        }
-        CursorMode::TileEvent(kind) => fun_name3(
-            p,
-            &mut sim,
-            &params,
-            &mut planet,
-            &mut res,
-            &mut se_player,
-            &mut events,
-            kind,
-        ),
-        CursorMode::SpawnAnimal(animal_id) => {
-            fun_name4(p, &params, &mut planet, res, se_player, animal_id)
-        }
-        CursorMode::EditBiome(biome) => fun_name5(p, &mut planet, biome),
-        CursorMode::ChangeHeight(value) => fun_name6(p, &mut sim, &params, &mut planet, value),
-        CursorMode::PlaceSettlement(id, age) => {
-            fun_name7(p, &params, &mut planet, &mut civs, id, age)
-        }
-        CursorMode::CauseEvent(kind) => fun_name8(p, sim, params, planet, civs, events, kind),
-    }
-}
-
-fn fun_name8(
-    p: Coords,
-    mut sim: ResMut<'_, Sim>,
-    params: Res<'_, Params>,
-    mut planet: ResMut<'_, Planet>,
-    civs: ResMut<'_, Civs>,
-    mut events: ResMut<'_, Events>,
-    kind: CauseEventKind,
-) {
-    match kind {
-        CauseEventKind::Decadence => {
-            planet.cause_decadence(p, &mut sim, &params, &mut events, &civs);
-        }
-        CauseEventKind::CivilWar => {
-            planet.cause_civil_war(p, &mut sim, &params, &mut events);
-        }
-        CauseEventKind::NuclearExplsion => {
-            planet.cause_nuclear_explosion(p, &mut sim, &params);
-        }
-    }
-}
-
-fn fun_name7(
-    p: Coords,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    civs: &mut ResMut<'_, Civs>,
-    id: arrayvec::ArrayString<20>,
-    age: Age,
-) {
-    planet.place_settlement(
-        p,
-        Settlement {
-            id,
-            age,
-            pop: params.sim.settlement_init_pop[age],
-            ..Default::default()
-        },
-        civs,
-    );
-}
-
-fn fun_name6(
-    p: Coords,
-    sim: &mut ResMut<'_, Sim>,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    value: isize,
-) {
-    planet.change_height(p, value as f32, sim, params);
-}
-
-fn fun_name5(p: Coords, planet: &mut ResMut<'_, Planet>, biome: Biome) {
-    planet.edit_biome(p, biome);
-}
-
-fn fun_name4(
-    p: Coords,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    mut res: ResMut<'_, Resources>,
-    mut se_player: SoundEffectPlayer<'_>,
-    animal_id: arrayvec::ArrayString<20>,
-) {
-    if planet.animal_spawnable(p, animal_id, params, &res) {
-        planet.spawn_animal(p, animal_id, params, &mut res);
-        se_player.play("spawn-animal");
-    }
-}
-
-fn fun_name3(
-    p: Coords,
-    sim: &mut ResMut<'_, Sim>,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    res: &mut ResMut<'_, Resources>,
-    se_player: &mut SoundEffectPlayer<'_>,
-    events: &mut ResMut<'_, Events>,
-    kind: TileEventKind,
-) {
-    if planet.cause_tile_event(p, kind, sim, params, res, events) {
-        let se = match kind {
-            TileEventKind::Fire => "fire",
-            TileEventKind::BlackDust => "black-dust",
-            TileEventKind::AerosolInjection => "aerosol-injection",
-            TileEventKind::Plague => "plague",
-            TileEventKind::VolcanicEruption => "volcanic-eruption",
-            TileEventKind::SolarRay => "solar-ray",
-            _ => "",
-        };
-        if !se.is_empty() {
-            se_player.play(se);
-        }
-    }
-}
-
-fn fun_name2(
-    p: Coords,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    res: &mut ResMut<'_, Resources>,
-    se_player: &mut SoundEffectPlayer<'_>,
-    kind: StructureKind,
-) {
-    if params.structures[&kind].building.buildable(&*res).is_continue() && planet.placeable(p) {
-        planet.place(p, new_structure(kind), params, res);
-        se_player.play("build");
-    }
-}
-
-fn fun_name1(
-    p: Coords,
-    params: &Res<'_, Params>,
-    planet: &mut ResMut<'_, Planet>,
-    res: &mut ResMut<'_, Resources>,
-    mut wos: ResMut<'_, WindowsOpenState>,
-    se_player: &mut SoundEffectPlayer<'_>,
-    civs: &mut ResMut<'_, Civs>,
-) {
-    if res.gene_point >= params.event.civilize_cost
-        && let Some(id) = planet.get_civilizable_animal(p, params)
-    {
-        if civs.iter().any(|c| c.id == id) {
-            planet.place_settlement(
-                p,
-                Settlement {
-                    id,
-                    pop: params.sim.settlement_init_pop[Age::Stone],
-                    ..Default::default()
+        app.init_resource::<TileStroke>()
+            .add_observer(CursorAction::apply)
+            .add_observer(|_: On<SwitchPlanet>, mut stroke: ResMut<TileStroke>| {
+                *stroke = default();
+            })
+            .add_systems(
+                OnExit(GameState::InGame),
+                |mut stroke: ResMut<TileStroke>| {
+                    *stroke = default();
                 },
-                civs,
+            )
+            .add_systems(
+                PostUpdate,
+                TileStroke::dispatch
+                    .run_if(in_state(GameState::InGame))
+                    .after(TilePickingSystems)
+                    .before(bevy::transform::TransformSystems::Propagate),
             );
-            res.consume(Cost::GenePoint(params.event.civilize_cost));
-            se_player.play("civilize");
-        } else {
-            wos.dialogs.push(Dialog::Civilize { p, id });
-            se_player.play("select-item");
-        }
     }
 }
 
-fn fun_name(p: Coords, planet: &mut ResMut<'_, Planet>, se_player: &mut SoundEffectPlayer<'_>) {
-    if planet.demolition(p) {
-        se_player.play("demolish");
+impl CursorAction {
+    fn apply(
+        on: On<Self>,
+        state: Res<State<GameState>>,
+        mode: Res<State<CursorMode>>,
+        mut sim: ResMut<Sim>,
+        params: Res<Params>,
+        mut planet: ResMut<Planet>,
+        mut res: ResMut<Resources>,
+        mut wos: ResMut<WindowsOpenState>,
+        mut sound: SoundEffectPlayer,
+        mut civs: ResMut<Civs>,
+        mut events: ResMut<Events>,
+        mut commands: Commands,
+    ) {
+        let p = on.p;
+        if *state != GameState::InGame
+            || matches!(**mode, CursorMode::Normal)
+            || !planet.map.in_range(p)
+            || !wos.dialogs.is_empty()
+            || wos.save
+            || wos.load
+        {
+            return;
+        }
+        match **mode {
+            CursorMode::Normal => unreachable!(),
+            CursorMode::Demolition => {
+                if !planet.demolition(p) {
+                    return;
+                }
+                sound.play("demolish");
+            }
+            CursorMode::Civilize => {
+                if res.gene_point < params.event.civilize_cost {
+                    return;
+                }
+                let Some(id) = planet.get_civilizable_animal(p, &params) else {
+                    return;
+                };
+                if civs.iter().any(|c| c.id == id) {
+                    if !planet.placeable(p) {
+                        return;
+                    }
+                    planet.place_settlement(
+                        p,
+                        Settlement {
+                            id,
+                            pop: params.sim.settlement_init_pop[Age::Stone],
+                            ..default()
+                        },
+                        &mut civs,
+                    );
+                    res.consume(Cost::GenePoint {
+                        min_cost: params.event.civilize_cost,
+                    });
+                    sound.play("civilize");
+                } else {
+                    wos.dialogs.push(Dialog::Civilize { p, id });
+                    sound.play("select-item");
+                    return;
+                }
+            }
+            CursorMode::Build(kind) => {
+                if params.structures[&kind].building.buildable(&res).is_break()
+                    || !planet.placeable(p)
+                {
+                    return;
+                }
+                planet.place(p, new_structure(kind), &params, &mut res);
+                sound.play("build");
+            }
+            CursorMode::TileEvent(kind) => {
+                if !planet.cause_tile_event(p, kind, &mut sim, &params, &mut res, &mut events) {
+                    return;
+                }
+                let name = match kind {
+                    TileEventKind::Fire => "fire",
+                    TileEventKind::BlackDust => "black-dust",
+                    TileEventKind::AerosolInjection => "aerosol-injection",
+                    TileEventKind::Plague => "plague",
+                    TileEventKind::VolcanicEruption => "volcanic-eruption",
+                    TileEventKind::SolarRay => "solar-ray",
+                    _ => "",
+                };
+                if !name.is_empty() {
+                    sound.play(name);
+                }
+            }
+            CursorMode::SpawnAnimal(id) => {
+                if !planet.animal_spawnable(p, id, &params, &res) {
+                    return;
+                }
+                planet.spawn_animal(p, id, &params, &mut res);
+                sound.play("spawn-animal");
+            }
+            CursorMode::EditBiome(biome) => planet.edit_biome(p, biome),
+            CursorMode::ChangeHeight(value) => {
+                planet.change_height(p, value as f32, &mut sim, &params)
+            }
+            CursorMode::PlaceSettlement(id, age) => {
+                if !planet.placeable(p) {
+                    return;
+                }
+                planet.place_settlement(
+                    p,
+                    Settlement {
+                        id,
+                        age,
+                        pop: params.sim.settlement_init_pop[age],
+                        ..default()
+                    },
+                    &mut civs,
+                );
+            }
+            CursorMode::CauseEvent(kind) => match kind {
+                CauseEventKind::Decadence => {
+                    planet.cause_decadence(p, &mut sim, &params, &mut events, &civs)
+                }
+                CauseEventKind::CivilWar => {
+                    planet.cause_civil_war(p, &mut sim, &params, &mut events)
+                }
+                CauseEventKind::NuclearExplsion => {
+                    planet.cause_nuclear_explosion(p, &mut sim, &params)
+                }
+            },
+        }
+        // Flush derived economy/domain state before another queued action can spend.
+        commands.run_schedule(PlanetRefresh);
+    }
+}
+
+/// A paint gesture starts on a tile and acts when the canonical coordinate changes.
+#[derive(Default, Resource)]
+struct TileStroke(Option<Coords>);
+
+impl TileStroke {
+    fn dispatch(
+        mut stroke: ResMut<Self>,
+        buttons: Res<ButtonInput<MouseButton>>,
+        window: Single<&Window, With<PrimaryWindow>>,
+        screen: Res<OccupiedScreenSpace>,
+        mode: Res<State<CursorMode>>,
+        mut next_mode: ResMut<NextState<CursorMode>>,
+        mut commands: Commands,
+    ) {
+        if !buttons.pressed(MouseButton::Left)
+            || buttons.just_pressed(MouseButton::Right)
+            || !window.focused
+        {
+            stroke.0 = None;
+            return;
+        }
+        if buttons.just_pressed(MouseButton::Left) {
+            stroke.0 = None;
+            if window
+                .cursor_position()
+                .is_some_and(|p| !screen.check(window.width(), window.height(), p))
+                && !matches!(**mode, CursorMode::EditBiome(_))
+                && !matches!(*next_mode, NextState::Pending(_))
+            {
+                next_mode.set(CursorMode::Normal);
+            }
+        }
+
+        // let Some(p) = hover.coords() else { return };
+        // let initial = buttons.just_pressed(MouseButton::Left);
+        // if initial || stroke.0.is_some_and(|previous| previous != p) {
+        //     commands.trigger(CursorAction { p, _drag: !initial });
+        //     stroke.0 = Some(p);
+        // }
     }
 }
 
@@ -239,41 +230,104 @@ fn new_structure(kind: StructureKind) -> Structure {
     }
 }
 
-pub fn cursor_mode_lack_and_cost(
-    res: &Resources,
-    params: &Params,
-    cursor_mode: &CursorMode,
-) -> Vec<(bool, Cost)> {
-    let mut cost_list = Vec::new();
-
-    match cursor_mode {
-        CursorMode::Build(kind) => {
-            if let Some(attr) = params.structures.get(kind).map(|a| &a.building) {
-                if attr.power < 0.0 {
-                    cost_list.push((
-                        -attr.power > res.surplus_power(),
-                        Cost::Power(-attr.power, 0),
-                    ));
-                }
-                if attr.cost > 0.0 {
-                    cost_list.push((attr.cost > res.material, Cost::Material(attr.cost)));
-                }
-            }
+impl From<StructureKind> for Cost {
+    fn from(value: StructureKind) -> Self {
+        match value {
+            StructureKind::OxygenGenerator => todo!(),
+            StructureKind::Rainmaker => todo!(),
+            StructureKind::FertilizationPlant => todo!(),
+            StructureKind::Heater => todo!(),
+            StructureKind::CarbonCapturer => todo!(),
+            StructureKind::GiftTower => todo!(),
+            StructureKind::Settlement => todo!(),
         }
-        CursorMode::SpawnAnimal(animal_id) => {
-            let attr = &params.animals[animal_id];
-            cost_list.push((attr.cost > res.gene_point, Cost::GenePoint(attr.cost)));
-        }
-        CursorMode::TileEvent(kind) => {
-            if let Some(cost) = params.event.tile_event_costs.get(kind) {
-                cost_list.push((!res.enough_to_consume(*cost), *cost));
-            }
-        }
-        CursorMode::Civilize => {
-            let cost = params.event.civilize_cost;
-            cost_list.push((cost > res.gene_point, Cost::GenePoint(cost)));
-        }
-        _ => (),
     }
-    cost_list
+}
+
+impl Cost {
+    fn is_affordable(&self, now: f32) -> bool {
+        let &cost = match self {
+            Cost::Power { min_cost, .. } => min_cost,
+            Cost::Material { min_cost } => min_cost,
+            Cost::GenePoint { min_cost } => min_cost,
+        };
+        cost <= now
+    }
+}
+
+fn is_cost(amt: f32) -> bool {
+    amt < 0.0
+}
+
+fn as_cost(amt: f32) -> f32 {
+    -amt
+}
+
+fn is_affordable(cost: f32, reserve: f32) -> bool {
+    cost < reserve
+}
+
+struct CostRes {
+    cost: Cost,
+    affordable: bool,
+}
+///FIXME: Was a Vec, had up to two different costs, now excluive, should fix that after final cleanup lands.
+impl TryFrom<(&Resources, &Params, &CursorMode)> for CostRes {
+    type Error = ();
+
+    fn try_from(
+        (res, params, cursor_mode): (&Resources, &Params, &CursorMode),
+    ) -> Result<Self, Self::Error> {
+        Ok(match cursor_mode {
+            CursorMode::Build(kind) => {
+                let Some(attr) = params.structures.get(kind).map(|a| &a.building) else {
+                    return Err(());
+                };
+
+                let power = attr.power;
+                if is_cost(power) {
+                    CostRes {
+                        affordable: is_affordable(as_cost(power), res.surplus_power()),
+                        cost: Cost::Power {
+                            min_cost: as_cost(power),
+                            cycles: 0,
+                        },
+                    }
+                } else {
+                    CostRes {
+                        affordable: is_affordable(attr.cost, res.material),
+                        cost: Cost::Material {
+                            min_cost: attr.cost,
+                        },
+                    }
+                }
+            }
+            CursorMode::SpawnAnimal(animal_id) => {
+                let min_cost = params.animals[animal_id].cost;
+                CostRes {
+                    affordable: is_affordable(min_cost, res.gene_point),
+                    cost: Cost::GenePoint { min_cost },
+                }
+            }
+            CursorMode::TileEvent(kind) => {
+                let cost = *params
+                    .event
+                    .tile_event_costs
+                    .get(kind)
+                    .expect("tile_event_cost table missing");
+                CostRes {
+                    affordable: !res.enough_to_consume(cost),
+                    cost,
+                }
+            }
+            CursorMode::Civilize => {
+                let min_cost = params.event.civilize_cost;
+                CostRes {
+                    affordable: min_cost > res.gene_point,
+                    cost: Cost::GenePoint { min_cost },
+                }
+            }
+            _ => return Err(()),
+        })
+    }
 }

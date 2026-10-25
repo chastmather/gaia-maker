@@ -5,15 +5,16 @@ use geom::Coords;
 use crate::{
     audio::SoundEffectPlayer,
     config::Config,
-    draw::{Overlay, DrawMapLayer},
+    draw::{DrawMapLayer, Overlay},
     planet::{
         Civs, Cost, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure, TileEvent,
     },
-    screen::{CursorMode, HoverTile, OccupiedScreenSpace},
+    screen::{CursorMode, OccupiedScreenSpace},
     text::WithUnitDisplay,
+    ui::misc::LabelWithIcon,
 };
 
-use super::{UiTextures, misc::LabelWithIcon};
+use super::*;
 
 pub const TILE_INFO_INDICATOR_WIDTH: f32 = 196.0;
 
@@ -32,7 +33,7 @@ pub struct IndicatorData<'w> {
     params: Res<'w, Params>,
     conf: Res<'w, Config>,
 }
-
+///TODO: Urgent to split this up. Massive bottleneck, probably.
 pub fn indicators(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
@@ -40,12 +41,11 @@ pub fn indicators(
     layer: Option<Res<State<DrawMapLayer>>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
     mut next_layer: ResMut<NextState<DrawMapLayer>>,
-    hover_tile: Query<&HoverTile>,
+    inspected: Res<InspectedTile>,
     cursor_mode: Res<State<CursorMode>>,
     data: IndicatorData,
     diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
-    mut last_hover_tile: Local<Option<Coords>>,
 ) {
     let IndicatorData {
         planet,
@@ -64,13 +64,7 @@ pub fn indicators(
 
     // Information about the hovered tile
     let mut y = occupied_screen_space.toolbar_height;
-    let hover_tile = hover_tile.single().unwrap();
-    last_hover_tile.get_or_insert(Coords(0, 0));
-    if hover_tile.0.is_some() {
-        *last_hover_tile = hover_tile.0;
-    }
-
-    let p = hover_tile.0.unwrap_or(last_hover_tile.unwrap());
+    let p = inspected.coords();
     let current_selection = match *overlay.get() {
         Overlay::Off => OverlaySelection::Off,
         Overlay::On => {
@@ -120,7 +114,7 @@ pub fn indicators(
             .frame(frame)
             .anchor(egui::Align2::RIGHT_TOP, [0.0, y])
             .show(ctx, |ui| {
-                cursor_mode_indicator(ui, &cursor_mode, &textures, &res, &params);
+                //       cursor_mode_indicator(ui, &cursor_mode, &textures, &res, &params, cost_list);
             })
             .unwrap()
             .response
@@ -157,63 +151,84 @@ fn cursor_mode_indicator(
     textures: &UiTextures,
     res: &Resources,
     params: &Params,
+    cost_list: super::CostList,
 ) {
-    let cost_list = crate::action::cursor_mode_lack_and_cost(res, params, cursor_mode);
-    let text = match cursor_mode {
-        CursorMode::Normal => "".into(),
-        CursorMode::Demolition => {
-            t!("demolition")
-        }
-        CursorMode::Civilize => {
-            t!("civilize")
-        }
-        CursorMode::Build(kind) => {
-            t!(kind)
-        }
-        CursorMode::TileEvent(kind) => {
-            t!(kind)
-        }
-        CursorMode::SpawnAnimal(animal_id) => {
-            format!("{} {}", t!("animal"), t!("animal", animal_id))
-        }
-        CursorMode::EditBiome(biome) => {
-            format!("biome editing: {}", biome.as_ref())
-        }
-        CursorMode::ChangeHeight(value) => {
-            format!("change height: {value}")
-        }
-        CursorMode::PlaceSettlement(id, age) => {
-            format!("settlement: {id} {age:?}")
-        }
-        CursorMode::CauseEvent(kind) => AsRef::<str>::as_ref(&kind).to_owned(),
-    };
-    ui.label(egui::RichText::new(text).color(egui::Color32::WHITE));
+    // let cost_list = crate::action::cursor_action_cost(res, params, cursor_mode);
+
+    ui.label(egui::RichText::new(cursor_mode.to_string()).color(egui::Color32::WHITE));
+
+    let texture: SizedTexture = todo!();
+    let s: String = default();
+
     ui.horizontal(|ui| {
-        for (lack, cost) in &cost_list {
-            let (texture, s) = match cost {
-                Cost::Power(value, _) => (
-                    textures.get("ui/icon-power"),
-                    WithUnitDisplay::Power(*value).to_string(),
-                ),
-                Cost::Material(value) => (
-                    textures.get("ui/icon-material"),
-                    WithUnitDisplay::Material(*value).to_string(),
-                ),
-                Cost::GenePoint(value) => (
-                    textures.get("ui/icon-gene"),
-                    WithUnitDisplay::GenePoint(*value).to_string(),
-                ),
-            };
-            if *lack {
+        cost_list.into_iter().for_each(|entry| {
+            if entry.affordable {
                 ui.add(LabelWithIcon::new(
                     texture,
-                    egui::RichText::new(s).color(egui::Color32::RED),
+                    egui::RichText::new(s.clone()).color(egui::Color32::RED),
                 ));
             } else {
-                ui.add(LabelWithIcon::new(texture, s));
+                ui.add(LabelWithIcon::new(texture, s.clone()));
             }
-        }
+        });
     });
+}
+
+// impl From<(&UiTextures, Cost)> for (egui::load::SizedTexture, String) {
+//     fn from(textures: &UiTextures, cost: Cost) -> (egui::load::SizedTexture, String) {
+//         let (texture, s) = match cost {
+//             Cost::Power {
+//                 min_cost: value,
+//                 cycles: _,
+//             } => (
+//                 textures.get("ui/icon-power"),
+//                 WithUnitDisplay::Power(value).to_string(),
+//             ),
+//             Cost::Material { min_cost: value } => (
+//                 textures.get("ui/icon-material"),
+//                 WithUnitDisplay::Material(value).to_string(),
+//             ),
+//             Cost::GenePoint { min_cost: value } => (
+//                 textures.get("ui/icon-gene"),
+//                 WithUnitDisplay::GenePoint(value).to_string(),
+//             ),
+//         };
+//         (texture, s)
+//     }
+// }
+
+impl std::fmt::Display for CursorMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
+        let text = match self {
+            CursorMode::Normal => "".into(),
+            CursorMode::Demolition => {
+                t!("demolition")
+            }
+            CursorMode::Civilize => {
+                t!("civilize")
+            }
+            CursorMode::Build(kind) => {
+                t!(kind)
+            }
+            CursorMode::TileEvent(kind) => {
+                t!(kind)
+            }
+            CursorMode::SpawnAnimal(animal_id) => {
+                format!("{} {}", t!("animal"), t!("animal", animal_id))
+            }
+            CursorMode::EditBiome(biome) => {
+                format!("biome editing: {}", biome.as_ref())
+            }
+            CursorMode::ChangeHeight(value) => {
+                format!("change height: {value}")
+            }
+            CursorMode::PlaceSettlement(id, age) => {
+                format!("settlement: {id} {age:?}")
+            }
+            CursorMode::CauseEvent(kind) => AsRef::<str>::as_ref(&kind).to_owned(),
+        };
+        f.write_str(&text)
+    }
 }
 
 pub fn power_indicator(ui: &mut egui::Ui, textures: &UiTextures, power: f32, used_power: f32) {

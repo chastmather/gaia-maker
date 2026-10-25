@@ -71,12 +71,12 @@ impl Resources {
 
     pub fn consume(&mut self, cost: Cost) {
         match cost {
-            Cost::Power(_, _) => todo!(),
-            Cost::Material(value) => {
+            Cost::Power { min_cost: _, cycles: _ } => todo!(),
+            Cost::Material { min_cost: value } => {
                 assert!(self.material >= value);
                 self.material -= value;
             }
-            Cost::GenePoint(value) => {
+            Cost::GenePoint { min_cost: value } => {
                 assert!(self.gene_point >= value);
                 self.gene_point -= value;
             }
@@ -85,9 +85,9 @@ impl Resources {
 
     pub fn enough_to_consume(&self, cost: Cost) -> bool {
         match cost {
-            Cost::Power(value, _) => self.surplus_power() > value,
-            Cost::Material(value) => self.material >= value,
-            Cost::GenePoint(value) => self.gene_point >= value,
+            Cost::Power { min_cost: value, cycles: _ } => self.surplus_power() > value,
+            Cost::Material { min_cost: value } => self.material >= value,
+            Cost::GenePoint { min_cost: value } => self.gene_point >= value,
         }
     }
 }

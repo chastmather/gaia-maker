@@ -286,9 +286,9 @@ impl CannotBuildReason {
                 ui.horizontal_centered(|ui| {
                     ui.label(egui::RichText::new(t!("not-enough")).color(egui::Color32::RED));
                     let image = match cost {
-                        Cost::Power(_, _) => "ui/icon-power",
-                        Cost::Material(_) => "ui/icon-material",
-                        Cost::GenePoint(_) => "ui/icon-gene",
+                        Cost::Power { min_cost: _, cycles: _ } => "ui/icon-power",
+                        Cost::Material { min_cost: _ } => "ui/icon-material",
+                        Cost::GenePoint { min_cost: _ } => "ui/icon-gene",
                     };
                     ui.image(textures.get(image));
                 });

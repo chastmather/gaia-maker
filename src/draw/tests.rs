@@ -145,6 +145,18 @@ fn scene_retains_children_and_cleans_up_on_state_exit() {
     let tiles = entities::<TilePosition>(&mut app);
     let sprites = entities::<Sprite>(&mut app);
     assert_eq!(tiles.len(), map_tile_count(&app));
+    for &entity in &tiles {
+        let tile = app.world().get::<TilePosition>(entity).unwrap();
+        assert_eq!(tile.canonical, tile.pos);
+        let sprite = app.world().get::<Sprite>(entity).unwrap();
+        assert_eq!(sprite.color, Color::NONE);
+        assert_eq!(sprite.custom_size, Some(Vec2::splat(TILE_SIZE)));
+        assert_eq!(
+            *app.world().get::<Anchor>(entity).unwrap(),
+            Anchor::BOTTOM_LEFT
+        );
+        assert!(app.world().get::<Pickable>(entity).is_some());
+    }
     assert!(!visible_entities::<Sprite>(&mut app).is_empty());
 
     app.update();
@@ -366,7 +378,10 @@ fn attached_observers_sync_tiles_without_a_planet_resource() {
     let tile = app
         .world_mut()
         .spawn((
-            TilePosition { pos: Coords(0, 0) },
+            TilePosition {
+                pos: Coords(0, 0),
+                canonical: Coords(0, 0),
+            },
             TerrainNeighborhood([[Some(Biome::Rock); 5]; 5]),
             Tile {
                 structure: Some(Structure::Settlement(Settlement::default())),
@@ -450,13 +465,11 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
 
     app.world_mut().resource_mut::<Planet>().water.sea_level = 3000.0;
     app.update();
-    assert_eq!(app.world().resource::<SeaLevel>().0, 3000.0);
     assert_ne!(material(&app), height);
     let submerged = material(&app);
 
     // The view's sea-level input remains usable after removing the adapter's source.
     app.world_mut().remove_resource::<Planet>();
-    app.world_mut().resource_mut::<SeaLevel>().0 = 0.0;
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
     assert_eq!(material(&app), height);
     app.world_mut()
@@ -572,7 +585,7 @@ fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
 
 #[test]
 fn repeated_camera_laps_reuse_wrapped_tile_entities() {
-    use crate::screen::{Centering, OccupiedScreenSpace, centering};
+    use crate::screen::{Centering, OccupiedScreenSpace, on_recenter};
     use bevy::window::PrimaryWindow;
 
     let mut app = test_app();
@@ -584,7 +597,7 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
         scale_factor: 1.0,
         ..default()
     })
-    .add_observer(centering);
+    .add_observer(on_recenter);
     app.world_mut().spawn((
         Window {
             resolution: (384, 192).into(),
@@ -596,8 +609,6 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
     enter_game(&mut app);
     app.world_mut().trigger(Centering::new(Vec2::ZERO));
     // Exercise the widest supported zoom, including the sidebar adjustment.
-    app.world_mut()
-        .trigger(Centering::new(Vec2::ZERO).scale(-1));
     app.update();
 
     let retained_entities = |app: &mut App| {

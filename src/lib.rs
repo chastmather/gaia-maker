@@ -91,6 +91,10 @@ pub fn run() {
                     ..default()
                 }),
         )
+        .insert_resource(SpritePickingSettings {
+            picking_mode: SpritePickingMode::BoundingBox,
+            require_markers: true,
+        })
         .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
         .add_plugins(gz::GzPlugin)
         .add_plugins(text_assets::TextAssetsPlugin)
@@ -98,13 +102,17 @@ pub fn run() {
         .add_plugins(config::ConfigPlugin)
         .add_plugins(assets::AssetsPlugin)
         .add_plugins(screen::ScreenPlugin)
-        .add_plugins(ui::UiPlugin)
         .add_plugins(audio::GameAudioPlugin)
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
+        .init_resource::<planet::Planet>()
+        .init_resource::<planet::CycleCache>()
+        .init_resource::<planet::Params>()
+        .add_plugins(draw::TilePickingPlugin)
         .add_plugins(action::ActionPlugin)
         .add_plugins(planet::SimulationPlugin)
         .add_plugins(manage_planet::ManagePlanetPlugin)
+        .add_plugins(ui::UiPlugin)
         .add_plugins(achievement_save::AchievementPlugin)
         .insert_resource(WinitSettings::game())
         .init_resource::<GameSpeed>()
@@ -131,7 +139,6 @@ pub enum GameSpeed {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub enum GameSystemSet {
     Draw,
-    UpdateHoverTile,
 }
 
 struct AssetPlugin;

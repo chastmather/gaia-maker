@@ -168,18 +168,6 @@ plus a recompute-on-load path), and it interacts with the headless warm-up.
 - [ ] Write a short design note before implementing: which fields persist, how
       old saves load, and whether load recomputes or deserializes them.
 
-## Explicitly out of scope
-
-- Tiles, settlements, or civilizations as ECS entities. Spatial indexing,
-  neighbor math, shared scratch buffers, and the save boundary all argue against
-  it, and nothing above depends on it.
-- Per-stage seeded RNG streams. `Sim::rng` is the largest single coupling (about
-  50 call sites) but re-seeding changes the numeric trajectory and breaks
-  continuation from saves.
-- Removing `.chain()` in `schedule()`. Ordering is load-bearing; a bus or
-  ordering primitive would only hide the dependency.
-- Any change to `Params` asset loading or default values.
-
 ## Exit criteria
 
 - No stage holds `ResMut` over a resource it only reads.

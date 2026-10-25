@@ -1,5 +1,3 @@
-use crate::action::CursorAction;
-use crate::assets::UiAssets;
 use crate::config::Config;
 use crate::ui::WindowsOpenState;
 use crate::{GameSpeed, GameState, GameSystemSet, planet::*};
@@ -8,25 +6,15 @@ use bevy::{
     math::{Rect, Vec3Swizzles},
     prelude::*,
 };
+use derive_more::{Constructor, From};
 use geom::Coords;
 use strum::{AsRefStr, EnumIter};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScreenPlugin;
 
-#[derive(Clone, Copy, Debug, Event)]
-pub struct Centering(Vec2, Option<i8>);
-
-impl Centering {
-    pub fn new(v: Vec2) -> Self {
-        Self(v, None)
-    }
-
-    pub fn scale(mut self, scale: i8) -> Self {
-        self.1 = Some(scale);
-        self
-    }
-}
+#[derive(Clone, Copy, Debug, Event, From, Constructor)]
+pub struct Centering(Vec2);
 
 #[derive(Clone, Default, Debug, States, PartialEq, Eq, Hash)]
 pub enum CursorMode {
@@ -60,9 +48,9 @@ impl Plugin for ScreenPlugin {
             .add_systems(Startup, set_window_icon)
             .add_systems(
                 OnEnter(GameState::InGame),
-                (setup_cursor, set_scale_factor_to_occupied_screen_space),
+                set_scale_factor_to_occupied_screen_space,
             )
-            .add_observer(centering)
+            .add_observer(on_recenter)
             .add_systems(
                 Update,
                 (on_resize)
@@ -70,19 +58,7 @@ impl Plugin for ScreenPlugin {
                     .after(crate::manage_planet::ManagePlanetSystemSet)
                     .before(GameSystemSet::Draw),
             )
-            .add_systems(
-                Update,
-                update_hover_tile
-                    .run_if(in_state(GameState::InGame))
-                    .in_set(GameSystemSet::UpdateHoverTile)
-                    .after(crate::ui::UiWindowsSystemSet), // Because occupied_screen_space.rects is set
-            )
-            .add_systems(
-                Update,
-                mouse_event
-                    .run_if(in_state(GameState::InGame))
-                    .after(GameSystemSet::UpdateHoverTile),
-            )
+            //         .add_systems(Update, mouse_event.run_if(in_state(GameState::InGame)))
             .add_systems(Update, keyboard_input.run_if(in_state(GameState::InGame)));
     }
 }
@@ -93,9 +69,6 @@ pub struct InScreenTileRange {
     pub to: Coords,
     pub y_to_from_not_clamped: (i32, i32),
 }
-
-#[derive(Clone, Copy, Default, Debug, Component)]
-pub struct HoverTile(pub Option<Coords>);
 
 impl Default for InScreenTileRange {
     fn default() -> Self {
@@ -108,40 +81,7 @@ impl Default for InScreenTileRange {
 }
 
 pub fn setup(mut commands: Commands) {
-    commands.spawn(Camera2d);
-}
-
-/// Read the scale factor from an orthographic camera projection.
-pub fn ortho_scale(projection: &Projection) -> f32 {
-    match projection {
-        Projection::Orthographic(ortho) => ortho.scale,
-        _ => 1.0,
-    }
-}
-
-/// Mutable access to the scale factor of an orthographic camera projection.
-pub fn ortho_scale_mut(projection: &mut Projection) -> &mut f32 {
-    match projection {
-        Projection::Orthographic(ortho) => &mut ortho.scale,
-        _ => panic!("camera projection is not orthographic"),
-    }
-}
-
-pub fn setup_cursor(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut setup: Local<bool>,
-) {
-    if *setup {
-        return;
-    }
-    commands
-        .spawn((
-            Sprite::from_image(asset_server.get_handle("ui/tile-cursor.png").unwrap()),
-            Visibility::Hidden,
-        ))
-        .insert(HoverTile(None));
-    *setup = true;
+    commands.spawn((Camera2d, SpritePickingCamera));
 }
 
 fn set_scale_factor_to_occupied_screen_space(
@@ -151,229 +91,65 @@ fn set_scale_factor_to_occupied_screen_space(
     occupied_screen_space.scale_factor = conf.ui.scale_factor;
 }
 
-fn mouse_event(
-    mut cmd: Commands,
-    window: Single<&Window, With<PrimaryWindow>>,
-    mouse_button_input: Res<ButtonInput<MouseButton>>,
-    camera_query: Query<(&Projection, &Transform)>,
-    occupied_screen_space: Res<OccupiedScreenSpace>,
-    hover_tile: Query<(&HoverTile, &Transform), Without<Projection>>,
-    mut evr_scroll: MessageReader<bevy::input::mouse::MouseWheel>,
-    mut cursor_mode: ResMut<NextState<CursorMode>>,
-    current: Res<State<CursorMode>>,
-    mut prev_tile_coords: Local<Option<Coords>>,
-) {
-    let pos = if let Some(pos) = window.cursor_position() {
-        Vec2::new(pos.x, window.height() - pos.y)
-    } else {
-        return;
-    };
+// fn mouse_event(
+//     zoom: Res<crate::draw::ZoomLevel>,
+//     mut cmd: Commands,
+//     window: Single<&Window, With<PrimaryWindow>>,
+//     mouse_button_input: Res<ButtonInput<MouseButton>>,
+//     camera_query: Query<(&Projection, &Transform)>,
+//     mut evr_scroll: MessageReader<bevy::input::mouse::MouseWheel>,
+//     mut cursor_mode: ResMut<NextState<CursorMode>>,
+// ) {
+//     let pos = if let Some(pos) = window.cursor_position() {
+//         Vec2::new(pos.x, window.height() - pos.y)
+//     } else {
+//         return;
+//     };
 
-    // Clear current selected tool
-    if mouse_button_input.just_pressed(MouseButton::Right) {
-        cursor_mode.set(CursorMode::Normal)
-    }
+//     // Clear current selected tool
+//     if mouse_button_input.just_pressed(MouseButton::Right) {
+//         cursor_mode.set(CursorMode::Normal)
+//     }
 
-    // Check covered by ui or not
-    if !occupied_screen_space.check(window.width(), window.height(), pos)
-        && mouse_button_input.just_pressed(MouseButton::Left)
-        && !matches!(**current, CursorMode::EditBiome(_))
-    {
-        cursor_mode.set(CursorMode::Normal);
-    }
+//     // Centering
+//     if mouse_button_input.just_pressed(MouseButton::Middle) {
+//         let transform = camera_query.single().unwrap().1;
+//         let mut translation = transform.translation.xy();
 
-    // Centering
-    if mouse_button_input.just_pressed(MouseButton::Middle) {
-        let transform = camera_query.single().unwrap().1;
-        let mut translation = transform.translation.xy();
-        let camera_scale = ortho_scale(camera_query.single().unwrap().0);
+//         let camera_scale: f32 = zoom.scale();
 
-        let d = Vec2::new(pos.x - window.width() / 2.0, pos.y - window.height() / 2.0);
+//         let d = Vec2::new(pos.x - window.width() / 2.0, pos.y - window.height() / 2.0);
 
-        translation += d * camera_scale;
+//         translation += d * camera_scale;
 
-        cmd.trigger(Centering::new(translation));
-    }
+//         cmd.trigger(Centering::new(translation));
+//     }
 
-    // Zoom in or Zoom out
-    while let Some(scroll) = evr_scroll.read().last() {
-        let translation = camera_query.single().unwrap().1.translation.xy();
-        if scroll.y > 0.0 {
-            cmd.trigger(Centering::new(translation).scale(1));
-        } else if scroll.y < -0.0 {
-            cmd.trigger(Centering::new(translation).scale(-1));
-        }
-    }
+//     // Zoom in or Zoom out
+//     while let Some(scroll) = evr_scroll.read().last() {
+//         let translation = camera_query.single().unwrap().1.translation.xy();
+//         if scroll.y > 0.0 {
+//             cmd.trigger(Centering::new(translation));
+//         } else if scroll.y < -0.0 {
+//             cmd.trigger(Centering::new(translation));
+//         }
+//     }
+// }
 
-    // Cursor action
-    if !mouse_button_input.pressed(MouseButton::Left) {
-        *prev_tile_coords = None;
-    }
-
-    if let Some(coords) = hover_tile.single().unwrap().0.0 {
-        if mouse_button_input.just_pressed(MouseButton::Left) {
-            cmd.trigger(CursorAction {
-                p: coords,
-                _drag: false,
-            });
-            *prev_tile_coords = Some(coords);
-        }
-
-        if prev_tile_coords.is_some() && Some(coords) != *prev_tile_coords {
-            cmd.trigger(CursorAction {
-                p: coords,
-                _drag: true,
-            });
-            *prev_tile_coords = Some(coords);
-        }
-    }
-}
-
-pub(crate) fn centering(
+pub(crate) fn on_recenter(
     on: On<Centering>,
+    zoom: Res<crate::draw::ZoomLevel>,
     screen: Res<OccupiedScreenSpace>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut in_screen_tile_range: ResMut<InScreenTileRange>,
     planet: Res<Planet>,
-    mut camera_query: Query<(&mut Projection, &mut Transform)>,
-    mut camera_scale_num: Local<i8>,
+    mut camera_query: Single<(&mut Projection, &mut Transform)>,
 ) {
-    if let Some(diff_scale) = on.event().1 {
-        *camera_scale_num = (*camera_scale_num + diff_scale).clamp(-1, 2);
-    }
-    let camera_scale = match *camera_scale_num {
-        -1 => 1.5,
-        0 => 1.0,
-        1 => 0.75,
-        2 => 0.5,
-        _ => unreachable!(),
-    };
+    let center = on.event().0;
 
-    let camera = &mut camera_query.single_mut().unwrap();
-    *ortho_scale_mut(&mut camera.0) = camera_scale;
-    let cpos = &mut camera.1.translation;
-    let center = &on.event().0;
+    let (mut _proj, mut trans) = camera_query.into_inner();
 
-    // Change camera position
-    if on.event().1.is_none() {
-        let width = TILE_SIZE * planet.map.sides().0 as f32;
-        let x = center.x;
-        cpos.x = x.rem_euclid(width);
-        cpos.y = center
-            .y
-            .clamp(-TILE_SIZE, (planet.map.sides().1 + 1) as f32 * TILE_SIZE);
-
-        let space_adjust = Vec3::new(
-            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
-            0.0,
-        ) / 2.0;
-        *cpos -= space_adjust;
-    }
-
-    if *camera_scale_num == 0 {
-        adjust_camera_pos(&mut cpos.x, &mut cpos.y, window.width(), window.height());
-    }
-
-    // Update in screen tile range
-    let tile_size = TILE_SIZE / camera_scale;
-    let x = cpos.x / camera_scale;
-    let y = cpos.y / camera_scale;
-    let x0 = ((x - window.width() / 2.0) / tile_size) as i32 - 1;
-    let y0 = ((y - window.height() / 2.0) / tile_size) as i32 - 1;
-    let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
-    let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
-    in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
-    let y0 = y0.clamp(0, planet.map.sides().1 as i32 - 1);
-    let y1 = y1.clamp(0, planet.map.sides().1 as i32 - 1);
-    in_screen_tile_range.from = Coords(x0, y0);
-    in_screen_tile_range.to = Coords(x1, y1);
-}
-
-fn update_hover_tile(
-    mut commands: Commands,
-    window: Single<&Window, With<PrimaryWindow>>,
-    planet: Res<Planet>,
-    mut hover_tile: Single<
-        (&mut HoverTile, &mut Transform, &mut Visibility, &mut Sprite),
-        Without<Projection>,
-    >,
-    occupied_screen_space: Res<OccupiedScreenSpace>,
-    camera_query: Single<(&Projection, &Transform)>,
-    cursor_mode: Res<State<CursorMode>>,
-    ui_assets: Res<UiAssets>,
-    asset_server: Res<AssetServer>,
-    mut color_entities: Local<Vec<Entity>>,
-) {
-    let cursor_pos = if let Some(pos) = window.cursor_position() {
-        Vec2::new(pos.x, window.height() - pos.y)
-    } else {
-        return;
-    };
-
-    let mut hover_tile = hover_tile.into_inner();
-
-    // Check covered by ui or not
-    if !occupied_screen_space.check(window.width(), window.height(), cursor_pos) {
-        hover_tile.0.0 = None;
-        *hover_tile.2 = Visibility::Hidden;
-        return;
-    }
-
-    let camera = camera_query;
-    let camera_scale = ortho_scale(camera.0);
-    let camera_pos = camera.1.translation.xy();
-
-    let sprite_image = if camera_scale <= 1.0 {
-        "ui/tile-cursor.png"
-    } else {
-        "ui/tile-cursor-bold.png"
-    };
-    *hover_tile.3 = Sprite::from_image(asset_server.get_handle(sprite_image).unwrap());
-
-    let p = camera_pos
-        + (cursor_pos - Vec2::new(window.width() / 2.0, window.height() / 2.0)) * camera_scale;
-
-    let tile_i = (p.x / TILE_SIZE).floor() as i32;
-    let tile_j = (p.y / TILE_SIZE).floor() as i32;
-
-    *hover_tile.2 = if let Some(coords) =
-        geom::CyclicMode::X.convert_coords(planet.map.sides(), Coords(tile_i, tile_j))
-    {
-        hover_tile.0.0 = Some(coords);
-        hover_tile.1.translation.x = tile_i as f32 * TILE_SIZE + TILE_SIZE / 2.0;
-        hover_tile.1.translation.y = tile_j as f32 * TILE_SIZE + TILE_SIZE / 2.0;
-        hover_tile.1.translation.z = 950.0;
-        Visibility::Inherited
-    } else {
-        hover_tile.0.0 = None;
-        Visibility::Hidden
-    };
-
-    for entity in color_entities.iter() {
-        commands.entity(*entity).despawn();
-    }
-    color_entities.clear();
-
-    if *hover_tile.2 == Visibility::Hidden {
-        return;
-    }
-    if matches!(**cursor_mode, CursorMode::Normal) {
-        return;
-    }
-
-    let id = commands
-        .spawn((
-            Sprite::from_image(ui_assets.tile_colored.clone()),
-            Visibility::Inherited,
-            Transform::from_xyz(
-                tile_i as f32 * TILE_SIZE + TILE_SIZE / 2.0,
-                tile_j as f32 * TILE_SIZE + TILE_SIZE / 2.0,
-                920.0,
-            ),
-        ))
-        .id();
-    color_entities.push(id);
+    trans.translation = center.extend(0.0);
 }
 
 #[derive(Clone, Default, Debug, Resource)]
@@ -391,29 +167,17 @@ pub struct OccupiedScreenSpace {
 }
 
 impl OccupiedScreenSpace {
+    /// Test top-left logical window coordinates, matching Bevy and scaled egui rects.
     pub fn check(&self, w: f32, h: f32, p: Vec2) -> bool {
-        if self.opening_modal {
-            return false;
-        }
-
-        if p.x < self.occupied_left
-            || p.x > w - self.occupied_right
-            || p.y < self.occupied_buttom
-            || p.y > h - self.occupied_top
-        {
-            return false;
-        }
-
-        let x = p.x;
-        let y = h - p.y;
-
-        for rect in &self.window_rects {
-            if rect.contains(Vec2::new(x, y)) {
-                return false;
-            }
-        }
-
-        true
+        let available = Rect::new(
+            self.occupied_left,
+            self.occupied_top,
+            w - self.occupied_right,
+            h - self.occupied_buttom,
+        );
+        !self.opening_modal
+            && available.contains(p)
+            && !self.window_rects.iter().any(|rect| rect.contains(p))
     }
 
     pub fn push_egui_window_rect(&mut self, rect: bevy_egui::egui::Rect) {
@@ -541,24 +305,24 @@ fn keyboard_input(
     }
 }
 
-/// Adjust camera position to prevent pixel blurring
-pub fn adjust_camera_pos(x: &mut f32, y: &mut f32, w: f32, h: f32) {
-    let (x_fract, y_fract) = (x.fract(), y.fract());
-    if (w as usize) % 2 == 0 {
-        if x_fract > 0.0 {
-            *x = x.floor();
-        }
-    } else if x_fract == 0.0 {
-        *x += 0.5;
-    };
-    if (h as usize) % 2 == 0 {
-        if y_fract > 0.0 {
-            *y = y.floor();
-        }
-    } else if y_fract == 0.0 {
-        *y += 0.5;
-    };
-}
+// /// Adjust camera position to prevent pixel blurring
+// pub fn adjust_camera_pos(x: &mut f32, y: &mut f32, w: f32, h: f32) {
+//     let (x_fract, y_fract) = (x.fract(), y.fract());
+//     if (w as usize) % 2 == 0 {
+//         if x_fract > 0.0 {
+//             *x = x.floor();
+//         }
+//     } else if x_fract == 0.0 {
+//         *x += 0.5;
+//     };
+//     if (h as usize) % 2 == 0 {
+//         if y_fract > 0.0 {
+//             *y = y.floor();
+//         }
+//     } else if y_fract == 0.0 {
+//         *y += 0.5;
+//     };
+// }
 
 fn set_window_icon() {
     let image_bytes = include_bytes!("../icon.png");

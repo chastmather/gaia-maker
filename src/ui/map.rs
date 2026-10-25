@@ -50,8 +50,8 @@ impl MapLayer {
     }
 }
 
-impl From<MapLayer> for DrawMapLayer {
-    fn from(layer: MapLayer) -> Self {
+impl From<&MapLayer> for DrawMapLayer {
+    fn from(layer: &MapLayer) -> Self {
         match layer {
             MapLayer::Height => DrawMapLayer::Height,
             MapLayer::AirTemperature => DrawMapLayer::AirTemperature,
@@ -91,7 +91,7 @@ impl FromWorld for MapWindowTexture {
     fn from_world(world: &mut World) -> Self {
         let entity = world.spawn_empty().id();
 
-        let map_img = world.get_resource::<MapImage>().unwrap().clone();
+        let map_img = world.resource::<MapImage>().clone();
         let mut q = world.get_mut::<EguiContext>(entity).unwrap();
         let ctx = q.get_mut();
         let texture = ctx.load_texture("map", map_img, egui::TextureOptions::NEAREST);
@@ -266,7 +266,7 @@ fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
 }
 
 #[derive(Resource, From, TypePath, Clone, Deref, DerefMut, Into)]
-pub (super) struct MapImage(egui::ImageData);
+pub(super) struct MapImage(egui::ImageData);
 
 impl FromWorld for MapImage {
     fn from_world(world: &mut World) -> Self {
@@ -308,8 +308,8 @@ impl FromWorld for MapImage {
                     | MapLayer::Biomass
                     | MapLayer::BuriedCarbon => color_materials.get_rgb(
                         tile,
-                        planet.water.sea_level,
-                        (*map_layer).into(),
+                        //                     planet.water.sea_level,
+                        map_layer.into(),
                         params,
                     ),
                 };

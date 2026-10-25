@@ -4,6 +4,12 @@ Gaia Maker is a Rust planet and terraforming simulation game. It simulates clima
 water, biomes, animals, buildings, and civilizations. Native and WebAssembly
 platform implementations share the game and simulation code.
 
+## Working Style Notes
+
+- Before adding any tests, you MUST describe the behavior that it intends to pin so that the project does not accumulate tests that pin implementations rather than behaviors.
+
+- Tests MUST be implemented via cfg-gated additions to the relevant plugin. As rule, a test should simply load the relevant plugins and then run a series of systems, NOT be functions that exercise basic data handling.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
@@ -43,8 +49,8 @@ Cargo benchmark targets can use a package's library, not its binary.
 streams, and accumulators). `CycleCache` holds values rebuilt at the start of each cycle:
 `domain`, `settlement_cr`, `working_buildings`, `energy_eff` and the two sparse
 energy fields. Each `CycleCache` field has exactly one producer; read-only
-stages take `Res<CycleCache>`. `Planet::update` takes both because the
-action-time path also rebuilds `domain` and `working_buildings`.
+stages take `Res<CycleCache>`. The `PlanetRefresh` schedule reads both because
+the action-time path also rebuilds `domain` and `working_buildings`.
 
 ## Quick Start
 
@@ -208,6 +214,32 @@ execute sequentially.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `BEVY_ASSET_ROOT` | For direct IDE/debugger launches outside the asset root | Absolute repository path; `.cargo/config.toml` supplies a default for Cargo launches |
+
+## Known Deficiencies
+
+- Gameplay advances the cycle by calling `world.run_schedule(PlanetSimulation)`
+  from the exclusive `run_simulation` system in `src/manage_planet.rs`. This
+  forces exclusive world access, prevents gating the cycle declaratively in
+  `FixedUpdate`, and leaves the speed gate, cycle, and post-cycle work in a
+  hand-piped chain.
+- `PlanetRefresh::run` is a second exclusive `run_schedule`, invoked from
+  `PlanetStage::BeginCycle` in `src/planet/simulation.rs`.
+- `ManagePlanetSystemSet` is not applied to any system, so the ordering
+  references in `src/audio.rs` and `src/screen.rs` are no-ops.
+- `manage_planet::tests::gameplay_gates_cycles_and_emits_autosave_after_simulation`
+  currently fails: the test registers only `SimulationPlugin`, so the
+  `pause_on_switch` observer is absent when `SwitchPlanet` is triggered.
+- Player map interactions are disabled: `ActionPlugin::build` registers nothing,
+  so `CursorAction` events emitted by `screen::mouse_event` have no observer.
+  `action::cursor_action` and its `fun_name*` helpers are dead code, and the
+  build menu in `ui/toolbar.rs` is commented out.
+- `Resources::consume` panics on `Cost::Power` (`todo!()`), and `ui/help.rs`
+  has the same gap when rendering Power costs. `enough_to_consume` already
+  treats Power as valid, so a Power-costed action would panic.
+- `ManagePlanetError` is never constructed, so `dialogs::error_popup` and
+  `MainMenuState::error` are unreachable; save/load failures only reach the log.
+- `planet::misc::apply_control_value` carries an `XXX: Dubious, assess` marker;
+  its sign and threshold behavior is unverified.
 
 ## Gotchas & Tips
 

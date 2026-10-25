@@ -96,12 +96,12 @@ pub fn show_tooltip_at(
 /// Show a tooltip anchored at the mouse pointer (egui 0.36 replacement for
 /// `egui::show_tooltip_at_pointer`).
 pub fn show_tooltip_at_pointer(
-    ctx: &egui::Context,
+    ctx: egui::Context,
     layer_id: egui::LayerId,
     widget_id: egui::Id,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
-    egui::Tooltip::always_open(ctx.clone(), layer_id, widget_id, egui::PopupAnchor::Pointer)
+    egui::Tooltip::always_open(ctx, layer_id, widget_id, egui::PopupAnchor::Pointer)
         .show(add_contents);
 }
 

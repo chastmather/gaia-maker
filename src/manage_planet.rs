@@ -4,7 +4,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 
 use crate::config::Config;
 use crate::saveload::SavedTime;
-use crate::screen::{Centering, HoverTile};
+use crate::screen::Centering;
 use crate::tutorial::{TUTORIAL_PLANET, TutorialState};
 use crate::ui::{UiWindowsSystemSet, WindowsOpenState};
 use crate::{GameSpeed, GameState, planet::*};
@@ -135,7 +135,6 @@ fn pause_on_switch(_: On<SwitchPlanet>, mut speed: ResMut<GameSpeed>) {
 
 fn update(
     speed: Res<GameSpeed>,
-    hover_tile: Query<&HoverTile>,
     time: Res<Time<Real>>,
     wos: Res<WindowsOpenState>,
     conf: Res<Config>,
@@ -182,9 +181,7 @@ fn update(
     };
 
     if advance_planet {
-        crate::planet::debug::clear_logs(
-            hover_tile.single().ok().and_then(|hover_tile| hover_tile.0),
-        );
+        // crate::planet::debug::clear_logs(hover_tile.as_deref().and_then(HoverTile::coords));
         *last_advance_planet = now;
     }
     *last_frame = now;
@@ -202,14 +199,14 @@ fn finish_simulation(
     In(advance): In<bool>,
     mut planet: ResMut<Planet>,
     params: Res<Params>,
-    conf: Res<Config>,
+    config: Res<Config>,
     mut cmd: Commands,
 ) {
     if !advance {
         return;
     }
-    planet.monitor(&params, conf.report_lifespan);
-    if conf.autosave_enabled && planet.cycles % conf.autosave_cycle_duration == 0 {
+    planet.monitor(&params, config.report_lifespan);
+    if config.autosave_enabled && planet.cycles % config.autosave_cycle_duration == 0 {
         cmd.trigger(ManagePlanet::Save {
             auto: true,
             _new_name: None,

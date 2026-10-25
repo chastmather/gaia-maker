@@ -1,10 +1,10 @@
 use super::misc::bisection;
 use super::*;
-use bevy::prelude::{Res, ResMut};
+use bevy::{ecs::resource::Resource, prelude::{Res, ResMut}};
 use geom::Direction;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld, Resource)]
 pub struct Water {
     /// Volume of water including ice [m^3]
     pub water_volume: f32,

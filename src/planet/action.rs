@@ -6,10 +6,10 @@ use bevy::prelude::{In, Res, ResMut};
 impl BuildingAttrs {
     pub fn buildable(&self, res: &Resources) -> ControlFlow<Cost> {
         if res.surplus_power() + self.power < 0.0 {
-            return Break(Cost::Power(self.power, 0));
+            return Break(Cost::Power { min_cost: self.power, cycles: 0 });
         }
         if self.cost > res.material {
-            return Break(Cost::Material(self.cost));
+            return Break(Cost::Material { min_cost: self.cost });
         }
         Continue(())
     }
@@ -98,7 +98,7 @@ impl Planet {
         res: &mut Resources,
         civs: &mut Civs,
     ) {
-        res.consume(Cost::GenePoint(params.event.civilize_cost));
+        res.consume(Cost::GenePoint { min_cost: params.event.civilize_cost });
         super::civ::civilize_animal(self, params, p, animal_id, true, civs);
     }
 

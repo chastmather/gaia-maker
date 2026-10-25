@@ -74,7 +74,8 @@ impl Plugin for AssetsPlugin {
                 )
                     .chain()
                     .in_set(AssetsListSystemSet),
-            );
+            )
+            .init_resource::<PlanetAssetCollection>();
     }
 }
 
@@ -335,7 +336,6 @@ impl FromWorld for Params {
             .unwrap()
             .clone()
             .0;
-
         params.biomes = world
             .resource::<Assets<BiomeAssetList>>()
             .get(&collection.biomes)

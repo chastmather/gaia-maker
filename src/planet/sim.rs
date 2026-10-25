@@ -141,7 +141,7 @@ type Congestion = PlanetMap<f32>;
 /// Every field has exactly one producer and is read only by later stages. They
 /// live outside [`Sim`] so that a stage's dependence on derived data shows up
 /// in its signature.
-#[derive(bevy::prelude::Resource)]
+#[derive(bevy::prelude::Resource, FromWorld)]
 pub struct CycleCache {
     /// Civilization domain
     pub domain: Array2d<Option<(AnimalId, f32)>>,

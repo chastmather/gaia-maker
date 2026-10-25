@@ -80,7 +80,7 @@ pub fn toolbar(
 fn toolbar_ui(
     cmd: &mut Commands,
     ui: &mut egui::Ui,
-    cursor_mode: ResMut<NextState<CursorMode>>,
+    mut cursor_mode: ResMut<NextState<CursorMode>>,
     wos: &mut WindowsOpenState,
     speed: &mut GameSpeed,
     (app_exit_events, next_game_state): (&mut MessageWriter<AppExit>, &mut NextState<GameState>),
@@ -118,7 +118,7 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-build"))
                 .ui(ui, |ui| {
- //FIXME:                   build_menu(ui, &mut cursor_mode, textures, params, se_player);
+                    build_menu(ui, &mut cursor_mode, textures, params, se_player);
                 })
                 .0
                 .clicked()
@@ -127,7 +127,7 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-action"))
                 .ui(ui, |ui| {
-                    action_menu(ui, cursor_mode, textures, params, se_player);
+                    action_menu(ui, &mut cursor_mode, textures, params, se_player);
                 })
                 .0
                 .clicked()
@@ -258,7 +258,7 @@ fn toolbar_ui(
 
 fn build_menu(
     ui: &mut egui::Ui,
-    mut cursor_mode: ResMut<NextState<CursorMode>>,
+    cursor_mode: &mut NextState<CursorMode>,
     textures: &UiTextures,
     params: &Params,
     se_player: &mut SoundEffectPlayer,
@@ -295,7 +295,7 @@ fn build_menu(
 
 fn action_menu(
     ui: &mut egui::Ui,
-    mut cursor_mode: ResMut<NextState<CursorMode>>,
+    cursor_mode: &mut NextState<CursorMode>,
     textures: &UiTextures,
     params: &Params,
     se_player: &mut SoundEffectPlayer,

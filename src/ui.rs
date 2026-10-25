@@ -1,10 +1,11 @@
 mod achievements;
 mod animals;
 mod control;
+mod cost;
+pub(super) use cost::CostList;
 mod debug_tools;
 mod dialogs;
 mod help;
-mod hover_tile_tooltip;
 mod indicators;
 mod main_menu;
 mod map;
@@ -19,7 +20,7 @@ mod toolbar;
 mod tools_expander;
 mod tutorial;
 
-pub use map::MapLayer;
+use crate::draw::*;
 
 use bevy::prelude::*;
 use bevy_egui::{
@@ -96,7 +97,7 @@ pub enum Dialog {
 pub struct UiTextures(HashMap<String, SizedTexture>);
 
 impl UiTextures {
-    fn get(&self, path: impl AsRef<str>) -> SizedTexture {
+    pub(super) fn get(&self, path: impl AsRef<str>) -> SizedTexture {
         *self
             .0
             .get(path.as_ref())
@@ -110,10 +111,21 @@ pub struct UiWindowsSystemSet;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub struct MainPanelsSystemSet;
 
+/// Inspectors keep displaying their last tile while the pointer is over UI.
+#[derive(Default, Resource)]
+struct InspectedTile(Option<Coords>);
+
+impl InspectedTile {
+    fn coords(&self) -> Coords {
+        self.0.unwrap_or(Coords(0, 0))
+    }
+}
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default())
             .init_resource::<WindowsOpenState>()
+            .init_resource::<InspectedTile>()
             .init_resource::<map::NeedUpdate>()
             .init_resource::<saveload::SaveLoadWindowState>()
             .add_systems(
@@ -154,16 +166,11 @@ impl Plugin for UiPlugin {
                     .run_if(in_state(GameState::InGame))
                     .in_set(UiWindowsSystemSet),
             )
+            .init_resource::<map::MapImage>()
             .add_observer(map::map_window)
             .add_observer(reports::reports_window)
             .add_observer(reset_on_switch)
             .add_observer(dialogs::error_popup)
-            .add_systems(
-                EguiPrimaryContextPass,
-                hover_tile_tooltip::hover_tile_tooltip
-                    .run_if(in_state(GameState::InGame))
-                    .after(UiWindowsSystemSet),
-            )
             .add_systems(
                 EguiPrimaryContextPass,
                 check_windows_open_state.run_if(in_state(GameState::InGame)),
@@ -338,8 +345,13 @@ fn bevy_image_to_egui_texture(
     )
 }
 
-pub fn reset_on_switch(_: On<SwitchPlanet>, mut wos: ResMut<WindowsOpenState>) {
-    wos.dialogs.clear()
+fn reset_on_switch(
+    _: On<SwitchPlanet>,
+    mut wos: ResMut<WindowsOpenState>,
+    mut inspected: ResMut<InspectedTile>,
+) {
+    wos.dialogs.clear();
+    inspected.0 = None;
 }
 
 fn check_windows_open_state(

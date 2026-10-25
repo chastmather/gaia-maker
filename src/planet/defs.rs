@@ -42,7 +42,7 @@ use strum::{
     IntoEnumIterator,
 };
 
-use super::{Planet, params::*, serde_with_types::*};
+use super::{params::*, serde_with_types::*, *};
 
 pub const TILE_SIZE: f32 = 48.0;
 pub const PIECE_SIZE: f32 = TILE_SIZE / 2.0;
@@ -95,10 +95,11 @@ impl Planet {
 
     pub fn forest_mut(&mut self) -> &mut i32 {
         let Self {
-            state: PlanetState {
-                forestation_speed: num,
-                ..
-            },
+            state:
+                PlanetState {
+                    forestation_speed: num,
+                    ..
+                },
             ..
         } = self;
         num
@@ -106,10 +107,11 @@ impl Planet {
 
     pub fn animal_evolution_mut(&mut self) -> &mut i32 {
         let Self {
-            state: PlanetState {
-                animal_evolution: num,
-                ..
-            },
+            state:
+                PlanetState {
+                    animal_evolution: num,
+                    ..
+                },
             ..
         } = self;
         num
@@ -250,67 +252,6 @@ impl PlanetState {
 }
 
 const CONTROL_DEFAULT: i32 = 100;
-
-#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
-#[derive(Serialize_repr, Deserialize_repr, EnumString, Display, EnumIter, AsRefStr)]
-#[strum(serialize_all = "kebab-case")]
-#[repr(u8)]
-pub enum Biome {
-    #[default]
-    // Barren
-    Rock = 1,
-    IceSheet,
-    Desert,
-    // Water
-    Ocean = 21,
-    SeaIce,
-    // Grassland
-    Grassland = 41,
-    Tundra,
-    // Forest
-    BorealForest = 61,
-    TemperateForest,
-    TropicalRainforest,
-}
-
-impl Biome {
-    pub fn is_land(&self) -> bool {
-        !self.is_sea()
-    }
-
-    pub fn is_sea(&self) -> bool {
-        matches!(*self, Biome::Ocean | Biome::SeaIce)
-    }
-
-    pub fn z(&self, attrs: &AttrMap<Self>) -> f32 {
-        attrs.get(self).unwrap().z
-    }
-}
-
-#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
-pub struct BiomeAttrs {
-    pub z: f32,
-    pub albedo: f32,
-    pub revaporization_ratio: f32,
-    pub priority: usize,
-    pub mean_transition_time: f32,
-    pub requirements: BiomeRequirements,
-    pub color: [u8; 3],
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-pub struct BiomeRequirements {
-    /// Required temperature [°C]
-    #[serde_as(as = "(Celsius, Celsius)")]
-    pub temp: (f32, f32),
-    /// Required rainfall [mm/year]
-    pub rainfall: (f32, f32),
-    /// Required fertility [%]
-    pub fertility: f32,
-    /// Required carbon biomass [kg/m2]
-    pub biomass: f32,
-}
 
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct StructureAttrs {
@@ -747,8 +688,17 @@ pub enum GasKind {
     Argon,
 }
 
+#[derive(Default)]
+enum Price {
+    #[default]
+    Free,
+    Costs(f32),
+}
+
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 pub struct BuildingAttrs {
+    /// The power needed for a building, currently scoped via "free is negative."
+    /// TODO: Replace with something like an Option-shaped enum, plus whatever else is ergonomic.
     #[serde(default)]
     pub power: f32,
     #[serde(default)]
@@ -937,10 +887,6 @@ impl<T: Attributes> FromIterator<(T, T::Attrs)> for AttrMap<T> {
 
 pub trait Attributes: Clone + Eq + std::hash::Hash {
     type Attrs: Serialize + serde::de::DeserializeOwned;
-}
-
-impl Attributes for Biome {
-    type Attrs = BiomeAttrs;
 }
 
 /// Top-level schema of `assets/planet.params.ron`.
@@ -1407,9 +1353,17 @@ pub struct PlagueParams {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Cost {
     /// Needed surplus power and cycles
-    Power(f32, usize),
-    Material(f32),
-    GenePoint(f32),
+    Power {
+        min_cost: f32,
+        cycles: usize,
+    },
+    /// Physical build resources needed
+    Material {
+        min_cost: f32,
+    },
+    GenePoint {
+        min_cost: f32,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]

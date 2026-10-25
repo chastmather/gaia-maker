@@ -7,20 +7,22 @@ pub struct TitleScreenPlugin;
 
 impl Plugin for TitleScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_title_screen)
-            .add_systems(OnEnter(GameState::MainMenu), enter_title_screen)
-            .add_systems(OnExit(GameState::MainMenu), exit_title_screen)
-            .add_systems(Update, on_resize.run_if(in_state(GameState::MainMenu)));
+        app.add_systems(Startup, setup_title_screen);
+            // .add_systems(OnEnter(GameState::MainMenu), enter_title_screen);
+        //      .add_systems(Update, on_resize.run_if(in_state(GameState::MainMenu)))
     }
 }
 
 #[derive(Component)]
+#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
 struct TitleScreen;
 
 #[derive(Component)]
+#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
 pub struct TitleScreenLogo;
 
 #[derive(Component)]
+#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
 pub struct TitleScreenBackground;
 
 const LOGO_SIZE: (f32, f32) = (316.0, 250.0);
@@ -64,52 +66,48 @@ fn setup_title_screen(
     ));
 }
 
-fn enter_title_screen(
-    mut camera_query: Query<(&mut Projection, &mut Transform)>,
-    mut meshes: Query<&mut Visibility, With<TitleScreen>>,
-    mut bg_transform: Query<&mut Transform, (With<TitleScreenBackground>, Without<Projection>)>,
-    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-) {
-    let Ok(window) = window.single() else {
-        return;
-    };
-    let mut camera = camera_query.single_mut().unwrap();
-    *crate::screen::ortho_scale_mut(&mut camera.0) = 1.0;
-    let cpos = &mut camera.1.translation;
-    cpos.x = 0.0;
-    cpos.y = 0.0;
-    crate::screen::adjust_camera_pos(&mut cpos.x, &mut cpos.y, window.width(), window.height());
+// fn enter_title_screen(
+//     camera_query: Single<(&mut Projection, &mut Transform), With<Camera2d>>,
+//     //   mut meshes: Query<&mut Visibility, With<TitleScreen>>,
+//     //    mut bg_transform: Query<&mut Transform, (With<TitleScreenBackground>, Without<Projection>)>,
+//     //   window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+// ) {
+//     if let (mut proj, mut trans) = camera_query.into_inner()
+//         && let Projection::Orthographic(ortho) = proj.as_mut()
+//     {
+//         ortho.scale = 1.0;
 
-    for mut bg in meshes.iter_mut() {
-        *bg = Visibility::Visible;
-    }
+//         // let cpos = &mut camera.1.translation;
+//         // cpos.x = 0.0;
+//         // cpos.y = 0.0;
 
-    let bg_scale = (window.width() / BACKGROUND_SIZE.0)
-        .max(window.height() / BACKGROUND_SIZE.1)
-        .max(1.0);
-    let mut t = bg_transform.single_mut().unwrap();
-    *t = t.with_scale(Vec3::new(bg_scale, bg_scale, 1.0));
-}
+//         // crate::screen::adjust_camera_pos(&mut cpos.x, &mut cpos.y, window.width(), window.height());
 
-fn exit_title_screen(mut meshes: Query<&mut Visibility, With<TitleScreen>>) {
-    for mut bg in meshes.iter_mut() {
-        *bg = Visibility::Hidden;
-    }
-}
+//         // for mut bg in meshes.iter_mut() {
+//         //     *bg = Visibility::Visible;
+//         // }
 
-fn on_resize(
-    mut er: MessageReader<bevy::window::WindowResized>,
-    mut camera_query: Query<(&Projection, &mut Transform)>,
-    mut bg_transform: Query<&mut Transform, (With<TitleScreenBackground>, Without<Projection>)>,
-) {
-    let cpos = &mut camera_query.single_mut().unwrap().1.translation;
-    if let Some(e) = er.read().last() {
-        crate::screen::adjust_camera_pos(&mut cpos.x, &mut cpos.y, e.width, e.height);
+//         // let bg_scale = (window.width() / BACKGROUND_SIZE.0)
+//         //     .max(window.height() / BACKGROUND_SIZE.1)
+//         //     .max(1.0);
+//         // let mut t = bg_transform.single_mut().unwrap();
+//         // *t = t.with_scale(Vec3::new(bg_scale, bg_scale, 1.0));
+//     }
+// }
 
-        let bg_scale = (e.width / BACKGROUND_SIZE.0)
-            .max(e.height / BACKGROUND_SIZE.1)
-            .max(1.0);
-        let mut t = bg_transform.single_mut().unwrap();
-        *t = t.with_scale(Vec3::new(bg_scale, bg_scale, 1.0));
-    }
-}
+// fn on_resize(
+//     mut er: MessageReader<bevy::window::WindowResized>,
+//     mut camera_query: Query<(&Projection, &mut Transform)>,
+//     mut bg_transform: Query<&mut Transform, (With<TitleScreenBackground>, Without<Projection>)>,
+// ) {
+//     let cpos = &mut camera_query.single_mut().unwrap().1.translation;
+//     if let Some(e) = er.read().last() {
+//         crate::screen::adjust_camera_pos(&mut cpos.x, &mut cpos.y, e.width, e.height);
+
+//         let bg_scale = (e.width / BACKGROUND_SIZE.0)
+//             .max(e.height / BACKGROUND_SIZE.1)
+//             .max(1.0);
+//         let mut t = bg_transform.single_mut().unwrap();
+//         *t = t.with_scale(Vec3::new(bg_scale, bg_scale, 1.0));
+//     }
+// }

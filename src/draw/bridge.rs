@@ -4,7 +4,7 @@
 //! when simulation storage is migrated. Consumers only need tile components
 //! and `SeaLevel`; inserting a tile drives its attached visual observers.
 
-use super::{PlanetView, SeaLevel, TerrainNeighborhood, TilePosition, convert::TileWorld};
+use super::{PlanetView, TerrainNeighborhood, TilePosition, convert::TileWorld};
 use crate::{GameState, GameSystemSet, planet::Planet, screen::InScreenTileRange};
 use bevy::{ecs::schedule::SystemCondition, prelude::*};
 use geom::{Coords, CyclicMode, RectIter};
@@ -67,13 +67,12 @@ impl PlanetBridgePlugin {
         roots: Query<(Option<&ViewArea>, Option<&Children>), With<PlanetView>>,
         range: Res<InScreenTileRange>,
         tiles: Query<&TilePosition>,
-        mut sea_level: ResMut<SeaLevel>,
         mut commands: Commands,
     ) {
         let Ok((previous, children)) = roots.get(on.entity) else {
             return;
         };
-        sea_level.set_if_neq(SeaLevel(planet.water.sea_level));
+        // sea_level.set_if_neq(SeaLevel(planet.water.sea_level));
         let size = planet.map.sides();
         if previous.is_some_and(|previous| previous.size != size) {
             commands.entity(on.entity).despawn_children();
@@ -137,7 +136,8 @@ impl PlanetBridgePlugin {
                     }
                     for pos in RectIter::new(Coords(from, 0), Coords(to, area.to.1)) {
                         if let Some(snapshot) = snapshot(pos) {
-                            parent.spawn((TilePosition { pos }, pos.origin(), snapshot));
+                            let canonical = CyclicMode::X.convert_coords(size, pos).unwrap();
+                            parent.spawn((TilePosition { pos, canonical }, pos.origin(), snapshot));
                         }
                     }
                 }

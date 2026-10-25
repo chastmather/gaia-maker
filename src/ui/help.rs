@@ -214,11 +214,11 @@ impl HelpItem {
             && let Some(cost) = &params.event.tile_event_costs.get(kind)
         {
             let (icon, s) = match **cost {
-                Cost::Material(value) => (
+                Cost::Material { min_cost: value } => (
                     "ui/icon-material",
                     WithUnitDisplay::Material(value).to_string(),
                 ),
-                Cost::GenePoint(value) => (
+                Cost::GenePoint { min_cost: value } => (
                     "ui/icon-gene",
                     WithUnitDisplay::GenePoint(value).to_string(),
                 ),

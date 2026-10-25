@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// These values are stored as `f32`; the reduction loops that produce them
 /// accumulate in `f64` and narrow once here.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::ecs::resource::Resource, FromWorld)]
 pub struct Stat {
     pub average_air_temp: f32,
     pub average_sea_temp: f32,

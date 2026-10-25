@@ -1,7 +1,6 @@
-use super::{CursorMode, OccupiedScreenSpace, WindowsOpenState};
+use super::{CursorMode, InspectedTile, OccupiedScreenSpace, WindowsOpenState};
 use crate::planet::*;
 use crate::saveload::SaveState;
-use crate::screen::HoverTile;
 use crate::{planet::debug::PlanetDebug, screen::CauseEventKind};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -30,12 +29,9 @@ pub fn debug_tools_window(
     params: Res<Params>,
     sim: Res<Sim>,
     cache: Res<CycleCache>,
-    hover_tile: Query<&HoverTile>,
-    (mut current_panel, mut map_panel, mut last_hover_tile): (
-        Local<Panel>,
-        Local<MapPanel>,
-        Local<Option<Coords>>,
-    ),
+    inspected: Res<InspectedTile>,
+    mut current_panel: Local<Panel>,
+    mut map_panel: Local<MapPanel>,
 ) {
     if !wos.debug_tools {
         return;
@@ -57,13 +53,7 @@ pub fn debug_tools_window(
     }
 
     // Information about the hovered tile
-    let hover_tile = hover_tile.single().unwrap();
-    last_hover_tile.get_or_insert(Coords(0, 0));
-    if hover_tile.0.is_some() {
-        *last_hover_tile = hover_tile.0;
-    }
-
-    let p = hover_tile.0.unwrap_or(last_hover_tile.unwrap());
+    let p = inspected.coords();
 
     let rect = egui::Window::new("Debug Tools")
         .open(&mut wos.debug_tools)
