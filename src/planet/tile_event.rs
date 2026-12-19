@@ -1,206 +1,137 @@
 use super::misc::ConstantDist;
 use super::*;
 use bevy::prelude::{Res, ResMut};
+use rand::RngExt;
 
-#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize, derive_more::IntoIterator)]
-#[into_iterator(ref, ref_mut)]
-pub struct TileEvents(smallvec::SmallVec<[TileEvent; 4]>);
+pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    sim.war_counter.clear();
+    planet
+        .map
+        .iter_mut()
+        .filter(|t| !t.tile_events.0.is_empty())
+        .for_each(|tile| {
+            if !matches!(tile.structure, Some(Structure::Settlement(_))) {
+                tile.tile_events.retain(|te| !te.is_settlement_event());
+            }
 
-impl TileEvents {
-    pub fn has_blocker(&self) -> bool {
-        self.0.iter().any(|t| t.is_blocker())
-    }
+            let (mut o2, mut co2) = (0.0, 0.0);
+            let mut aerosol = planet.atmo.aerosol;
 
-    pub fn insert(&mut self, tile_event: TileEvent) {
-        if let Some(e) = self.find_mut(tile_event.kind()) {
-            *e = tile_event;
-        } else {
-            self.0.push(tile_event);
-        }
-    }
+            if let Some(TileEvent::BlackDust { remaining_cycles }) =
+                tile.tile_events.find_mut(TileEventKind::BlackDust)
+            {
+                let rainfall = tile.rainfall;
+                let remaining_cycles_decrease =
+                    (rainfall / params.event.black_dust_decrease_by_rainfall) as usize + 1;
+                if *remaining_cycles < remaining_cycles_decrease {
+                    tile.tile_events.remove(TileEventKind::BlackDust);
+                } else {
+                    *remaining_cycles -= remaining_cycles_decrease;
+                }
+            }
 
-    pub fn remove(&mut self, kind: TileEventKind) {
-        self.0.retain(|e| e.kind() != kind);
-    }
+            if let Some(TileEvent::AerosolInjection { remaining_cycles }) =
+                tile.tile_events.find_mut(TileEventKind::AerosolInjection)
+            {
+                *remaining_cycles -= 1;
+                if *remaining_cycles == 0 {
+                    tile.tile_events.remove(TileEventKind::AerosolInjection);
+                }
+                aerosol += params.event.aerosol_injection_amount;
+            }
 
-    pub fn contains(&self, kind: TileEventKind) -> bool {
-        self.0.iter().any(|e| e.kind() == kind)
-    }
+            if let Some(TileEvent::SolarRay { remaining_cycles }) =
+                tile.tile_events.find_mut(TileEventKind::SolarRay)
+            {
+                sim.new_achievements.insert(Achievement::PlanetSculpting);
+                *remaining_cycles -= 1;
+                if *remaining_cycles == 0 {
+                    tile.tile_events.remove(TileEventKind::SolarRay);
+                }
+                if matches!(tile.structure, Some(Structure::Settlement(_))) {
+                    tile.structure = None;
+                }
+                tile.animal = [None; AnimalSize::LEN];
 
-    pub fn find(&self, kind: TileEventKind) -> Option<&TileEvent> {
-        self.0.iter().find(|e| e.kind() == kind)
-    }
+                let burned_biomass = sim.biomass_density_to_mass() * tile.biomass;
+                tile.biomass = 0.0;
+                (o2, co2) = planet.atmo.to_o2_and_co2(burned_biomass);
+                aerosol += params.event.solar_ray_aerosol;
 
-    pub fn find_mut(&mut self, kind: TileEventKind) -> Option<&mut TileEvent> {
-        self.0.iter_mut().find(|e| e.kind() == kind)
-    }
+                if tile.biome.is_land() {
+                    let d: i32 = sim.rng.random_range(std::ops::Range {
+                        start: params.event.solar_ray_digging.0,
+                        end: params.event.solar_ray_digging.1,
+                    });
+                    tile.height = (tile.height - d).max(0);
+                    planet.add_solar_ray_gases(&mut sim, &params);
+                    let burned_buried_carbon =
+                        params.event.solar_ray_buried_carbon_burn_ratio * tile.buried_carbon;
+                    tile.buried_carbon -= burned_buried_carbon;
+                    (o2, co2) = planet.atmo.to_o2_and_co2(burned_buried_carbon);
+                    tile.biome = Biome::Rock;
+                } else {
+                    planet.water.water_volume -= params.event.solar_ray_ocean_vaporization;
+                    tile.biome = Biome::Ocean;
+                }
+            }
 
-    pub fn retain<F: FnMut(&mut TileEvent) -> bool>(&mut self, f: F) {
-        self.0.retain(f);
-    }
+            if let Some(TileEvent::War {
+                i: id, offence_str, ..
+            }) = tile.tile_events.find_mut(TileEventKind::War)
+            {
+                if let Some(Structure::Settlement(settlement)) = &mut tile.structure {
+                    let (damage, finished) =
+                        super::war::exec_combat(&mut settlement.str, offence_str, &params);
+                    settlement.pop = (settlement.pop
+                        - Population::from(
+                            damage * params.event.coef_pop_decrease_by_combat_damage,
+                        ))
+                    .max(Population::default());
+                    *sim.war_counter.entry(*id).or_default() += 1;
+                    if finished {
+                        settlement.change_state_after_bad_event(&mut sim, &params);
+                        tile.tile_events.remove(TileEventKind::War);
+                    }
+                } else {
+                    tile.tile_events.remove(TileEventKind::War);
+                }
+            }
 
-    pub fn iter(&self) -> impl Iterator<Item = &TileEvent> {
-        self.0.iter()
-    }
+            if let Some(TileEvent::NuclearExplosion { remaining_cycles }) =
+                tile.tile_events.find_mut(TileEventKind::NuclearExplosion)
+            {
+                let biomass = tile.biomass;
+                let burned_biomass = biomass * params.event.nuclear_explosion_biomass_burn_ratio;
+                let biomass = biomass - burned_biomass;
+                tile.biomass = biomass;
+                let burned_biomass = sim.biomass_density_to_mass();
+                (o2, co2) = planet.atmo.to_o2_and_co2(burned_biomass);
+                aerosol += params.event.nuclear_explosion_aerosol;
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut TileEvent> {
-        self.0.iter_mut()
-    }
+                if matches!(tile.structure, Some(Structure::Settlement(_))) {
+                    tile.structure = None;
+                }
+                tile.animal = [None; AnimalSize::LEN];
+                *remaining_cycles -= 1;
+                if *remaining_cycles == 0 {
+                    tile.tile_events.remove(TileEventKind::NuclearExplosion);
+                }
+            }
+            planet.atmo.add(GasKind::Oxygen, o2);
+            planet.atmo.add(GasKind::CarbonDioxide, co2);
+            planet.atmo.aerosol += aerosol;
+        });
 }
 
-pub fn advance(
-    mut planet: ResMut<Planet>,
-    mut sim: ResMut<Sim>,
-    cache: Res<CycleCache>,
-    params: Res<Params>,
-    civs: Res<Civs>,
-    events: Res<Events>,
-) {
-    let planet = &mut *planet;
-    let sim = &mut *sim;
-    let cache = &*cache;
-    let params = &*params;
-    super::geological_event::advance_geological_event(planet, sim, params);
-
-    sim.war_counter.clear();
-
-    for tile in planet.map.iter_mut() {
-        let tile_events = &mut tile.tile_events;
-        if tile_events.0.is_empty() {
-            continue;
-        }
-
-        if !matches!(tile.structure, Some(Structure::Settlement(_))) {
-            tile_events.retain(|te| !te.is_settlement_event());
-        }
-
-        if let Some(TileEvent::Fire) = tile_events.find_mut(TileEventKind::Fire) {
-            let biomass = tile.biomass;
-            let burned_biomass = biomass * params.event.fire_burn_ratio;
-            let biomass = biomass - burned_biomass;
-            tile.biomass = biomass;
-            let burned_biomass = sim.biomass_density_to_mass() * burned_biomass;
-            planet.atmo.release_carbon(burned_biomass);
-            let extinction_biomass = sim.rng.sample(ConstantDist::from(
-                params.event.biomass_at_fire_extinction_range,
-            ));
-            if biomass <= extinction_biomass {
-                tile_events.remove(TileEventKind::Fire);
-            }
-            planet.atmo.aerosol += params.event.fire_aerosol;
-
-            if matches!(tile.structure, Some(Structure::Settlement(_))) {
-                tile.structure = None;
-            }
-            tile.animal = [None; AnimalSize::LEN];
-        }
-
-        if let Some(TileEvent::BlackDust { remaining_cycles }) =
-            tile_events.find_mut(TileEventKind::BlackDust)
-        {
-            let rainfall = tile.rainfall;
-            let remaining_cycles_decrease =
-                (rainfall / params.event.black_dust_decrease_by_rainfall) as usize + 1;
-            if *remaining_cycles < remaining_cycles_decrease {
-                tile_events.remove(TileEventKind::BlackDust);
-            } else {
-                *remaining_cycles -= remaining_cycles_decrease;
-            }
-        }
-
-        if let Some(TileEvent::AerosolInjection { remaining_cycles }) =
-            tile_events.find_mut(TileEventKind::AerosolInjection)
-        {
-            *remaining_cycles -= 1;
-            if *remaining_cycles == 0 {
-                tile_events.remove(TileEventKind::AerosolInjection);
-            }
-            planet.atmo.aerosol += params.event.aerosol_injection_amount;
-        }
-
-        if let Some(TileEvent::SolarRay { remaining_cycles }) =
-            tile_events.find_mut(TileEventKind::SolarRay)
-        {
-            sim.new_achievements.insert(Achievement::PlanetSculpting);
-            *remaining_cycles -= 1;
-            if *remaining_cycles == 0 {
-                tile_events.remove(TileEventKind::SolarRay);
-            }
-            if matches!(tile.structure, Some(Structure::Settlement(_))) {
-                tile.structure = None;
-            }
-            tile.animal = [None; AnimalSize::LEN];
-
-            let burned_biomass = sim.biomass_density_to_mass() * tile.biomass;
-            tile.biomass = 0.0;
-            planet.atmo.release_carbon(burned_biomass);
-            planet.atmo.aerosol += params.event.solar_ray_aerosol;
-
-            if tile.biome.is_land() {
-                let d = sim
-                    .rng
-                    .sample(ConstantDist::from(params.event.solar_ray_digging));
-                tile.height = (tile.height - d).max(0.0);
-                for (kind, mass) in &params.event.solar_ray_gases {
-                    let random_range = params.event.solar_ray_gases_random_range;
-                    let r = sim.rng.sample(random_range);
-                    planet.atmo.add(*kind, *mass * r);
-                }
-                let burned_buried_carbon =
-                    params.event.solar_ray_buried_carbon_burn_ratio * tile.buried_carbon;
-                tile.buried_carbon -= burned_buried_carbon;
-                planet.atmo.release_carbon(burned_buried_carbon);
-                tile.biome = Biome::Rock;
-            } else {
-                planet.water.water_volume -= params.event.solar_ray_ocean_vaporization;
-                tile.biome = Biome::Ocean;
-            }
-        }
-
-        if let Some(TileEvent::War {
-            i: id, offence_str, ..
-        }) = tile_events.find_mut(TileEventKind::War)
-        {
-            if let Some(Structure::Settlement(settlement)) = &mut tile.structure {
-                let (damage, finished) =
-                    super::war::exec_combat(&mut settlement.str, offence_str, params);
-                settlement.pop = (settlement.pop
-                    - Population::from(damage * params.event.coef_pop_decrease_by_combat_damage))
-                .max(Population::default());
-                *sim.war_counter.entry(*id).or_default() += 1;
-                if finished {
-                    settlement.change_state_after_bad_event(sim, params);
-                    tile_events.remove(TileEventKind::War);
-                }
-            } else {
-                tile_events.remove(TileEventKind::War);
-            }
-        }
-
-        if let Some(TileEvent::NuclearExplosion { remaining_cycles }) =
-            tile_events.find_mut(TileEventKind::NuclearExplosion)
-        {
-            let biomass = tile.biomass;
-            let burned_biomass = biomass * params.event.nuclear_explosion_biomass_burn_ratio;
-            let biomass = biomass - burned_biomass;
-            tile.biomass = biomass;
-            let burned_biomass = sim.biomass_density_to_mass();
-            planet.atmo.release_carbon(burned_biomass);
-            planet.atmo.aerosol += params.event.nuclear_explosion_aerosol;
-
-            if matches!(tile.structure, Some(Structure::Settlement(_))) {
-                tile.structure = None;
-            }
-            tile.animal = [None; AnimalSize::LEN];
-            *remaining_cycles -= 1;
-            if *remaining_cycles == 0 {
-                tile_events.remove(TileEventKind::NuclearExplosion);
-            }
+impl Planet {
+    fn add_solar_ray_gases(&mut self, sim: &mut ResMut<'_, Sim>, params: &Res<'_, Params>) {
+        for (kind, mass) in &params.event.solar_ray_gases {
+            let random_range = params.event.solar_ray_gases_random_range;
+            let r = sim.rng.sample(random_range);
+            self.atmo.add(*kind, *mass * r);
         }
     }
-
-    advance_vehicle(planet, sim, cache, params, &civs);
-    super::war::advance_troops(planet, sim, params, &events);
 }
 
 pub fn cause_tile_event(
@@ -218,7 +149,6 @@ pub fn cause_tile_event(
             {
                 sim.new_achievements.insert(Achievement::HeavenlyFire);
             }
-
             TileEvent::Fire
         }
         TileEventKind::BlackDust => TileEvent::BlackDust {
@@ -233,9 +163,7 @@ pub fn cause_tile_event(
             }
             return false;
         }
-        TileEventKind::VolcanicEruption => {
-            super::geological_event::volcanic_eruption_tile_event(planet, sim, params, true)
-        }
+        TileEventKind::VolcanicEruption => sim.volcanic_eruption_tile_event(planet, params, true),
         TileEventKind::SolarRay => TileEvent::SolarRay {
             remaining_cycles: params.event.solar_ray_cycles,
         },
@@ -246,12 +174,12 @@ pub fn cause_tile_event(
     true
 }
 
-fn advance_vehicle(
-    planet: &mut Planet,
-    sim: &mut Sim,
-    cache: &CycleCache,
-    params: &Params,
-    civs: &Civs,
+pub(super) fn advance_vehicle(
+    planet: ResMut<Planet>,
+    sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+    civs: Res<Civs>,
 ) {
     let mut moved_vehicles = Vec::new();
     let moved_counter_max = planet.map.sides().0 as u16;

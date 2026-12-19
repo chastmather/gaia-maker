@@ -23,7 +23,8 @@ const FERTILITY_MIN: f32 = 0.0;
     strum::EnumString,
     derive_more::Display,
     strum::EnumIter,
-    strum::AsRefStr
+    strum::AsRefStr,
+    strum::EnumIs
 )]
 //#[strum(serialize_all = "kebab-case")]
 //#[repr(u8)]
@@ -61,6 +62,7 @@ impl Biome {
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize, Resource)]
 pub struct BiomeAttrs {
+    pub kind: Biome,
     pub z: f32,
     pub albedo: f32,
     pub revaporization_ratio: f32,
@@ -269,7 +271,7 @@ pub fn sim_biome(
         } else {
             planet
                 .atmo
-                .release_carbon(carbon_weight * (1.0 - biomass_to_buried_carbon_ratio));
+                .to_O2_and_CO2(carbon_weight * (1.0 - biomass_to_buried_carbon_ratio));
             *biomass += diff;
             sum_biomass += *biomass as f64;
             planet.map[p].buried_carbon += carbon_weight * biomass_to_buried_carbon_ratio;

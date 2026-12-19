@@ -109,9 +109,11 @@ impl Atmosphere {
         }
     }
 
-    pub fn release_carbon(&mut self, value: f32) {
-        self.add(GasKind::Oxygen, -value * CO2_OXYGEN_WEIGHT_RATIO);
-        self.add(GasKind::CarbonDioxide, value * CO2_CARBON_WEIGHT_RATIO);
+    pub fn to_o2_and_co2(&self, value: f32) -> (f32, f32) {
+        (
+            -value * CO2_OXYGEN_WEIGHT_RATIO,
+            value * CO2_CARBON_WEIGHT_RATIO,
+        )
     }
 
     pub fn remove_atmo(&mut self, value: impl Into<f64>) {

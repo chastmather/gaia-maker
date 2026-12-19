@@ -89,9 +89,15 @@ fn schedule() -> Schedule {
             .in_set(PlanetStage::BeginCycle),
         atmo::sim_atmosphere.in_set(PlanetStage::Atmosphere),
         civ_energy::update_civ_energy.in_set(PlanetStage::CivEnergy),
-        tile_event::advance.in_set(PlanetStage::TileEvent),
+        (
+            super::geological_event::advance_geological_event,
+            tile_event::advance,
+            tile_event::advance_vehicle,
+            war::advance_troops,
+        )
+            .in_set(PlanetStage::TileEvent),
         buildings::advance.in_set(PlanetStage::Buildings),
-        water::sim_water.in_set(PlanetStage::Water),
+        Planet::sim_water.in_set(PlanetStage::Water),
         biome::sim_biome.in_set(PlanetStage::Biome),
         animal::sim_animal.in_set(PlanetStage::Animal),
         (

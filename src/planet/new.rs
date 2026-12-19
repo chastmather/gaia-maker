@@ -16,7 +16,7 @@ impl Planet {
         };
         let height_map = map_generator::generate(gen_conf);
         for (p, height) in height_map.iter_with_idx() {
-            map[p].height = *height;
+            map[p].height = *height as i32;
         }
         let map = map.into();
 
@@ -58,9 +58,9 @@ impl Planet {
             let water_volume = misc::bisection(
                 |water_volume| {
                     planet.water.water_volume = water_volume;
-                    super::water::update_sea_level(&mut planet, &sim, params);
+                    planet.update_sea_level(&sim, params);
                     if let Some(target_sea_level) = target_sea_level {
-                        planet.water.sea_level - target_sea_level
+                        planet.water.sea_level as f32 - target_sea_level
                     } else {
                         let n_sea_tile =
                             planet.map.iter().filter(|tile| tile.biome.is_sea()).count();

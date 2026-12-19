@@ -262,10 +262,22 @@ impl<T: Copy + Into<f64>> rand::distr::Distribution<bool> for Probability<T> {
     }
 }
 
-/// A validated, nonempty half-open sampling range, authored as `(start, end)`.
+/// A validated, nonempty half-open sampling range, authored as `(start, end)`. Must not be a newtype over [std::ops::Range] because that type is not/cannot be [Copy]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct SamplingRange<T>((T, T));
+pub struct SamplingRange<T> {
+    start: T,
+    end: T,
+}
+
+impl<T> SamplingRange<T> {
+    pub fn start(&self) -> &T {
+        &self.start
+    }
+
+    pub fn end(&self) -> &T {
+        &self.end
+    }
+}
 
 impl<T: Copy + PartialOrd + rand::distr::uniform::SampleUniform> TryFrom<(T, T)>
     for SamplingRange<T>
@@ -274,7 +286,8 @@ impl<T: Copy + PartialOrd + rand::distr::uniform::SampleUniform> TryFrom<(T, T)>
 
     fn try_from(bounds: (T, T)) -> Result<Self, Self::Error> {
         rand::distr::Uniform::new(bounds.0, bounds.1)?;
-        Ok(Self(bounds))
+        let (start, end) = bounds;
+        Ok(Self { start, end })
     }
 }
 
@@ -287,19 +300,10 @@ where
     }
 }
 
-impl<T: Copy> SamplingRange<T> {
-    pub fn start(self) -> T {
-        self.0.0
-    }
-
-    pub fn end(self) -> T {
-        self.0.1
-    }
-}
-
 impl<T> From<SamplingRange<T>> for std::ops::Range<T> {
     fn from(range: SamplingRange<T>) -> Self {
-        range.0.0..range.0.1
+        let SamplingRange { start, end } = range;
+        Self { start, end }
     }
 }
 
@@ -308,7 +312,7 @@ impl<T: Copy + PartialOrd + rand::distr::uniform::SampleUniform> rand::distr::Di
 {
     fn sample<R: rand::Rng + ?Sized>(&self, rng: &mut R) -> T {
         use rand::RngExt;
-        rng.random_range(self.start()..self.end())
+        rng.random_range(self.start..self.end)
     }
 }
 

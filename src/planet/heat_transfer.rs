@@ -38,13 +38,13 @@ fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
             for (x, (atmo_heat_cap, sea_heat_cap)) in atmo_row.iter_mut().zip(sea_row).enumerate() {
                 let p = Coords::new(x as i32, y as i32);
                 let surface_heat_cap = match planet.map[p].biome {
-                    Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth,
+                    Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth as f32,
                     _ => params.sim.land_surface_heat_cap,
                 };
                 *atmo_heat_cap = air_heat_cap_per_tile + surface_heat_cap * tile_area;
 
                 let deep_layer_thickness = deep_sea_layer_thickness(p, planet.as_ref(), params);
-                *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness * tile_area;
+                *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness as f32 * tile_area;
             }
         },
     );
@@ -77,7 +77,7 @@ fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
             let greenhouse_effect = greenhouse_effect
                 * (1.0
                     - params.sim.green_house_effect_height_decrease
-                        * planet.height_above_sea_level(p).max(0.0)
+                        * planet.height_above_sea_level(p).max(0) as f32
                         * planet.atmo.atm())
                 .max(0.0);
 
@@ -162,7 +162,7 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
     let mut n_sea_tile = 0;
     for p in map_iter_idx {
         let deep_layer_thickness = deep_sea_layer_thickness(p, planet, params);
-        if deep_layer_thickness == 0.0 {
+        if deep_layer_thickness == 0 {
             planet.map[p].sea_temp = f32::NAN;
             continue;
         }
@@ -173,7 +173,8 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
         let t_surface = sim.atemp[p];
         let t_deep = planet.map[p].sea_temp;
         let t_deep = if t_deep.is_nan() { t_surface } else { t_deep };
-        let delta_q = 0.25 * (t_deep - t_surface) * sim.tile_area * d * params.sim.sea_heat_cap;
+        let delta_q =
+            0.25 * (t_deep - t_surface) * sim.tile_area * d as f32 * params.sim.sea_heat_cap;
 
         sim.atemp[p] = t_surface + delta_q / sim.atmo_heat_cap[p];
 
@@ -199,10 +200,10 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
     }
 }
 
-fn deep_sea_layer_thickness(p: Coords, planet: &Planet, params: &Params) -> f32 {
+fn deep_sea_layer_thickness(p: Coords, planet: &Planet, params: &Params) -> i32 {
     (-planet.height_above_sea_level(p) - params.sim.sea_surface_depth)
         .min(params.sim.max_deep_sea_layer_thickness)
-        .max(0.0)
+        .max(0)
 }
 
 fn greenhouse_effect(planet: &Planet, params: &Params) -> f32 {

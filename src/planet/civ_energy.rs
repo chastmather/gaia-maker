@@ -312,6 +312,6 @@ pub fn consume_buried_carbon(mut planet: ResMut<Planet>, sim: Res<Sim>, params: 
             planet.map[*p].buried_carbon = (planet.map[*p].buried_carbon - consume_mass).max(0.0);
         }
 
-        planet.atmo.release_carbon(mass);
+        planet.atmo.to_O2_and_CO2(mass);
     }
 }

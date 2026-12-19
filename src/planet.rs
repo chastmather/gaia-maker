@@ -53,7 +53,7 @@ pub use tile_event::TileEvents;
 pub use water::*;
 
 use bevy::{ecs::world::FromWorld, prelude::*};
-use derive_more::{From, Index, IndexMut};
+use derive_more::{From, Index, IndexMut, IntoIterator};
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
 use misc::SymmetricalLinearDist;
@@ -67,7 +67,7 @@ pub struct Tile {
     pub biome: biome::Biome,
     pub structure: Option<Structure>,
     pub animal: [Option<Animal>; AnimalSize::LEN],
-    pub height: f32,
+    pub height: i32,
     /// Biomass density [kg/m2]
     pub biomass: f32,
     /// Tile fertility [%]
@@ -81,7 +81,7 @@ pub struct Tile {
     /// Buried carbon mass [Mt]
     pub buried_carbon: f32,
     pub ice: f32,
-    pub tile_events: TileEvents,
+    // pub tile_events: TileEvents, // Convert to actual [EntityEvent] targeting the [Tile] entity
 }
 
 impl Default for Tile {
@@ -90,7 +90,7 @@ impl Default for Tile {
             biome: biome::Biome::Rock,
             structure: None,
             animal: [None, None, None],
-            height: 0.0,
+            height: 0,
             biomass: 0.0,
             fertility: 0.0,
             temp: 300.0,
@@ -99,8 +99,13 @@ impl Default for Tile {
             vapor: 0.0,
             buried_carbon: 0.0,
             ice: 0.0,
-            tile_events: TileEvents::default(),
         }
+    }
+}
+
+impl Tile {
+    pub fn is_desert(&self) -> bool {
+        self.biome.is_desert()
     }
 }
 
@@ -121,8 +126,10 @@ pub struct Building {
     From,
     Index,
     IndexMut,
-    Default
+    Default,
+    IntoIterator
 )]
+#[into_iterator(owned, ref, ref_mut)]
 #[serde(transparent)]
 pub struct PlanetMap<T>(Array2d<T>);
 
@@ -173,7 +180,7 @@ impl Planet {
         (longtitude, latitude)
     }
 
-    pub fn height_above_sea_level(&self, p: Coords) -> f32 {
+    pub fn height_above_sea_level(&self, p: Coords) -> i32 {
         self.map[p].height - self.water.sea_level
     }
 }

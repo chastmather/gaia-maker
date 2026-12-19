@@ -113,7 +113,7 @@ fn animals_debug_text_in_tile(animal: &Option<Animal>) -> String {
 
 pub trait PlanetDebug {
     fn edit_biome(&mut self, p: Coords, biome: Biome);
-    fn change_height(&mut self, p: Coords, value: f32, sim: &mut Sim, params: &Params);
+    fn change_height(&mut self, p: Coords, value: i32, sim: &mut Sim, params: &Params);
     fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs);
     fn cause_decadence(
         &mut self,
@@ -135,10 +135,11 @@ impl PlanetDebug for Planet {
         self.map[p].biome = biome;
     }
 
-    fn change_height(&mut self, p: Coords, value: f32, sim: &mut Sim, params: &Params) {
+    fn change_height(&mut self, p: Coords, value: i32, sim: &mut Sim, params: &Params) {
         let h = &mut self.map[p].height;
-        *h = (*h + value).max(0.0);
-        super::water::update_sea_level(self, sim, params);
+        *h += value;
+        //   *h = *h.max(0);
+        self.update_sea_level(sim, params);
     }
 
     fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs) {

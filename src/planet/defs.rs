@@ -142,7 +142,7 @@ impl Planet {
     DerefMut
 )]
 #[serde(transparent)]
-struct Forestation(pub i32);
+struct Forestation(i32);
 impl Default for Forestation {
     fn default() -> Self {
         Self(CONTROL_DEFAULT)
@@ -302,7 +302,7 @@ impl StructureKind {
 #[strum_discriminants(derive(EnumIter, AsRefStr, Display))]
 #[strum_discriminants(serde(rename_all = "snake_case"))]
 #[strum_discriminants(strum(serialize_all = "kebab-case"))]
-pub enum TileEvent {
+pub enum EventsEnum {
     Fire,
     BlackDust {
         remaining_cycles: usize,
@@ -351,6 +351,49 @@ pub enum TileEvent {
     },
 }
 
+#[derive(EntityEvent)]
+struct TileEvent {
+    entity: Entity,
+    event: EventsEnum,
+}
+
+impl TileEvent {
+    fn observe_fire(
+        on: On<Self>,
+        tiles: Query<&mut Tile>,
+        params: Res<Params>,
+        sim: Res<Sim>,
+        mut cmd: Commands,
+        planet: Res<Planet>,
+    ) -> Result {
+        if let EventsEnum::Fire = on.event {
+            let entity = on.entity;
+            let tile = tiles.get_mut(entity)?;
+            let biomass = tile.biomass;
+            let burned_biomass = biomass * params.event.fire_burn_ratio;
+            let biomass = biomass - burned_biomass;
+            tile.biomass = biomass;
+            let burned_biomass = sim.biomass_density_to_mass() * burned_biomass;
+
+            let (o2, co2) = planet.atmo.to_o2_and_co2(burned_biomass);
+
+            let extinction_biomass = sim.rng.sample(misc::ConstantDist::from(
+                params.event.biomass_at_fire_extinction_range,
+            ));
+            let aerosol = params.event.fire_aerosol;
+            tile.structure = None;
+            tile.animal = [None; AnimalSize::LEN];
+            if biomass > extinction_biomass {
+                cmd.trigger(TileEvent {
+                    entity,
+                    event: EventsEnum::Fire,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
 pub enum VehicleKind {
@@ -358,7 +401,7 @@ pub enum VehicleKind {
     AirPlane,
 }
 
-impl TileEvent {
+impl EventsEnum {
     pub fn kind(&self) -> TileEventKind {
         self.into()
     }
@@ -971,11 +1014,11 @@ pub struct SimParams {
     /// Heat capacity of planet sea [J/(K*m^3)]
     pub sea_heat_cap: f32,
     /// Depth of sea surface [m]
-    pub sea_surface_depth: f32,
+    pub sea_surface_depth: i32,
     /// Thickness of sea heat transfer layer [m]
-    pub sea_heat_transfer_layer_thickness: f32,
+    pub sea_heat_transfer_layer_thickness: i32,
     /// Max thickness of deep sea layer [m]
-    pub max_deep_sea_layer_thickness: f32,
+    pub max_deep_sea_layer_thickness: i32,
     /// Latitude and averaged insolation table
     pub latitude_insolation_table: PLCurve,
     /// The ratio of tile air diffusion
@@ -1175,7 +1218,7 @@ pub struct SimParams {
     /// The number of tiles to mine fossil fuel
     pub n_tiles_fossil_fuel_mine: usize,
     /// Max sea depth to use geothermal or fossil fuel [m]
-    pub max_depth_undersea_resource: f32,
+    pub max_depth_undersea_resource: i32,
     /// Fossil fuel combustion energy [GJ/Mt]
     pub fossil_fuel_combustion_energy: f32,
     /// The ratio of available fossil fuel per cycle.
@@ -1317,13 +1360,13 @@ pub struct EventParams {
     /// CO2 supply by volcanic eruption [Mt]
     pub volcanic_eruption_carbon_dioxide: f32,
     /// Terrain uplift by volcanic eruption [m]
-    pub volcanic_eruption_uplift: SamplingRange<f32>,
+    pub volcanic_deposition: SamplingRange<i32>,
     /// Solar ray cycles
     pub solar_ray_cycles: usize,
     /// Solar ray aerosol
     pub solar_ray_aerosol: f32,
     /// Terrain digging by solar ray [m]
-    pub solar_ray_digging: (f32, f32),
+    pub solar_ray_digging: (i32, i32),
     /// Generated gases by solar ray
     pub solar_ray_gases: HashMap<GasKind, f32>,
     /// Random range of generated gases by solar ray

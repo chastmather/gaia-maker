@@ -448,8 +448,8 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     use bevy::ecs::system::RunSystemOnce;
 
     let mut app = test_app();
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].height = 1500.0;
-    app.world_mut().resource_mut::<Planet>().water.sea_level = 0.0;
+    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].height = 1500;
+    app.world_mut().resource_mut::<Planet>().water.sea_level = 0;
     enter_game(&mut app);
     show_overlay(&mut app, DrawMapLayer::Height);
     let overlays = entities::<Visual<OverlayLayer>>(&mut app);
@@ -463,7 +463,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     };
     let height = material(&app);
 
-    app.world_mut().resource_mut::<Planet>().water.sea_level = 3000.0;
+    app.world_mut().resource_mut::<Planet>().water.sea_level = 3000;
     app.update();
     assert_ne!(material(&app), height);
     let submerged = material(&app);

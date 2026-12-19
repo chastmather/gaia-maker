@@ -378,7 +378,12 @@ pub fn start_civil_war(
     }
 }
 
-pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params, events: &Events) {
+pub(super) fn advance_troops(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    events: Res<Events>,
+) {
     let mut moved_troops = Vec::new();
 
     for p_prev in planet.map.iter_idx() {
@@ -395,7 +400,7 @@ pub fn advance_troops(planet: &mut Planet, sim: &mut Sim, params: &Params, event
         let d = direction(p_prev, dest, sim.size.0);
         if d.0 == 0 && d.1 == 0 {
             // Choose new target
-            if let Some(dest) = choose_target(planet, sim, p_prev, id, events) {
+            if let Some(dest) = choose_target(&planet, &mut sim, p_prev, id, &events) {
                 moved_troops.push((p_prev, id, str, dest, age));
             }
         } else {

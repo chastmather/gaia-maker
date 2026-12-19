@@ -74,14 +74,14 @@ impl ColorMaterials {
     pub fn get(
         &self,
         tile: &Tile,
- //       sea_level: f32,
+        //       sea_level: f32,
         kind: DrawMapLayer,
         params: &Params,
     ) -> &(Color, Handle<ColorMaterial>) {
         match kind {
             DrawMapLayer::AirTemperature => self.air_temp_color(tile),
             DrawMapLayer::Rainfall => self.rainfall_color(tile),
-//            DrawMapLayer::Height => self.height_color(tile, sea_level),
+            //            DrawMapLayer::Height => self.height_color(tile, sea_level),
             DrawMapLayer::Fertility => self.fertility_color(tile),
             DrawMapLayer::Biomass => self.biomass_color(tile),
             DrawMapLayer::BuriedCarbon => self.carbon_color(tile, params),
@@ -112,18 +112,20 @@ impl ColorMaterials {
         &self.white_yellow_red[i]
     }
 
-    fn height_color(&self, tile: &Tile, 
-  //      sea_level: f32
+    fn height_color(
+        &self,
+        tile: &Tile,
+        //      sea_level: f32
     ) -> &(Color, Handle<ColorMaterial>) {
-        let h = tile.height 
+        let h = tile.height
             //- sea_level
             ;
 
-        if h > 0.0 {
-            let i = (h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
+        let i = (h.abs() as usize / 3000 * 64).clamp(0, N_POINTS - 1);
+
+        if h.is_positive() {
             &self.brown_white[i]
         } else {
-            let i = (-h / 3000.0 * 64.0).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
             &self.blue_dark_blue[i]
         }
     }
@@ -158,21 +160,32 @@ impl ColorMaterials {
     pub fn get_handle(
         &self,
         tile: &Tile,
- //       sea_level: f32,
+        //       sea_level: f32,
         kind: DrawMapLayer,
         params: &Params,
     ) -> Handle<ColorMaterial> {
-        self.get(tile, 
-    //        sea_level, 
-            kind, params).1.clone()
+        self.get(
+            tile, //        sea_level,
+            kind, params,
+        )
+        .1
+        .clone()
     }
 
-    pub fn get_rgb(&self, tile: &Tile, 
-  //      sea_level: f32, 
-        kind: DrawMapLayer, params: &Params) -> [u8; 3] {
-        let color: Srgba = self.get(tile, 
-      //      sea_level, 
-            kind, params).0.into();
+    pub fn get_rgb(
+        &self,
+        tile: &Tile,
+        //      sea_level: f32,
+        kind: DrawMapLayer,
+        params: &Params,
+    ) -> [u8; 3] {
+        let color: Srgba = self
+            .get(
+                tile, //      sea_level,
+                kind, params,
+            )
+            .0
+            .into();
 
         [
             (color.red * 255.0) as u8,

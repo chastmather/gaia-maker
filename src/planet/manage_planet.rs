@@ -1,0 +1,519 @@
+use std::time::Duration;
+
+use bevy::{ecs::system::SystemParam, prelude::*};
+
+use crate::config::Config;
+use crate::saveload::SavedTime;
+use crate::screen::Centering;
+use crate::tutorial::TutorialState;
+use crate::ui::{UiWindowsSystemSet, WindowsOpenState};
+use crate::{GameSpeed, GameState, planet::*};
+
+pub use crate::saveload::SaveState;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ManagePlanetPlugin;
+
+const GLOBAL_DATA_FILE_NAME: &str = "global.json";
+
+#[derive(Clone, Default, Debug, Resource, serde::Serialize, serde::Deserialize)]
+pub struct GlobalData {
+    pub latest_save_dir_file: Option<(String, bool, usize)>,
+}
+
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, Event)]
+pub enum ManagePlanet {
+    New(StartParams),
+    Save {
+        auto: bool,
+        _new_name: Option<String>,
+    },
+    Load {
+        sub_dir_name: String,
+        auto: bool,
+        n: usize,
+    },
+    Delete {
+        sub_dir_name: String,
+        all: bool,
+        auto: bool,
+        n: usize,
+    },
+}
+
+#[derive(Clone, Default, Debug, Event)]
+pub struct SwitchPlanet;
+
+#[derive(Clone, Default, Debug, Event)]
+pub struct GlobalDataChanged {
+    pub app_exit_after_saved: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
+pub struct ManagePlanetSystemSet;
+
+impl Plugin for ManagePlanetPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(manage_planet)
+            .add_observer(pause_on_switch)
+            .init_resource::<SaveState>()
+            .add_systems(
+                OnExit(GameState::AssetLoading),
+                (load_global_data, set_save_state),
+            )
+            .add_systems(OnEnter(GameState::MainMenu), reset_save_state)
+            .add_systems(
+                FixedUpdate,
+                update
+                    .pipe(run_simulation)
+                    //                .pipe(finish_simulation)
+                    .run_if(in_state(GameState::InGame)),
+            )
+            .add_observer(save_global_data_on_changed)
+            .add_systems(
+                Update,
+                crate::tutorial::update_tutorial
+                    .run_if(in_state(GameState::InGame))
+                    .before(UiWindowsSystemSet),
+            );
+    }
+}
+
+fn load_global_data(mut command: Commands) {
+    let global_data = match crate::platform::read_data_file(GLOBAL_DATA_FILE_NAME)
+        .and_then(|data| serde_json::from_str(&data).context("deserialize global data"))
+    {
+        Ok(global_data) => global_data,
+        Err(e) => {
+            log::warn!("cannot load global data: {:?}", e);
+            let global_data = GlobalData::default();
+            let s = serde_json::to_string(&global_data).unwrap();
+            if let Err(e) = crate::platform::write_data_file(GLOBAL_DATA_FILE_NAME, &s) {
+                log::error!("cannot write global data: {:?}", e);
+            }
+            global_data
+        }
+    };
+    command.insert_resource(global_data);
+}
+
+fn save_global_data_on_changed(
+    on: On<GlobalDataChanged>,
+    mut app_exit_events: MessageWriter<AppExit>,
+    global_data: If<Res<GlobalData>>,
+) {
+    let s = serde_json::to_string(global_data.as_ref()).unwrap();
+    if let Err(e) = crate::platform::write_data_file(GLOBAL_DATA_FILE_NAME, &s) {
+        log::error!("cannot write global data: {:?}", e);
+        return;
+    }
+    if on.event().app_exit_after_saved {
+        app_exit_events.write(AppExit::Success);
+    }
+}
+
+fn set_save_state(mut save_state: ResMut<SaveState>) {
+    let mut save_sub_dirs = match crate::platform::save_sub_dirs() {
+        Ok(save_sub_dirs) => save_sub_dirs,
+        Err(e) => {
+            log::warn!("{}", e);
+            Vec::new()
+        }
+    };
+    save_sub_dirs.sort_by_key(|(time, _)| std::cmp::Reverse(time.clone()));
+    save_state.dirs = save_sub_dirs.into();
+}
+
+fn reset_save_state(mut save_state: ResMut<SaveState>) {
+    save_state.change_current("", false);
+}
+
+fn pause_on_switch(_: On<SwitchPlanet>, mut speed: ResMut<GameSpeed>) {
+    *speed = GameSpeed::Paused
+}
+
+fn update(
+    speed: Res<GameSpeed>,
+    time: Res<Time<Real>>,
+    wos: Res<WindowsOpenState>,
+    conf: Res<Config>,
+    (mut last_advance_planet, mut last_frame, mut delay_counter): (
+        Local<Duration>,
+        Local<Duration>,
+        Local<u8>,
+    ),
+) -> bool {
+    if wos.save || wos.load || !wos.dialogs.is_empty() {
+        return false;
+    }
+
+    let now = time.elapsed();
+
+    let advance_planet = match *speed {
+        GameSpeed::Paused => false,
+        GameSpeed::Slow => {
+            now - *last_advance_planet > Duration::from_millis(conf.slow_speed_sim_duration_ms)
+        }
+        GameSpeed::Medium => {
+            now - *last_advance_planet > Duration::from_millis(conf.medium_speed_sim_duration_ms)
+        }
+        GameSpeed::Fast => {
+            let diff = now - *last_frame;
+            if diff > Duration::from_millis(1000 / 50) {
+                let n = diff.subsec_millis() / (1000 / 60);
+                *delay_counter = delay_counter.saturating_add(n as u8);
+            } else {
+                *delay_counter = delay_counter.saturating_sub(1);
+            }
+            if *delay_counter < 100 {
+                true
+            } else {
+                now - *last_advance_planet
+                    > Duration::from_millis(conf.medium_speed_sim_duration_ms / 2)
+            }
+        }
+    };
+    let advance_planet = if advance_planet {
+        now - *last_frame < Duration::from_millis(1000 / 30)
+    } else {
+        advance_planet
+    };
+
+    if advance_planet {
+        // crate::planet::debug::clear_logs(hover_tile.as_deref().and_then(HoverTile::coords));
+        *last_advance_planet = now;
+    }
+    *last_frame = now;
+    advance_planet
+}
+
+fn run_simulation(In(advance): In<bool>, world: &mut World)
+//-> bool
+ {
+    if advance {
+        world.run_schedule(PlanetSimulation);
+    }
+  //  advance
+}
+
+#[derive(Clone, Debug, Event, Resource)]
+pub enum ManagePlanetError {
+    Decode,
+    Other,
+}
+
+#[derive(SystemParam)]
+struct PlanetSaveResources<'w> {
+    planet: Res<'w, Planet>,
+    res: Res<'w, Resources>,
+    civs: Res<'w, Civs>,
+    events: Res<'w, Events>,
+}
+
+#[derive(SystemParam)]
+struct ManagementResources<'w> {
+    params: Res<'w, Params>,
+    conf: Res<'w, Config>,
+    global_data: ResMut<'w, GlobalData>,
+}
+
+fn manage_planet(
+    on: On<ManagePlanet>,
+    mut cmd: Commands,
+    loaded: Option<PlanetSaveResources>,
+    mut save_state: ResMut<SaveState>,
+    initialized: If<ManagementResources>,
+) {
+    let ManagementResources {
+        params,
+        conf,
+        mut global_data,
+    } = initialized.0;
+
+    let new_planet = match on.event() {
+        ManagePlanet::New(start_params) => {
+            let (planet, mut res, civs, events) = Planet::new(start_params, &params);
+            let sub_dir_name = sanitize_filename::sanitize_with_options(
+                &start_params.basics.name,
+                sanitize_filename::Options {
+                    truncate: true,
+                    windows: true,
+                    replacement: " ",
+                },
+            );
+            let sub_dir_name = crate::saveload::check_save_dir_name_dup(&save_state, sub_dir_name);
+            save_state
+                .dirs
+                .push_front((SavedTime::now(), sub_dir_name.clone()));
+            save_state.change_current(&sub_dir_name, true);
+
+            if planet.basics.origin == Origin::Tutorial {
+                save_state.save_file_metadata.tutorial_state = Some(TutorialState::default());
+                res.material = 8.0e+5; // Additional material for tutorial
+            }
+
+            if let Err(e) =
+                crate::saveload::save_to(&planet, &res, &civs, &events, &mut save_state, true)
+            {
+                log::warn!("cannot save: {:?}", e);
+            }
+
+            global_data.latest_save_dir_file = Some((sub_dir_name, true, 1));
+            cmd.trigger(GlobalDataChanged::default());
+
+            Some((planet, res, civs, events))
+        }
+        ManagePlanet::Save { auto, .. } => {
+            let Some(PlanetSaveResources {
+                planet,
+                res,
+                civs,
+                events,
+            }) = loaded
+            else {
+                log::warn!("cannot save without a loaded planet");
+                return;
+            };
+            match crate::saveload::save_to(&planet, &res, &civs, &events, &mut save_state, *auto) {
+                Ok((save_sub_dir, n)) => {
+                    global_data.latest_save_dir_file = Some((save_sub_dir, *auto, n));
+                    crate::saveload::check_save_files_limit(&mut save_state, &conf);
+                    cmd.trigger(GlobalDataChanged::default());
+                }
+                Err(e) => {
+                    log::warn!("cannot save: {:?}", e);
+                }
+            }
+
+            None
+        }
+        ManagePlanet::Load {
+            sub_dir_name,
+            auto,
+            n,
+        } => {
+            let prev_save_sub_dir = save_state.current_save_sub_dir.clone();
+            save_state.change_current(sub_dir_name, false);
+            match crate::saveload::load_from(&save_state, *auto, *n) {
+                Ok((planet, metadata)) => {
+                    save_state.save_file_metadata = metadata;
+                    Some(planet)
+                }
+                Err(e) => {
+                    log::warn!("cannot load: {:?}", e);
+                    save_state.change_current(&prev_save_sub_dir, false);
+                    None
+                }
+            }
+        }
+        ManagePlanet::Delete {
+            sub_dir_name,
+            all,
+            auto,
+            n,
+        } => {
+            log::info!("delete {}, all={}, auto={} #{}", sub_dir_name, all, auto, n);
+            if *all {
+                if let Err(e) = crate::platform::delete_save_sub_dir(sub_dir_name) {
+                    log::warn!("cannot delete save sub dir: {:?}", e);
+                }
+                save_state.auto_save_files.clear();
+                save_state.manual_save_files.clear();
+            } else {
+                let file_name = crate::saveload::save_file_name(*auto, *n);
+                log::info!("delete save file \"{}/{}\"", sub_dir_name, file_name);
+                if let Err(e) = crate::platform::delete_savefile(sub_dir_name, &file_name) {
+                    log::warn!("cannot delete save file: {:?}", e);
+                }
+                if *sub_dir_name == save_state.current_save_sub_dir {
+                    if *auto {
+                        save_state.auto_save_files.remove(n);
+                    } else {
+                        save_state.manual_save_files.remove(n);
+                    }
+                }
+            }
+
+            // If the sub dir has been deleted, remove from dirs list
+            if save_state.auto_save_files.is_empty() && save_state.manual_save_files.is_empty() {
+                save_state.dirs.retain(|(_, s)| s != sub_dir_name);
+            }
+            None
+        }
+    };
+
+    if let Some(resources) = new_planet {
+        cmd.run_system_cached_with(install_planet, resources);
+    }
+}
+
+/// Replace the complete saved state before refreshing derived simulation resources.
+fn install_planet(
+    In((planet, res, civs, events)): In<(Planet, Resources, Civs, Events)>,
+    mut cmd: Commands,
+    params: Res<Params>,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
+    cmd.trigger(Centering::from(&planet));
+    cmd.insert_resource(Sim::new(&planet, &params));
+    cmd.insert_resource(CycleCache::new(&planet));
+    cmd.insert_resource(planet);
+    cmd.insert_resource(res);
+    cmd.insert_resource(civs);
+    cmd.insert_resource(events);
+    cmd.run_schedule(PlanetRefresh);
+    cmd.trigger(SwitchPlanet);
+    next_state.set(GameState::InGame);
+}
+
+impl From<&Planet> for Centering {
+    fn from(value: &Planet) -> Self {
+        Centering::new(Vec2::new(
+            value.map.sides().0 as f32 * TILE_SIZE / 2.0,
+            value.map.sides().1 as f32 * TILE_SIZE / 2.0,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gameplay_gates_cycles_and_emits_autosave_after_simulation() {
+        let params = crate::planet::test_params();
+        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
+        let sim = Sim::new(&planet, &params);
+        let cache = CycleCache::new(&planet);
+        let Config {
+            autosave_enabled,
+            autosave_cycle_duration,
+            slow_speed_sim_duration_ms,
+            ..
+        } = &mut toml::from_str(include_str!("../../assets/default.config.toml")).unwrap();
+        *autosave_enabled = true;
+        *autosave_cycle_duration = 1;
+        *slow_speed_sim_duration_ms = 10;
+
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin)
+            .insert_resource(res)
+            .insert_resource(civs)
+            .insert_resource(events)
+            .insert_resource(planet)
+            .insert_resource(sim)
+            .insert_resource(cache)
+            .insert_resource(params)
+            .init_resource::<Config>()
+            .init_resource::<GameSpeed>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<WindowsOpenState>()
+            .add_systems(
+                FixedUpdate,
+                update.pipe(run_simulation), //.pipe(finish_simulation),
+            );
+        let step = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(Duration::from_millis(20));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 0);
+        *app.world_mut().resource_mut::<GameSpeed>() = GameSpeed::Slow;
+        app.world_mut().resource_mut::<WindowsOpenState>().save = true;
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 0);
+        app.world_mut().resource_mut::<WindowsOpenState>().save = false;
+        // The first frame after a modal closes retains the existing frame-delay guard.
+        step(&mut app);
+        step(&mut app);
+        assert_eq!(app.world().resource::<Planet>().cycles, 1);
+
+        app.world_mut().trigger(SwitchPlanet);
+        step(&mut app);
+        assert_eq!(*app.world().resource::<GameSpeed>(), GameSpeed::Paused);
+        assert_eq!(app.world().resource::<Planet>().cycles, 1);
+    }
+
+    #[test]
+    fn plugin_build_makes_save_state_available_to_systems() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<GameState>()
+            .add_plugins(ManagePlanetPlugin);
+
+        assert!(app.world().contains_resource::<SaveState>());
+        app.world_mut().resource_mut::<SaveState>().current_save_sub_dir = "test".into();
+        // Run the main-menu entry system without touching save files.
+        app.world_mut().run_schedule(OnEnter(GameState::MainMenu));
+        assert!(
+            app.world()
+                .resource::<SaveState>()
+                .current_save_sub_dir
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn loaded_params_are_available_after_deferred_insertion() {
+        fn load_params(mut commands: Commands) {
+            let params: Params = ron::from_str(include_str!("../../assets/planet.params.ron"))
+                .expect("repository parameters must deserialize");
+            commands.insert_resource(params);
+        }
+
+        fn consume_params(params: Res<Params>) {
+            assert!(params.default_start_params.basics.radius > 0.0);
+        }
+
+        let mut app = App::new();
+        app.add_systems(Update, (load_params, consume_params).chain());
+        app.update();
+        assert!(app.world().contains_resource::<Params>());
+    }
+
+    #[test]
+    fn installing_a_loaded_planet_replaces_civs_events_and_scratch_state() {
+        let params = crate::planet::test_params();
+        let (mut planet, res, mut civs, mut events) =
+            Planet::new(&params.default_start_params, &params);
+        let id = AnimalId::from("fox").unwrap();
+        let old_id = AnimalId::from("rat").unwrap();
+        let p = geom::Coords(0, 0);
+        civs.get_or_insert(id).name = Some("Foxes".into());
+        planet.map[p].structure = Some(Structure::Settlement(Settlement {
+            id,
+            pop: 10.0.into(),
+            ..default()
+        }));
+        events.start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
+        let bytes = save::to_vec(&planet, &res, &civs, &events).unwrap();
+        let loaded = save::from_slice(&bytes).unwrap();
+        let mut app = App::new();
+        app.add_plugins((bevy::state::app::StatesPlugin, SimulationPlugin))
+            .init_state::<GameState>()
+            .insert_resource(params);
+        app.world_mut().resource_mut::<Civs>().get_or_insert(old_id);
+        app.world_mut()
+            .resource_mut::<Events>()
+            .start_event(PlanetEvent::Exodus(ExodusEvent { id: old_id }), None);
+        app.world_mut()
+            .commands()
+            .run_system_cached_with(install_planet, loaded);
+        app.world_mut().flush();
+        let world = app.world();
+        assert_eq!(world.resource::<Civs>().len(), 1);
+        assert_eq!(world.resource::<Civs>()[0].id, id);
+        assert_eq!(world.resource::<Events>().find_exodus(), Some(id));
+        assert_eq!(world.resource::<CycleCache>().domain[p].unwrap().0, id);
+        assert_eq!(
+            world.resource::<CycleCache>().settlement_cr.sides(),
+            planet.map.sides()
+        );
+        assert_eq!(world.resource::<Planet>().cycles, 0);
+        assert_eq!(world.resource::<Resources>().material, res.material);
+    }
+}

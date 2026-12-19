@@ -141,9 +141,7 @@ impl CursorAction {
                 sound.play("spawn-animal");
             }
             CursorMode::EditBiome(biome) => planet.edit_biome(p, biome),
-            CursorMode::ChangeHeight(value) => {
-                planet.change_height(p, value as f32, &mut sim, &params)
-            }
+            CursorMode::ChangeHeight(value) => planet.change_height(p, value as i32, &mut sim, &params),
             CursorMode::PlaceSettlement(id, age) => {
                 if !planet.placeable(p) {
                     return;
@@ -188,7 +186,6 @@ impl TileStroke {
         screen: Res<OccupiedScreenSpace>,
         mode: Res<State<CursorMode>>,
         mut next_mode: ResMut<NextState<CursorMode>>,
-        mut commands: Commands,
     ) {
         if !buttons.pressed(MouseButton::Left)
             || buttons.just_pressed(MouseButton::Right)

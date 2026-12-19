@@ -62,7 +62,7 @@ fn app() -> (App, Entity) {
     .init_resource::<crate::ui::WindowsOpenState>()
     .init_resource::<Actions>()
     .insert_resource(
-        toml::from_str::<Config>(include_str!("../../../assets/default.conf.toml")).unwrap(),
+        toml::from_str::<Config>(include_str!("../../../assets/default.config.toml")).unwrap(),
     )
     .insert_resource(UiAssets {
         font: default(),
