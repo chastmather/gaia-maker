@@ -351,24 +351,94 @@ pub enum EventsEnum {
     },
 }
 
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileFire;
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileBlackDust {
+    pub remaining_cycles: usize,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileAerosolInjection {
+    pub remaining_cycles: usize,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TilePlague {
+    pub i: usize,
+    pub cured: bool,
+    pub target_pop: f32,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileVehicle {
+    pub kind: VehicleKind,
+    pub id: AnimalId,
+    pub age: Age,
+    pub direction: (i8, i8),
+    pub moved_counter: u16,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileDecadence {
+    pub cured: bool,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileWar {
+    pub i: usize,
+    pub offence_str: f32,
+    pub offence: AnimalId,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileNuclearExplosion {
+    pub remaining_cycles: usize,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileTroop {
+    pub id: AnimalId,
+    pub age: Age,
+    pub dest: Coords,
+    pub str: f32,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileExodus {
+    pub remaining_cycles: usize,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileVolcanicEruption {
+    pub remaining_cycles: usize,
+    pub power: f32,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileSolarRay {
+    pub remaining_cycles: usize,
+}
+
 #[derive(EntityEvent)]
-struct TileEvent {
-    entity: Entity,
-    event: EventsEnum,
+pub struct TileEvent {
+    pub entity: Entity,
+    pub event: EventsEnum,
 }
 
 impl TileEvent {
-    fn observe_fire(
+    pub fn observe_fire(
         on: On<Self>,
-        tiles: Query<&mut Tile>,
+        mut tiles: Query<&mut Tile>,
         params: Res<Params>,
-        sim: Res<Sim>,
+        mut sim: ResMut<Sim>,
         mut cmd: Commands,
-        planet: Res<Planet>,
+        mut planet: ResMut<Planet>,
     ) -> Result {
         if let EventsEnum::Fire = on.event {
             let entity = on.entity;
-            let tile = tiles.get_mut(entity)?;
+            let mut tile = tiles.get_mut(entity)?;
             let biomass = tile.biomass;
             let burned_biomass = biomass * params.event.fire_burn_ratio;
             let biomass = biomass - burned_biomass;
@@ -383,14 +453,92 @@ impl TileEvent {
             let aerosol = params.event.fire_aerosol;
             tile.structure = None;
             tile.animal = [None; AnimalSize::LEN];
+            planet.atmo.add(GasKind::Oxygen, o2);
+            planet.atmo.add(GasKind::CarbonDioxide, co2);
+            planet.atmo.aerosol += aerosol;
             if biomass > extinction_biomass {
-                cmd.trigger(TileEvent {
-                    entity,
-                    event: EventsEnum::Fire,
-                });
+                cmd.entity(entity).insert(TileFire);
+            } else {
+                cmd.entity(entity).remove::<TileFire>();
             }
         }
         Ok(())
+    }
+
+    pub fn observe_state(on: On<Self>, mut cmd: Commands) {
+        let entity = on.entity;
+        match on.event {
+            EventsEnum::Fire => {}
+            EventsEnum::BlackDust { remaining_cycles } => {
+                cmd.entity(entity).insert(TileBlackDust { remaining_cycles });
+            }
+            EventsEnum::AerosolInjection { remaining_cycles } => {
+                cmd.entity(entity)
+                    .insert(TileAerosolInjection { remaining_cycles });
+            }
+            EventsEnum::Plague {
+                i,
+                cured,
+                target_pop,
+            } => {
+                cmd.entity(entity).insert(TilePlague {
+                    i,
+                    cured,
+                    target_pop,
+                });
+            }
+            EventsEnum::Vehicle {
+                kind,
+                id,
+                age,
+                direction,
+                moved_counter,
+            } => {
+                cmd.entity(entity).insert(TileVehicle {
+                    kind,
+                    id,
+                    age,
+                    direction,
+                    moved_counter,
+                });
+            }
+            EventsEnum::Decadence { cured } => {
+                cmd.entity(entity).insert(TileDecadence { cured });
+            }
+            EventsEnum::War {
+                i,
+                offence_str,
+                offence,
+            } => {
+                cmd.entity(entity).insert(TileWar {
+                    i,
+                    offence_str,
+                    offence,
+                });
+            }
+            EventsEnum::NuclearExplosion { remaining_cycles } => {
+                cmd.entity(entity)
+                    .insert(TileNuclearExplosion { remaining_cycles });
+            }
+            EventsEnum::Troop { id, age, dest, str } => {
+                cmd.entity(entity).insert(TileTroop { id, age, dest, str });
+            }
+            EventsEnum::Exodus { remaining_cycles } => {
+                cmd.entity(entity).insert(TileExodus { remaining_cycles });
+            }
+            EventsEnum::VolcanicEruption {
+                remaining_cycles,
+                power,
+            } => {
+                cmd.entity(entity).insert(TileVolcanicEruption {
+                    remaining_cycles,
+                    power,
+                });
+            }
+            EventsEnum::SolarRay { remaining_cycles } => {
+                cmd.entity(entity).insert(TileSolarRay { remaining_cycles });
+            }
+        }
     }
 }
 

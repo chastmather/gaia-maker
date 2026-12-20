@@ -28,6 +28,7 @@ mod sim;
 mod simulation;
 mod stat;
 mod tile_event;
+mod tiles;
 mod war;
 mod water;
 
@@ -49,7 +50,8 @@ pub use sim::{CoordsConverter, CycleCache, Sim};
 pub(crate) use simulation::test_params;
 pub use simulation::{PlanetRefresh, PlanetSimulation, PlanetStage, SimulationPlugin};
 pub use stat::{Record, Stat};
-pub use tile_event::TileEvents;
+pub use tile_event::*;
+pub use tiles::*;
 pub use water::*;
 
 use bevy::{ecs::world::FromWorld, prelude::*};
@@ -81,7 +83,6 @@ pub struct Tile {
     /// Buried carbon mass [Mt]
     pub buried_carbon: f32,
     pub ice: f32,
-    // pub tile_events: TileEvents, // Convert to actual [EntityEvent] targeting the [Tile] entity
 }
 
 impl Default for Tile {
@@ -149,9 +150,9 @@ pub enum BuildingControlValue {
 #[derive(Clone, Debug, bevy::prelude::Resource, FromWorld)]
 pub struct Planet {
     pub cycles: u64,
+    pub size: (usize, usize),
     pub basics: Basics,
     pub state: PlanetState, //jesus
-    pub map: PlanetMap<Tile>,
     pub atmo: Atmosphere,
     pub water: Water,
     pub space_buildings: FnvHashMap<SpaceBuilding, Building>,
@@ -160,17 +161,17 @@ pub struct Planet {
 }
 
 impl Planet {
-    fn sides(&self) -> (usize, usize) {
-        self.map.sides()
+    pub fn sides(&self) -> (usize, usize) {
+        self.size
     }
 
     pub fn size(&self) -> usize {
-        self.map.iter().len()
+        self.size.0 * self.size.1
     }
 
     pub fn calc_longitude_latitude<T: Into<Coords>>(&self, coords: T) -> (f32, f32) {
         let coords = coords.into();
-        let (nx, ny) = self.map.sides();
+        let (nx, ny) = self.sides();
 
         let x = (2.0 * coords.0 as f32 + 1.0) / (2.0 * nx as f32); // 0.0 ~ 1.0
         let y = ((2.0 * coords.1 as f32 + 1.0) / (2.0 * ny as f32)) * 2.0 - 1.0; // -1.0 ~ 1.0
@@ -180,8 +181,8 @@ impl Planet {
         (longtitude, latitude)
     }
 
-    pub fn height_above_sea_level(&self, p: Coords) -> i32 {
-        self.map[p].height - self.water.sea_level
+    pub fn height_above_sea_level(&self, tile: &Tile) -> i32 {
+        tile.height - self.water.sea_level
     }
 }
 

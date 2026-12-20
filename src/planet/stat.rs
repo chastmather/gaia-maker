@@ -60,18 +60,35 @@ impl Stat {
     }
 }
 
-pub fn record_stats(planet: &mut Planet, params: &Params) {
+pub fn record_stats(planet: &mut Planet, tiles: &Tiles, params: &Params) {
     if planet.cycles % params.history.interval_cycles != 0 {
         return;
     }
 
     let mut pop = fnv::FnvHashMap::default();
-    for p in planet.map.iter_idx() {
-        if let Some(Structure::Settlement(settlement)) = &planet.map[p].structure {
+    for tile in tiles.iter() {
+        if let Some(Structure::Settlement(settlement)) = &tile.structure {
             *pop.entry(settlement.id).or_default() += f32::from(settlement.pop);
         }
     }
+    push_record(planet, pop, params);
+}
 
+pub fn record_stats_map(planet: &mut Planet, map: &PlanetMap<Tile>, params: &Params) {
+    if planet.cycles % params.history.interval_cycles != 0 {
+        return;
+    }
+
+    let mut pop = fnv::FnvHashMap::default();
+    for tile in map.iter() {
+        if let Some(Structure::Settlement(settlement)) = &tile.structure {
+            *pop.entry(settlement.id).or_default() += f32::from(settlement.pop);
+        }
+    }
+    push_record(planet, pop, params);
+}
+
+fn push_record(planet: &mut Planet, pop: fnv::FnvHashMap<AnimalId, f32>, params: &Params) {
     let record = Record {
         average_air_temp: planet.stat.average_air_temp,
         average_sea_temp: planet.stat.average_sea_temp,

@@ -1,5 +1,5 @@
 use super::*;
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Res, ResMut};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Query, Res, ResMut, With};
 use geom::Direction;
 
 /// Stefan-Boltzmann Constant [W/(m2*K4)]
@@ -18,48 +18,48 @@ impl Plugin for HeatTransfer {
     }
 }
 
-fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+fn advance(
+    planet: Res<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    tiles: Tiles,
+    black_dust: Query<(), With<TileBlackDust>>,
+) {
     let sim = &mut *sim;
     let params = &*params;
-    let size = planet.sides();
+    let size = tiles.sides();
     let coords_converter = sim.coords_converter();
-    let map_iter_idx = planet.map.iter_idx();
+    let map_iter_idx = tiles.iter_idx();
     let atmo_mass_per_tile = planet.atmo.total_mass() / (size.0 as f32 * size.1 as f32);
     let air_heat_cap_per_tile = atmo_mass_per_tile * params.sim.air_heat_cap * 1.0E+9;
 
-    calc_insolation(planet.as_ref(), sim, params);
+    calc_insolation(planet.as_ref(), &tiles, sim, params);
 
     // Calculate heat capacity of tiles
     let tile_area = sim.tile_area;
-    let _ = super::par::map_rows_mut2(
-        &mut sim.atmo_heat_cap,
-        &mut sim.sea_heat_cap,
-        |y, atmo_row, sea_row| {
-            for (x, (atmo_heat_cap, sea_heat_cap)) in atmo_row.iter_mut().zip(sea_row).enumerate() {
-                let p = Coords::new(x as i32, y as i32);
-                let surface_heat_cap = match planet.map[p].biome {
-                    Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth as f32,
-                    _ => params.sim.land_surface_heat_cap,
-                };
-                *atmo_heat_cap = air_heat_cap_per_tile + surface_heat_cap * tile_area;
+    for p in tiles.iter_idx() {
+        let tile = tiles.get(p);
+        let surface_heat_cap = match tile.biome {
+            Biome::Ocean => params.sim.sea_heat_cap * params.sim.sea_surface_depth as f32,
+            _ => params.sim.land_surface_heat_cap,
+        };
+        sim.atmo_heat_cap[p] = air_heat_cap_per_tile + surface_heat_cap * tile_area;
 
-                let deep_layer_thickness = deep_sea_layer_thickness(p, planet.as_ref(), params);
-                *sea_heat_cap = params.sim.sea_heat_cap * deep_layer_thickness as f32 * tile_area;
-            }
-        },
-    );
+        let deep_layer_thickness = deep_sea_layer_thickness(planet.as_ref(), tile, params);
+        sim.sea_heat_cap[p] = params.sim.sea_heat_cap * deep_layer_thickness as f32 * tile_area;
+    }
 
     // Calculate albedo of tiles
     let cloud_albedo = planet.cloud_albedo(params);
-    let par_iter = sim.albedo.iter_mut().zip(planet.map.iter());
-    par_iter.for_each(|(albedo, tile)| {
-        if tile.tile_events.contains(TileEventKind::BlackDust) {
-            *albedo = params.event.black_dust_albedo;
+    for p in tiles.iter_idx() {
+        let tile = tiles.get(p);
+        if black_dust.get(tiles.entity(p)).is_ok() {
+            sim.albedo[p] = params.event.black_dust_albedo;
         } else {
             let tile_albedo = params.biomes[&tile.biome].albedo;
-            *albedo = (tile_albedo * tile_albedo + cloud_albedo * cloud_albedo).sqrt();
+            sim.albedo[p] = (tile_albedo * tile_albedo + cloud_albedo * cloud_albedo).sqrt();
         }
-    });
+    }
 
     let greenhouse_effect = greenhouse_effect(planet.as_ref(), params);
 
@@ -77,7 +77,7 @@ fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
             let greenhouse_effect = greenhouse_effect
                 * (1.0
                     - params.sim.green_house_effect_height_decrease
-                        * planet.height_above_sea_level(p).max(0) as f32
+                        * planet.height_above_sea_level(tiles.get(p)).max(0) as f32
                         * planet.atmo.atm())
                 .max(0.0);
 
@@ -101,7 +101,7 @@ fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
                 .sum();
 
             let structure_heat = if let Some(BuildingEffect::Heater { heat }) =
-                planet.working_building_effect(p, params)
+                planet.working_building_effect(&tiles, p, params)
             {
                 *heat
             } else {
@@ -119,21 +119,25 @@ fn advance(planet: Res<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
 
     // Sea heat diffusion
     for p in map_iter_idx {
-        sim.stemp[p] = planet.map[p].sea_temp;
+        sim.stemp[p] = tiles.get(p).sea_temp;
     }
 }
 
-pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+pub fn sea_heat_transfer(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    params: Res<Params>,
+    mut tiles: Tiles,
+) {
     let planet = &mut *planet;
     let sim = &mut *sim;
     let params = &*params;
-    let size = planet.sides();
-    let map_iter_idx = planet.map.iter_idx();
 
-    planet.map.iter_mut().enumerate().for_each(|(i, tile)| {
-        let p = Coords::from_index_size(i, size);
+    let tile_size = tiles.sides();
+    let map_iter_idx = super::tiles::TileIdxIter::new(tile_size);
+    for p in map_iter_idx {
         if sim.sea_heat_cap[p] == 0.0 {
-            return;
+            continue;
         }
         let old_heat_amount = sim.sea_heat_cap[p] * sim.stemp[p];
         let adjacent_tile_flow: f32 = Direction::FOUR_DIRS
@@ -153,17 +157,17 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
             })
             .sum();
         let heat_amount = old_heat_amount + adjacent_tile_flow;
-        tile.sea_temp = heat_amount / sim.sea_heat_cap[p];
-    });
+        tiles.get_mut(p).sea_temp = heat_amount / sim.sea_heat_cap[p];
+    }
 
     // Heat transfer between atmosphere and sea.
     // f64 accumulators: `Stat` stores the resulting averages as f32.
     let mut sum_sea_temp = 0.0;
     let mut n_sea_tile = 0;
     for p in map_iter_idx {
-        let deep_layer_thickness = deep_sea_layer_thickness(p, planet, params);
+        let deep_layer_thickness = deep_sea_layer_thickness(planet, tiles.get(p), params);
         if deep_layer_thickness == 0 {
-            planet.map[p].sea_temp = f32::NAN;
+            tiles.get_mut(p).sea_temp = f32::NAN;
             continue;
         }
         let d = params
@@ -171,7 +175,7 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
             .sea_heat_transfer_layer_thickness
             .min(deep_layer_thickness);
         let t_surface = sim.atemp[p];
-        let t_deep = planet.map[p].sea_temp;
+        let t_deep = tiles.get(p).sea_temp;
         let t_deep = if t_deep.is_nan() { t_surface } else { t_deep };
         let delta_q =
             0.25 * (t_deep - t_surface) * sim.tile_area * d as f32 * params.sim.sea_heat_cap;
@@ -179,7 +183,7 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
         sim.atemp[p] = t_surface + delta_q / sim.atmo_heat_cap[p];
 
         let sea_temp = t_deep - delta_q / sim.sea_heat_cap[p];
-        planet.map[p].sea_temp = sea_temp;
+        tiles.get_mut(p).sea_temp = sea_temp;
         sum_sea_temp += sea_temp as f64;
         n_sea_tile += 1;
     }
@@ -188,7 +192,7 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
     let mut sum_temp = 0.0;
     for p in map_iter_idx {
         let t = sim.atemp[p];
-        planet.map[p].temp = t;
+        tiles.get_mut(p).temp = t;
         sum_temp += t as f64;
     }
 
@@ -200,8 +204,8 @@ pub fn sea_heat_transfer(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, param
     }
 }
 
-fn deep_sea_layer_thickness(p: Coords, planet: &Planet, params: &Params) -> i32 {
-    (-planet.height_above_sea_level(p) - params.sim.sea_surface_depth)
+fn deep_sea_layer_thickness(planet: &Planet, tile: &Tile, params: &Params) -> i32 {
+    (-planet.height_above_sea_level(tile) - params.sim.sea_surface_depth)
         .min(params.sim.max_deep_sea_layer_thickness)
         .max(0)
 }
@@ -218,14 +222,14 @@ fn greenhouse_effect(planet: &Planet, params: &Params) -> f32 {
     .clamp(0.0, 1.0)
 }
 
-fn calc_insolation(planet: &Planet, sim: &mut Sim, params: &Params) {
+fn calc_insolation(planet: &Planet, tiles: &Tiles, sim: &mut Sim, params: &Params) {
     let solar_power = planet.solar_power();
     if (sim.solar_constant_before - solar_power).abs() < 1.0e-3 {
         return;
     }
     sim.solar_constant_before = solar_power;
 
-    for p in planet.map.iter_idx() {
+    for p in tiles.iter_idx() {
         let latitude = planet.calc_longitude_latitude(p).1;
         sim.insolation[p] =
             solar_power * params.sim.latitude_insolation_table.sample(latitude.abs());
@@ -233,17 +237,18 @@ fn calc_insolation(planet: &Planet, sim: &mut Sim, params: &Params) {
 }
 
 // Calculate initial temperature at the first simulation
-pub fn init_temp(planet: &mut Planet, sim: &mut Sim, params: &Params) {
-    let greenhouse_effect = greenhouse_effect(planet, params);
-    let map_iter_idx = planet.map.iter_idx();
+pub fn init_temp(planet: Res<Planet>, sim: Res<Sim>, params: Res<Params>, mut tiles: Tiles) {
+    let greenhouse_effect = greenhouse_effect(&planet, &params);
+    let map_iter_idx = tiles.iter_idx();
 
     for p in map_iter_idx {
         let t4 = (1.0 - sim.albedo[p]) * sim.insolation[p]
             / (STEFAN_BOLTZMANN_CONSTANT * (1.0 - greenhouse_effect));
         let t = t4.sqrt().sqrt();
-        planet.map[p].temp = t;
+        let mut tile = tiles.get_mut(p);
+        tile.temp = t;
         if sim.sea_heat_cap[p] > 0.0 {
-            planet.map[p].sea_temp = t;
+            tile.sea_temp = t;
         }
     }
 }

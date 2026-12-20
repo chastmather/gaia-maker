@@ -1,6 +1,11 @@
 use super::*;
 use crate::{
-    GameSpeed, action::{ActionPlugin, CursorAction}, config::Config, draw::TileWorld, planet::*, screen::{OccupiedScreenSpace, ScreenPlugin},
+    GameSpeed,
+    action::{ActionPlugin, CursorAction},
+    config::Config,
+    draw::TileWorld,
+    planet::*,
+    screen::{OccupiedScreenSpace, ScreenPlugin},
 };
 use bevy::{
     asset::{AssetApp, AssetPlugin},
@@ -22,10 +27,12 @@ struct Actions(Vec<CursorAction>);
 fn app() -> (App, Entity) {
     let mut app = App::new();
     let params = crate::planet::test_params();
-    let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
-    let sim = Sim::new(&planet, &params);
+    let (planet, map, res, civs, events) = Planet::new(&params.default_start_params, &params);
+    let sim = Sim::new_from_map(&planet, &map, &params);
     let cache = CycleCache::new(&planet);
+    let tile_entities = TileEntities::spawn_in_world(app.world_mut(), &map);
     app.add_plugins(SimulationPlugin)
+        .insert_resource(tile_entities)
         .insert_resource(planet)
         .insert_resource(res)
         .insert_resource(civs)

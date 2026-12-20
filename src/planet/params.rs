@@ -263,10 +263,16 @@ impl<T: Copy + Into<f64>> rand::distr::Distribution<bool> for Probability<T> {
 }
 
 /// A validated, nonempty half-open sampling range, authored as `(start, end)`. Must not be a newtype over [std::ops::Range] because that type is not/cannot be [Copy]
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SamplingRange<T> {
     start: T,
     end: T,
+}
+
+impl<T: Serialize> Serialize for SamplingRange<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (&self.start, &self.end).serialize(serializer)
+    }
 }
 
 impl<T> SamplingRange<T> {

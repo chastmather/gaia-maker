@@ -103,7 +103,7 @@ pub fn load_start_planets(params: &mut Params) -> Vec<(String, StartParams)> {
 /// Places settlements on land tiles. Picks the lexicographically smallest animal
 /// whose habitat matches each tile so the workload is reproducible. Returns how
 /// many were placed; a fixture with no habitable land simply yields 0.
-pub fn place_settlements(planet: &mut Planet, civs: &mut Civs, params: &Params) -> usize {
+pub fn place_settlements(map: &mut PlanetMap<Tile>, civs: &mut Civs, params: &Params) -> usize {
     let mut ids: Vec<AnimalId> = params.animals.keys().copied().collect();
     ids.sort();
 
@@ -111,15 +111,15 @@ pub fn place_settlements(planet: &mut Planet, civs: &mut Civs, params: &Params) 
     let pop = params.sim.settlement_max_pop[age] * 0.5;
     let mut placed = 0;
 
-    for p in planet.map.iter_idx() {
+    for p in map.iter_idx() {
         if placed == SETTLEMENTS {
             break;
         }
-        if !planet.map[p].biome.is_land() || planet.map[p].structure.is_some() {
+        if !map[p].biome.is_land() || map[p].structure.is_some() {
             continue;
         }
 
-        let biome = planet.map[p].biome;
+        let biome = map[p].biome;
         let Some(id) = ids
             .iter()
             .find(|id| params.animals[*id].habitat.match_biome(biome))
@@ -128,16 +128,13 @@ pub fn place_settlements(planet: &mut Planet, civs: &mut Civs, params: &Params) 
             continue;
         };
 
-        planet.place_settlement(
-            p,
-            Settlement {
-                id,
-                age,
-                pop,
-                ..Default::default()
-            },
-            civs,
-        );
+        civs.get_or_insert(id);
+        map[p].structure = Some(Structure::Settlement(Settlement {
+            id,
+            age,
+            pop,
+            ..Default::default()
+        }));
         placed += 1;
     }
 

@@ -12,10 +12,11 @@ impl Planet {
 
     pub fn working_building_effect<'a>(
         &self,
+        tiles: &Tiles,
         position: Coords,
         params: &'a Params,
     ) -> Option<&'a BuildingEffect> {
-        if let Some(structure) = &self.map[position].structure {
+        if let Some(structure) = &tiles.get(position).structure {
             params
                 .structures
                 .get(&structure.kind())
@@ -52,6 +53,7 @@ pub fn advance(
     mut sim: ResMut<Sim>,
     cache: Res<CycleCache>,
     params: Res<Params>,
+    mut tiles: Tiles,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -90,13 +92,20 @@ pub fn advance(
         }
     }
 
-    for p in planet.map.iter_idx() {
-        process_building_on_tile(planet, p, sim, params);
+    for p in tiles.iter_idx() {
+        process_building_on_tile(planet, &mut tiles, p, sim, params);
     }
 }
 
-fn process_building_on_tile(planet: &mut Planet, p: Coords, sim: &mut Sim, params: &Params) {
-    let Some(effect) = planet.map[p]
+fn process_building_on_tile(
+    planet: &mut Planet,
+    tiles: &mut Tiles,
+    p: Coords,
+    sim: &mut Sim,
+    params: &Params,
+) {
+    let Some(effect) = tiles
+        .get(p)
         .structure
         .as_ref()
         .map(|structure| structure.kind())
@@ -120,15 +129,19 @@ fn process_building_on_tile(planet: &mut Planet, p: Coords, sim: &mut Sim, param
 
         loop {
             let p_target = p + (sim.rng.random_range(-3..=3), sim.rng.random_range(-3..=3));
-            if planet.map.in_range(p_target) {
-                planet.map[p_target].buried_carbon += carbon_mass;
+            if tiles.in_range(p_target) {
+                tiles.get_mut(p_target).buried_carbon += carbon_mass;
                 break;
             }
         }
     }
 }
 
-pub(super) fn update_working_buildings(planet: Res<Planet>, mut cache: ResMut<CycleCache>) {
+pub(super) fn update_working_buildings(
+    planet: Res<Planet>,
+    mut cache: ResMut<CycleCache>,
+    tiles: Tiles,
+) {
     let working_buildings = &mut cache.working_buildings;
     working_buildings.clear();
 
@@ -137,8 +150,8 @@ pub(super) fn update_working_buildings(planet: Res<Planet>, mut cache: ResMut<Cy
         working_buildings.insert(BuildingKind::Space(kind), n);
     }
 
-    for p in planet.map.iter_idx() {
-        if let Some(structure) = &planet.map[p].structure {
+    for p in tiles.iter_idx() {
+        if let Some(structure) = &tiles.get(p).structure {
             let kind = structure.kind();
             if kind != StructureKind::Settlement {
                 *working_buildings

@@ -46,16 +46,18 @@ impl Achievement {
 
 pub fn check_achievements(
     planet: &Planet,
+    tiles: &Tiles,
     res: &Resources,
     unlocked_achievements: &FnvHashSet<Achievement>,
     new_achievements: &mut FnvHashSet<Achievement>,
     params: &Params,
     sim: &Sim,
     civs: &Civs,
+    tile_events: &TileEventsView,
 ) {
     for achievement in Achievement::iter() {
         if !unlocked_achievements.contains(&achievement)
-            && achievement.check(planet, res, params, sim, civs)
+            && achievement.check(planet, tiles, res, params, sim, civs, tile_events)
         {
             new_achievements.insert(achievement);
         }
@@ -66,17 +68,19 @@ impl Achievement {
     fn check(
         self,
         planet: &Planet,
+        tiles: &Tiles,
         res: &Resources,
         params: &Params,
         sim: &Sim,
         civs: &Civs,
+        tile_events: &TileEventsView,
     ) -> bool {
         match self {
             Achievement::Grasslands => Requirement::BiomeTiles {
                 biomes: vec![Biome::Grassland],
                 n: 10,
             }
-            .check(planet, civs),
+            .check(planet, tiles, civs),
             Achievement::Forests => Requirement::BiomeTiles {
                 biomes: vec![
                     Biome::BorealForest,
@@ -85,21 +89,18 @@ impl Achievement {
                 ],
                 n: 50,
             }
-            .check(planet, civs),
-            Achievement::Animals => planet
-                .map
+            .check(planet, tiles, civs),
+            Achievement::Animals => tiles
                 .iter()
                 .flat_map(|tile| &tile.animal)
                 .any(|animal| animal.is_some()),
-            Achievement::Civilize => planet
-                .map
+            Achievement::Civilize => tiles
                 .iter()
                 .any(|tile| matches!(tile.structure, Some(Structure::Settlement(_)))),
             Achievement::GreenPlanet => planet.stat.sum_biomass > 2_000_000.0,
             Achievement::MeltedIce => {
                 planet.basics.origin == "ice"
-                    && planet
-                        .map
+                    && tiles
                         .iter()
                         .filter(|tile| matches!(tile.biome, Biome::IceSheet | Biome::SeaIce))
                         .count()
@@ -112,9 +113,9 @@ impl Achievement {
                 planet.basics.origin == "barren" && planet.atmo.atm() >= 1.0
             }
             Achievement::OceanParadise => {
+                let (w, h) = planet.sides();
                 planet.basics.origin == "archipelago"
-                    && planet
-                        .map
+                    && tiles
                         .iter()
                         .filter(|tile| {
                             if tile.biome.is_land() {
@@ -134,30 +135,23 @@ impl Achievement {
                             false
                         })
                         .count()
-                        > (planet.map.sides().0 * planet.map.sides().1 / 2)
+                        > (w * h / 2)
             }
-            Achievement::IndustrialRevolution => planet.map.iter().any(|tile| {
+            Achievement::IndustrialRevolution => tiles.iter().any(|tile| {
                 if let Some(Structure::Settlement(settlement)) = &tile.structure {
                     settlement.age >= Age::Industrial
                 } else {
                     false
                 }
             }),
-            Achievement::Pandemic => {
-                planet
-                    .map
-                    .iter()
-                    .filter(|tile| tile.tile_events.find(TileEventKind::Plague).is_some())
-                    .count()
-                    > 1000
-            }
+            Achievement::Pandemic => tile_events.plague_count() > 1000,
             Achievement::StepTowardEcumenopolis => {
-                planet
-                    .map
+                let (w, h) = planet.sides();
+                tiles
                     .iter()
                     .filter(|tile| matches!(tile.structure, Some(Structure::Settlement(_))))
                     .count()
-                    > (planet.map.sides().0 * planet.map.sides().1 / 2)
+                    > (w * h / 2)
                     && civs.iter().map(|civ| civ.total_pop).sum::<f32>() > 7500000.0
             }
             Achievement::MagicalEnergy => civs.iter().any(|civ| {
@@ -169,7 +163,7 @@ impl Achievement {
                 kind: SpaceBuilding::OrbitalMirror,
                 n: 1,
             }
-            .check(planet, civs),
+            .check(planet, tiles, civs),
             Achievement::LowCarbonDioxide => {
                 planet.atmo.partial_pressure(GasKind::CarbonDioxide) < 30.0 * 1.0e-6
             }
@@ -186,11 +180,10 @@ impl Achievement {
             }
             Achievement::DarkClouds => planet.cloud_albedo(params) >= 0.79,
             Achievement::Deforestation => {
-                let biomass_consumption_on_land = planet
-                    .map
+                let biomass_consumption_on_land = tiles
                     .iter_idx()
                     .map(|p| {
-                        if planet.map[p].biome.is_land() {
+                        if tiles.get(p).biome.is_land() {
                             sim.biomass_consumption[p] as f64
                         } else {
                             0.0

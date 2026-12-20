@@ -44,6 +44,7 @@ impl Plugin for ScreenPlugin {
         app.add_systems(Startup, setup)
             .init_resource::<OccupiedScreenSpace>()
             .init_resource::<InScreenTileRange>()
+            .init_resource::<crate::draw::ZoomLevel>()
             .init_state::<CursorMode>()
             .add_systems(Startup, set_window_icon)
             .add_systems(
@@ -145,11 +146,38 @@ pub(crate) fn on_recenter(
     planet: Res<Planet>,
     mut camera_query: Single<(&mut Projection, &mut Transform)>,
 ) {
+    let camera_scale = zoom.scale();
     let center = on.event().0;
+    let (mut proj, mut trans) = camera_query.into_inner();
+    if let Projection::Orthographic(ortho) = &mut *proj {
+        ortho.scale = camera_scale;
+    }
 
-    let (mut _proj, mut trans) = camera_query.into_inner();
+    let width = TILE_SIZE * planet.sides().0 as f32;
+    trans.translation.x = center.x.rem_euclid(width);
+    trans.translation.y = center
+        .y
+        .clamp(-TILE_SIZE, (planet.sides().1 + 1) as f32 * TILE_SIZE);
 
-    trans.translation = center.extend(0.0);
+    let space_adjust = Vec2::new(
+        (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+        (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+    ) / 2.0;
+    trans.translation.x -= space_adjust.x;
+    trans.translation.y -= space_adjust.y;
+
+    let tile_size = TILE_SIZE / camera_scale;
+    let x = trans.translation.x / camera_scale;
+    let y = trans.translation.y / camera_scale;
+    let x0 = ((x - window.width() / 2.0) / tile_size) as i32 - 1;
+    let y0 = ((y - window.height() / 2.0) / tile_size) as i32 - 1;
+    let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
+    let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
+    in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
+    let y0 = y0.clamp(0, planet.sides().1 as i32 - 1);
+    let y1 = y1.clamp(0, planet.sides().1 as i32 - 1);
+    in_screen_tile_range.from = Coords(x0, y0);
+    in_screen_tile_range.to = Coords(x1, y1);
 }
 
 #[derive(Clone, Default, Debug, Resource)]

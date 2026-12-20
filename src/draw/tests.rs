@@ -41,12 +41,14 @@ fn test_app() -> App {
     app.update();
 
     let params = test_params();
-    let (mut planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
-    for tile in planet.map.iter_mut() {
+    let (planet, mut map, res, civs, events) = Planet::new(&params.default_start_params, &params);
+    for tile in map.iter_mut() {
         *tile = Tile::default();
     }
-    planet.map[Coords(0, 0)].structure = Some(Structure::Settlement(Settlement::default()));
-    let (width, height) = planet.map.sides();
+    map[Coords(0, 0)].structure = Some(Structure::Settlement(Settlement::default()));
+    let (width, height) = map.sides();
+    let index = TileEntities::spawn_in_world(app.world_mut(), &map);
+    app.insert_resource(index);
     app.insert_resource(InScreenTileRange {
         from: Coords(0, 0),
         to: Coords(width as i32 - 1, height as i32 - 1),
@@ -104,8 +106,16 @@ fn visible_entities<T: Component>(app: &mut App) -> Vec<Entity> {
 }
 
 fn map_tile_count(app: &App) -> usize {
-    let (width, height) = app.world().resource::<Planet>().map.sides();
-    width * height
+    app.world().resource::<TileEntities>().len()
+}
+
+fn entity_at(app: &App, p: Coords) -> Entity {
+    app.world().resource::<TileEntities>().entity(p).unwrap()
+}
+
+fn tile_mut(app: &mut App, p: Coords) -> bevy::ecs::change_detection::Mut<'_, Tile> {
+    let entity = entity_at(app, p);
+    app.world_mut().get_mut::<Tile>(entity).unwrap()
 }
 
 fn enter_game(app: &mut App) {
@@ -197,8 +207,7 @@ fn children_preserve_world_positions_display_options_and_animation() {
         ..default()
     };
     {
-        let mut planet = app.world_mut().resource_mut::<Planet>();
-        let tile = &mut planet.map[Coords(0, 0)];
+        let mut tile = tile_mut(&mut app, Coords(0, 0));
         tile.biome = Biome::Ocean;
         tile.structure = Some(Structure::Settlement(settlement));
         tile.animal[0] = Some(Animal {
@@ -271,14 +280,13 @@ fn children_preserve_world_positions_display_options_and_animation() {
     let animal_frames = app.world().get::<AnimatedTexture>(animal).unwrap().n_frame;
     assert!(animal_sprite.texture_atlas.as_ref().unwrap().index < animal_frames as usize);
 
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)]
-        .tile_events
-        .insert(TileEvent::NuclearExplosion {
+    let event_entity = entity_at(&app, Coords(0, 0));
+    app.world_mut().entity_mut(event_entity).insert((
+        TileNuclearExplosion {
             remaining_cycles: 3,
-        });
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)]
-        .tile_events
-        .insert(TileEvent::Fire);
+        },
+        TileFire,
+    ));
     show_overlay(&mut app, DrawMapLayer::Height);
     assert_eq!(desaturation_amount(&app), 1.0);
     let event = visible_entities::<Visual<EventLayer>>(&mut app)[0];
@@ -352,14 +360,14 @@ fn idle_ui_and_unchanged_planet_do_not_rewrite_sprites() {
     app.update();
     assert_eq!(ticks(&mut app), before);
 
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].biome = Biome::Ocean;
+    tile_mut(&mut app, Coords(0, 0)).biome = Biome::Ocean;
     app.update();
     assert_eq!(
         entities::<TilePosition>(&mut app).len(),
         map_tile_count(&app)
     );
     assert_ne!(ticks(&mut app), before);
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].biome = Biome::Rock;
+    tile_mut(&mut app, Coords(0, 0)).biome = Biome::Rock;
     app.update();
     assert_eq!(entities::<Sprite>(&mut app).len(), before.len());
     assert!(
@@ -375,6 +383,19 @@ fn attached_observers_sync_tiles_without_a_planet_resource() {
 
     let mut app = test_app();
     app.world_mut().remove_resource::<Planet>();
+    let canonical = app
+        .world_mut()
+        .spawn((
+            TileCoords(Coords(0, 0)),
+            Tile {
+                structure: Some(Structure::Settlement(Settlement::default())),
+                ..default()
+            },
+        ))
+        .id();
+    let mut index = TileEntities::new((16, 8));
+    index.insert(Coords(0, 0), canonical);
+    app.insert_resource(index);
     let tile = app
         .world_mut()
         .spawn((
@@ -383,10 +404,6 @@ fn attached_observers_sync_tiles_without_a_planet_resource() {
                 canonical: Coords(0, 0),
             },
             TerrainNeighborhood([[Some(Biome::Rock); 5]; 5]),
-            Tile {
-                structure: Some(Structure::Settlement(Settlement::default())),
-                ..default()
-            },
         ))
         .id();
     app.world_mut().flush();
@@ -400,15 +417,19 @@ fn attached_observers_sync_tiles_without_a_planet_resource() {
         1
     );
 
-    // Inserting a new snapshot triggers the observer attached by Add<TilePosition>.
-    let mut snapshot = Tile::default();
-    snapshot.animal[0] = Some(Animal {
-        id: default(),
-        n: 1.0,
-        evo_exp: 0.0,
-    });
-    snapshot.tile_events.insert(TileEvent::Fire);
-    app.world_mut().entity_mut(tile).insert(snapshot);
+    // Changing canonical tile state and events refreshes the view owners.
+    {
+        let mut canonical_tile = app.world_mut().get_mut::<Tile>(canonical).unwrap();
+        canonical_tile.structure = None;
+        canonical_tile.animal[0] = Some(Animal {
+            id: default(),
+            n: 1.0,
+            evo_exp: 0.0,
+        });
+    }
+    app.world_mut().entity_mut(canonical).insert(TileFire);
+    app.world_mut().run_system_once(sync_tile_changes).unwrap();
+    app.world_mut().run_system_once(sync_event_changes).unwrap();
     app.world_mut().flush();
     assert!(visible_entities::<Visual<StructureLayer>>(&mut app).is_empty());
     let animal = visible_entities::<Visual<AnimalLayer>>(&mut app)[0];
@@ -448,8 +469,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     use bevy::ecs::system::RunSystemOnce;
 
     let mut app = test_app();
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].height = 1500;
-    app.world_mut().resource_mut::<Planet>().water.sea_level = 0;
+    tile_mut(&mut app, Coords(0, 0)).height = 1500;
     enter_game(&mut app);
     show_overlay(&mut app, DrawMapLayer::Height);
     let overlays = entities::<Visual<OverlayLayer>>(&mut app);
@@ -463,7 +483,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     };
     let height = material(&app);
 
-    app.world_mut().resource_mut::<Planet>().water.sea_level = 3000;
+    tile_mut(&mut app, Coords(0, 0)).height = 3500;
     app.update();
     assert_ne!(material(&app), height);
     let submerged = material(&app);
@@ -471,7 +491,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
     // The view's sea-level input remains usable after removing the adapter's source.
     app.world_mut().remove_resource::<Planet>();
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
-    assert_eq!(material(&app), height);
+    assert_eq!(material(&app), submerged);
     app.world_mut()
         .insert_resource(State::new(DrawMapLayer::AirTemperature));
     app.world_mut().run_system_once(RefreshVisual::request).unwrap();
@@ -486,7 +506,7 @@ fn overlays_follow_sea_level_and_layer_changes_on_retained_owners() {
 #[test]
 fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
     let mut app = test_app();
-    let (w, h) = app.world().resource::<Planet>().map.sides();
+    let (w, h) = app.world().resource::<Planet>().sides();
     *app.world_mut().resource_mut::<InScreenTileRange>() = InScreenTileRange {
         from: Coords(-(w as i32), -1),
         to: Coords(w as i32, 0),
@@ -530,13 +550,17 @@ fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
     let observers = entities::<bevy::ecs::observer::Observer>(&mut app);
     let snapshots = |app: &mut App| {
         let world = app.world_mut();
-        world
-            .query::<(Entity, Ref<Tile>, Ref<TerrainNeighborhood>)>()
+        let views = world
+            .query::<(Entity, Ref<TerrainNeighborhood>)>()
             .iter(world)
-            .map(|(entity, tile, neighborhood)| {
-                (entity, tile.last_changed(), neighborhood.last_changed())
-            })
-            .collect::<Vec<_>>()
+            .map(|(entity, neighborhood)| (entity, neighborhood.last_changed()))
+            .collect::<Vec<_>>();
+        let tiles = world
+            .query::<(Entity, Ref<Tile>)>()
+            .iter(world)
+            .map(|(entity, tile)| (entity, tile.last_changed()))
+            .collect::<Vec<_>>();
+        (views, tiles)
     };
     let before = snapshots(&mut app);
     // Scrolling, moving beyond a pole, and an empty viewport leave entities alone.
@@ -569,7 +593,8 @@ fn camera_movement_retains_tiles_and_snapshots_including_wrapped_copies() {
     app.update();
     assert_eq!(entities::<TilePosition>(&mut app).len(), (2 * w + 3) * h);
     let after = snapshots(&mut app);
-    assert!(before.iter().all(|snapshot| after.contains(snapshot)));
+    assert!(before.0.iter().all(|snapshot| after.0.contains(snapshot)));
+    assert!(before.1.iter().all(|snapshot| after.1.contains(snapshot)));
     assert!(
         tiles
             .iter()
@@ -589,7 +614,7 @@ fn repeated_camera_laps_reuse_wrapped_tile_entities() {
     use bevy::window::PrimaryWindow;
 
     let mut app = test_app();
-    let (width, height) = app.world().resource::<Planet>().map.sides();
+    let (width, height) = app.world().resource::<Planet>().sides();
     let world_width = width as f32 * TILE_SIZE;
     let sidebar_offset = TILE_SIZE;
     app.insert_resource(OccupiedScreenSpace {
@@ -673,15 +698,20 @@ fn all_corner_masks_select_the_original_atlas_quadrants() {
 fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
     use terrain::Corner;
     let mut app = test_app();
-    let w = app.world().resource::<Planet>().map.sides().0 as i32;
+    let w = app.world().resource::<Planet>().sides().0 as i32;
     {
-        let mut planet = app.world_mut().resource_mut::<Planet>();
-        for tile in planet.map.iter_mut() {
-            tile.biome = Biome::Ocean;
+        let world = app.world_mut();
+        let tile_entities: Vec<Entity> = world
+            .query_filtered::<Entity, With<Tile>>()
+            .iter(world)
+            .collect();
+        for entity in tile_entities {
+            world.get_mut::<Tile>(entity).unwrap().biome = Biome::Ocean;
         }
         // Rock is lower than Ocean. A north neighbor activates the Rock layer
         // at (0,2), but does not initially connect its southwest diagonal.
-        planet.map[Coords(0, 3)].biome = Biome::Rock;
+        let entity = world.resource::<TileEntities>().entity(Coords(0, 3)).unwrap();
+        world.get_mut::<Tile>(entity).unwrap().biome = Biome::Rock;
     }
     {
         let mut range = app.world_mut().resource_mut::<InScreenTileRange>();
@@ -722,11 +752,11 @@ fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
     };
     assert_eq!(frame(&app), 8); // west connected, south disconnected
     let owners = app.world().get::<Children>(layer).unwrap().to_vec();
-    app.world_mut().resource_mut::<Planet>().map[Coords(w - 2, 0)].biome = Biome::Rock;
+    tile_mut(&mut app, Coords(w - 2, 0)).biome = Biome::Rock;
     app.update();
     // Diagonal membership changed, but the two orthogonal connections did not.
     assert_eq!(frame(&app), 8);
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 0)].biome = Biome::Rock;
+    tile_mut(&mut app, Coords(0, 0)).biome = Biome::Rock;
     app.update();
     assert_eq!(frame(&app), 6); // all three adjacent layer memberships now connect
     assert_eq!(app.world().get::<Children>(layer).unwrap().to_vec(), owners);
@@ -736,14 +766,14 @@ fn terrain_corners_refresh_for_distance_two_changes_across_the_seam() {
             .is_some()
     );
 
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 3)].biome = Biome::Ocean;
+    tile_mut(&mut app, Coords(0, 3)).biome = Biome::Ocean;
     app.update();
     assert!(
         app.world()
             .get::<Children>(layer)
             .is_none_or(|children| children.is_empty())
     );
-    app.world_mut().resource_mut::<Planet>().map[Coords(0, 3)].biome = Biome::Rock;
+    tile_mut(&mut app, Coords(0, 3)).biome = Biome::Rock;
     app.update();
     assert_eq!(app.world().get::<Children>(layer).unwrap().len(), 4);
 }

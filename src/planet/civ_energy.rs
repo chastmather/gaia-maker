@@ -10,6 +10,7 @@ pub fn update_civ_energy(
     mut cache: ResMut<CycleCache>,
     params: Res<Params>,
     civs: Res<Civs>,
+    tiles: Tiles,
 ) {
     let planet = &*planet;
     let sim = &mut *sim;
@@ -17,19 +18,19 @@ pub fn update_civ_energy(
     let params = &*params;
     sim.civ_sum.reset(civs.iter().map(|c| c.id));
     // Cycle bookkeeping is separate from repeatable domain refreshes.
-    for tile in planet.map.iter() {
+    for tile in tiles.iter() {
         if let Some(Structure::Settlement(settlement)) = &tile.structure {
             sim.civ_sum.get_mut(settlement.id).total_pop_prev += f64::from(settlement.pop);
         }
     }
 
     // Update settlement congestion rate
-    let size = planet.map.sides();
+    let size = tiles.sides();
     let par_iter = cache.settlement_cr.iter_mut().enumerate();
     par_iter.for_each(|(i, settlement_cr)| {
         let p = Coords::from_index_size(i, size);
-        *settlement_cr = super::misc::calc_congestion_rate(p, planet.map.sides(), |p| {
-            if matches!(planet.map[p].structure, Some(Structure::Settlement { .. })) {
+        *settlement_cr = super::misc::calc_congestion_rate(p, size, |p| {
+            if matches!(tiles.get(p).structure, Some(Structure::Settlement { .. })) {
                 1.0
             } else {
                 0.0
@@ -50,26 +51,27 @@ pub fn update_civ_energy(
         * 1.0e-9
         / sim.n_tiles as f32;
 
-    for p in planet.map.iter_idx() {
+    for p in tiles.iter_idx() {
+        let tile = tiles.get(p);
         let geothermal =
-            if planet.height_above_sea_level(p) > params.sim.max_depth_undersea_resource {
+            if planet.height_above_sea_level(tile) > params.sim.max_depth_undersea_resource {
                 geothermal_per_tile
             } else {
                 0.0
             };
         cache.energy_hydro_geothermal[p] =
-            params.sim.table_rainfall_hydro.sample(planet.map[p].rainfall) * sim.tile_area
-                + geothermal;
+            params.sim.table_rainfall_hydro.sample(tile.rainfall) * sim.tile_area + geothermal;
     }
 
     // Fossil fuel & gift energy
-    for p in planet.map.iter_idx() {
+    for p in tiles.iter_idx() {
         let Some((id, _)) = cache.domain[p] else {
             continue;
         };
         let sum_values = sim.civ_sum.get_mut(id);
+        let tile = tiles.get(p);
 
-        let available = planet.map[p].buried_carbon - params.sim.buried_carbon_energy_threshold;
+        let available = tile.buried_carbon - params.sim.buried_carbon_energy_threshold;
         if available > 0.0 {
             let src_tiles = &mut sum_values.fossil_fuel_src_tiles;
             src_tiles.insert(
@@ -81,7 +83,7 @@ pub fn update_civ_energy(
             }
         }
 
-        if matches!(planet.map[p].structure, Some(Structure::GiftTower)) {
+        if matches!(tile.structure, Some(Structure::GiftTower)) {
             let attrs = params.building_attrs(StructureKind::GiftTower);
             if let Some(BuildingEffect::SupplyEnergy { value }) = attrs.effect {
                 sum_values.gift_supply += value;
@@ -101,11 +103,11 @@ pub fn update_civ_energy(
     }
 }
 
-pub(super) fn update_civ_domain(planet: Res<Planet>, sim: Res<Sim>, mut cache: ResMut<CycleCache>) {
+pub(super) fn update_civ_domain(sim: Res<Sim>, mut cache: ResMut<CycleCache>, tiles: Tiles) {
     cache.domain.fill(None);
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = &tiles.get(p).structure else {
             continue;
         };
         cache.domain[p] = Some((settlement.id, f32::INFINITY));
@@ -125,7 +127,7 @@ pub(super) fn update_civ_domain(planet: Res<Planet>, sim: Res<Sim>, mut cache: R
 }
 
 pub fn process_settlement_energy(
-    planet: &mut Planet,
+    tiles: &Tiles,
     sim: &mut Sim,
     cache: &mut CycleCache,
     p: Coords,
@@ -158,7 +160,7 @@ pub fn process_settlement_energy(
 
     for p_adj in geom::CHEBYSHEV_DISTANCE_1_COORDS {
         if let Some(p_adj) = sim.convert_p_cyclic(p + *p_adj)
-            && !matches!(planet.map[p_adj].structure, Some(Structure::Settlement(_)))
+            && !matches!(tiles.get(p_adj).structure, Some(Structure::Settlement(_)))
         {
             surrounding_wind_solar += cache.energy_wind_solar;
             surrounding_hydro_geothermal += cache.energy_hydro_geothermal[p_adj];
@@ -238,16 +240,17 @@ pub fn process_settlement_energy(
         }
     }
     consume[EnergySource::Biomass] += remaining;
-    let biomass_eff_factor = if planet.map[p].biome.is_land() {
+    let tile = tiles.get(p);
+    let biomass_eff_factor = if tile.biome.is_land() {
         params
             .sim
             .biomass_energy_efficiency_density_factor_table
-            .sample(planet.map[p].biomass)
+            .sample(tile.biomass)
     } else {
         params
             .sim
             .biomass_energy_efficiency_sea_fertility_factor_table
-            .sample(planet.map[p].fertility)
+            .sample(tile.fertility)
     };
     sum_eff +=
         remaining / (params.sim.energy_efficiency[age][EnergySource::Biomass] * biomass_eff_factor);
@@ -294,7 +297,12 @@ pub fn process_settlement_energy(
     settlement.biomass_consumption = impact_on_biomass / params.sim.biomass_energy_factor;
 }
 
-pub fn consume_buried_carbon(mut planet: ResMut<Planet>, sim: Res<Sim>, params: Res<Params>) {
+pub fn consume_buried_carbon(
+    mut planet: ResMut<Planet>,
+    sim: Res<Sim>,
+    params: Res<Params>,
+    mut tiles: Tiles,
+) {
     let planet = &mut *planet;
     let sim = &*sim;
     let params = &*params;
@@ -309,9 +317,12 @@ pub fn consume_buried_carbon(mut planet: ResMut<Planet>, sim: Res<Sim>, params: 
 
         for (m, p) in &sum_values.fossil_fuel_src_tiles {
             let consume_mass = mass * (m.into_inner() / available_fossil_fuel_mass);
-            planet.map[*p].buried_carbon = (planet.map[*p].buried_carbon - consume_mass).max(0.0);
+            let buried_carbon = tiles.get(*p).buried_carbon;
+            tiles.get_mut(*p).buried_carbon = (buried_carbon - consume_mass).max(0.0);
         }
 
-        planet.atmo.to_O2_and_CO2(mass);
+        let (o2, co2) = planet.atmo.to_o2_and_co2(mass);
+        planet.atmo.add(GasKind::Oxygen, o2);
+        planet.atmo.add(GasKind::CarbonDioxide, co2);
     }
 }

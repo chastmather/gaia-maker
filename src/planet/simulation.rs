@@ -22,6 +22,9 @@ impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Civs>()
             .init_resource::<Events>()
+            .init_resource::<TileEntities>()
+            .add_observer(TileEvent::observe_fire)
+            .add_observer(TileEvent::observe_state)
             .init_schedule(PlanetRefresh)
             .add_systems(
                 PlanetRefresh,
@@ -132,8 +135,8 @@ fn begin_cycle(mut planet: ResMut<Planet>, mut res: ResMut<Resources>) {
     res.apply_diff();
 }
 
-fn record_stats(mut planet: ResMut<Planet>, params: Res<Params>) {
-    stat::record_stats(&mut planet, &params);
+fn record_stats(mut planet: ResMut<Planet>, params: Res<Params>, tiles: Tiles) {
+    stat::record_stats(&mut planet, &tiles, &params);
 }
 
 #[cfg(test)]
@@ -159,11 +162,13 @@ mod tests {
 
     fn test_app() -> App {
         let params = test_params();
-        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
-        let sim = Sim::new(&planet, &params);
+        let (planet, map, res, civs, events) = Planet::new(&params.default_start_params, &params);
+        let sim = Sim::new_from_map(&planet, &map, &params);
         let cache = CycleCache::new(&planet);
         let mut app = App::new();
-        app.add_plugins(SimulationPlugin)
+        app.add_plugins(SimulationPlugin);
+        let tiles = TileEntities::spawn_in_world(app.world_mut(), &map);
+        app.insert_resource(tiles)
             .insert_resource(planet)
             .insert_resource(res)
             .insert_resource(civs)
@@ -174,13 +179,22 @@ mod tests {
         app
     }
 
+    fn tile_entity(world: &World, p: Coords) -> Entity {
+        world.resource::<TileEntities>().entity(p).unwrap()
+    }
+
+    fn tile_mut(world: &mut World, p: Coords) -> Mut<'_, Tile> {
+        let entity = tile_entity(world, p);
+        world.get_mut::<Tile>(entity).unwrap()
+    }
+
     #[test]
     fn refresh_rebuilds_derived_state_without_advancing_or_accumulating_population() {
         let mut app = test_app();
         let world = app.world_mut();
         let id = AnimalId::from("fox").unwrap();
         let p = Coords(0, 0);
-        world.resource_mut::<Planet>().map[p].structure = Some(Structure::Settlement(Settlement {
+        tile_mut(world, p).structure = Some(Structure::Settlement(Settlement {
             id,
             pop: 100.0.into(),
             ..Default::default()
@@ -295,7 +309,7 @@ mod tests {
     #[test]
     fn warmup_and_headless_cycles_run_the_same_simulation() {
         let params = test_params();
-        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
+        let (planet, map, res, civs, events) = Planet::new(&params.default_start_params, &params);
         assert_eq!(res.material, 0.0);
         assert!(res.power > 0.0);
         assert!(res.diff_material > 0.0);
@@ -303,13 +317,15 @@ mod tests {
         // Installing only schedule() during generation left the average at zero.
         assert!(planet.stat.average_air_temp.is_finite());
         assert!(planet.stat.average_air_temp > 0.0);
-        assert!(planet.map.iter().any(|tile| tile.sea_temp.is_finite()));
+        assert!(map.iter().any(|tile| tile.sea_temp.is_finite()));
         assert_eq!(planet.cycles, 0);
         assert_eq!(planet.stat.history().len(), 1);
-        let sim = Sim::new(&planet, &params);
+        let sim = Sim::new_from_map(&planet, &map, &params);
         let cache = CycleCache::new(&planet);
         let mut app = App::new();
-        app.add_plugins(SimulationPlugin)
+        app.add_plugins(SimulationPlugin);
+        let tiles = TileEntities::spawn_in_world(app.world_mut(), &map);
+        app.insert_resource(tiles)
             .insert_resource(res)
             .insert_resource(civs)
             .insert_resource(events)
@@ -328,9 +344,11 @@ mod tests {
             assert_eq!(res.gene_point, previous.gene_point + res.diff_gene_point);
             assert_eq!(planet.cycles, cycle);
             assert_eq!(planet.stat.history().len(), cycle as usize + 1);
-            assert!(planet.map.iter().all(|tile| tile.temp.is_finite()));
             assert!(sim.atmo_heat_cap.iter().all(|value| *value > 0.0));
             assert!(sim.sea_heat_cap.iter().any(|value| *value > 0.0));
+            let world = app.world_mut();
+            let mut query = world.query::<&Tile>();
+            assert!(query.iter(world).all(|tile| tile.temp.is_finite()));
         }
 
         // Persistence captures the current independent resource, not a stale planet copy.
@@ -342,20 +360,24 @@ mod tests {
             gene_point: 345.0,
             diff_gene_point: 0.25,
         };
+        let world = app.world_mut();
+        let index = world.resource::<TileEntities>().clone();
+        let saved_map = index.extract_map_world(world);
         let bytes = save::to_vec(
-            app.world().resource::<Planet>(),
-            app.world().resource::<Resources>(),
-            app.world().resource::<Civs>(),
-            app.world().resource::<Events>(),
+            world.resource::<Planet>(),
+            world.resource::<Resources>(),
+            world.resource::<Civs>(),
+            world.resource::<Events>(),
+            &saved_map,
         )
         .unwrap();
-        let (restored, restored_res, _, _) = save::from_slice(&bytes).unwrap();
+        let (restored, restored_map, restored_res, _, _) = save::from_slice(&bytes).unwrap();
         assert_eq!(
             serde_json::to_value(restored_res).unwrap(),
-            serde_json::to_value(app.world().resource::<Resources>()).unwrap(),
+            serde_json::to_value(world.resource::<Resources>()).unwrap(),
         );
         assert_eq!(restored.cycles, 3);
-        assert_eq!(restored.map.sides(), (16, 8));
+        assert_eq!(restored_map.sides(), (16, 8));
     }
     #[test]
     fn event_systems_advance_and_retire_independent_events() {
@@ -413,9 +435,8 @@ mod tests {
             .atmo
             .set_mass(GasKind::Oxygen, oxygen_mass);
         world.run_system_cached(atmo::sim_atmosphere).unwrap();
-        let mut planet = world.resource_mut::<Planet>();
-        planet.cycles = 1;
-        let tile = &mut planet.map[Coords(0, 0)];
+        world.resource_mut::<Planet>().cycles = 1;
+        let mut tile = tile_mut(world, Coords(0, 0));
         tile.biome = Biome::Grassland;
         tile.temp = 293.15;
         tile.biomass = 4.0;
@@ -425,6 +446,7 @@ mod tests {
             pop: 1.0.into(),
             ..Default::default()
         }));
+        drop(tile);
         world
             .resource_mut::<Civs>()
             .get_or_insert(id)
@@ -450,19 +472,11 @@ mod tests {
         let a = AnimalId::from("fox").unwrap();
         let b = AnimalId::from("rat").unwrap();
         for at_war in [false, true] {
-            let (mut planet, _, _, mut events) = Planet::new(&params.default_start_params, &params);
-            let mut sim = Sim::new(&planet, &params);
+            let (planet, map, res, civs, mut events) =
+                Planet::new(&params.default_start_params, &params);
+            let sim = Sim::new_from_map(&planet, &map, &params);
+            let cache = CycleCache::new(&planet);
             let target = Coords(1, 0);
-            planet.map[target].structure = Some(Structure::Settlement(Settlement {
-                id: b,
-                ..Default::default()
-            }));
-            planet.map[Coords(0, 0)].tile_events.insert(TileEvent::Troop {
-                id: a,
-                age: Age::Iron,
-                dest: target,
-                str: 1.0,
-            });
             if at_war {
                 events.start_event(
                     PlanetEvent::War(WarEvent {
@@ -474,11 +488,36 @@ mod tests {
                     10,
                 );
             }
-            war::advance_troops(&mut planet, &mut sim, &params, &events);
-            let battle = planet.map[target].tile_events.find(TileEventKind::War);
+            let mut app = App::new();
+            app.add_plugins(SimulationPlugin);
+            let tiles = TileEntities::spawn_in_world(app.world_mut(), &map);
+            app.insert_resource(tiles)
+                .insert_resource(planet)
+                .insert_resource(res)
+                .insert_resource(civs)
+                .insert_resource(events)
+                .insert_resource(sim)
+                .insert_resource(cache)
+                .insert_resource(params.clone());
+            let world = app.world_mut();
+            tile_mut(world, target).structure = Some(Structure::Settlement(Settlement {
+                id: b,
+                ..Default::default()
+            }));
+            let source = tile_entity(world, Coords(0, 0));
+            world.entity_mut(source).insert(TileTroop {
+                id: a,
+                age: Age::Iron,
+                dest: target,
+                str: 1.0,
+            });
+            world.run_system_cached(war::advance_troops).unwrap();
+            world.flush();
+            let target_entity = tile_entity(world, target);
+            let battle = world.get::<TileWar>(target_entity).copied();
             assert_eq!(battle.is_some(), at_war);
             if at_war {
-                assert!(matches!(battle, Some(TileEvent::War { i: 7, .. })));
+                assert!(matches!(battle, Some(TileWar { i: 7, .. })));
             }
         }
     }

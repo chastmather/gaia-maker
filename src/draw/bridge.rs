@@ -1,11 +1,11 @@
-//! Temporary adapter for the legacy `Planet` resource.
-//!
-//! Keep all presentation reads of `Planet` here so this adapter can be removed
-//! when simulation storage is migrated. Consumers only need tile components
-//! and `SeaLevel`; inserting a tile drives its attached visual observers.
+//! Retained tile view construction from the canonical tile entity index.
 
 use super::{PlanetView, TerrainNeighborhood, TilePosition, convert::TileWorld};
-use crate::{GameState, GameSystemSet, planet::Planet, screen::InScreenTileRange};
+use crate::{
+    GameState, GameSystemSet,
+    planet::{Planet, Tile, TileEntities},
+    screen::InScreenTileRange,
+};
 use bevy::{ecs::schedule::SystemCondition, prelude::*};
 use geom::{Coords, CyclicMode, RectIter};
 
@@ -21,9 +21,13 @@ impl Plugin for PlanetBridgePlugin {
             .add_systems(
                 Update,
                 Self::request
-                    .run_if(in_state(GameState::InGame).and_then(
-                        resource_changed::<Planet>.or_eager(resource_changed::<InScreenTileRange>),
-                    ))
+                    .run_if(
+                        in_state(GameState::InGame).and_then(
+                            resource_changed::<Planet>
+                                .or_eager(resource_changed::<InScreenTileRange>)
+                                .or_eager(resource_changed::<TileEntities>),
+                        ),
+                    )
                     .in_set(PublishTiles)
                     .in_set(GameSystemSet::Draw),
             );
@@ -34,7 +38,6 @@ impl Plugin for PlanetBridgePlugin {
 struct PublishPlanet {
     #[event_target]
     entity: Entity,
-    refresh_tiles: bool,
 }
 
 impl PlanetBridgePlugin {
@@ -42,38 +45,29 @@ impl PlanetBridgePlugin {
         commands
             .entity(on.entity)
             .observe(Self::publish)
-            .trigger(|entity| PublishPlanet {
-                entity,
-                refresh_tiles: true,
-            });
+            .trigger(|entity| PublishPlanet { entity });
     }
 
-    fn request(
-        roots: Query<Entity, With<PlanetView>>,
-        planet: Res<Planet>,
-        mut commands: Commands,
-    ) {
+    fn request(roots: Query<Entity, With<PlanetView>>, mut commands: Commands) {
         for root in &roots {
-            commands.trigger(PublishPlanet {
-                entity: root,
-                refresh_tiles: planet.is_changed(),
-            });
+            commands.trigger(PublishPlanet { entity: root });
         }
     }
 
     fn publish(
         on: On<PublishPlanet>,
         planet: Res<Planet>,
-        roots: Query<(Option<&ViewArea>, Option<&Children>), With<PlanetView>>,
+        roots: Query<Option<&ViewArea>, With<PlanetView>>,
         range: Res<InScreenTileRange>,
-        tiles: Query<&TilePosition>,
+        index: Res<TileEntities>,
+        canonical_tiles: Query<&Tile>,
         mut commands: Commands,
     ) {
-        let Ok((previous, children)) = roots.get(on.entity) else {
+        let Ok(previous) = roots.get(on.entity) else {
             return;
         };
         // sea_level.set_if_neq(SeaLevel(planet.water.sea_level));
-        let size = planet.map.sides();
+        let size = planet.sides();
         if previous.is_some_and(|previous| previous.size != size) {
             commands.entity(on.entity).despawn_children();
         }
@@ -93,32 +87,21 @@ impl PlanetBridgePlugin {
             area.from.0 = area.from.0.min(range.from.0);
             area.to.0 = area.to.0.max(range.to.0);
         }
-        if previous == Some(&area) && !on.refresh_tiles {
+        if previous == Some(&area) {
             return;
         }
         // Preserve unwrapped positions for placement; only map lookup wraps.
-        let snapshot = |pos: Coords| {
-            CyclicMode::X.convert_coords(area.size, pos).map(|canonical| {
-                let neighborhood = TerrainNeighborhood(std::array::from_fn(|y| {
-                    std::array::from_fn(|x| {
-                        CyclicMode::X
-                            .convert_coords(area.size, canonical + (x as i32 - 2, y as i32 - 2))
-                            .map(|neighbor| planet.map[neighbor].biome)
-                    })
-                }));
-                (planet.map[canonical].clone(), neighborhood)
-            })
+        let neighborhood = |pos: Coords| {
+            let canonical = CyclicMode::X.convert_coords(area.size, pos)?;
+            Some(TerrainNeighborhood(std::array::from_fn(|y| {
+                std::array::from_fn(|x| {
+                    CyclicMode::X
+                        .convert_coords(area.size, canonical + (x as i32 - 2, y as i32 - 2))
+                        .and_then(|neighbor| index.entity(neighbor))
+                        .and_then(|entity| canonical_tiles.get(entity).ok().map(|tile| tile.biome))
+                })
+            })))
         };
-        if previous.is_some() && on.refresh_tiles {
-            for child in children.into_iter().flatten() {
-                let Ok(position) = tiles.get(*child) else {
-                    continue;
-                };
-                if let Some(snapshot) = snapshot(position.pos) {
-                    commands.entity(*child).insert(snapshot);
-                }
-            }
-        }
         if previous != Some(&area) {
             let columns = previous.map_or([(area.from.0, area.to.0), (1, 0)], |previous| {
                 [
@@ -135,9 +118,13 @@ impl PlanetBridgePlugin {
                         continue;
                     }
                     for pos in RectIter::new(Coords(from, 0), Coords(to, area.to.1)) {
-                        if let Some(snapshot) = snapshot(pos) {
+                        if let Some(neighborhood) = neighborhood(pos) {
                             let canonical = CyclicMode::X.convert_coords(size, pos).unwrap();
-                            parent.spawn((TilePosition { pos, canonical }, pos.origin(), snapshot));
+                            parent.spawn((
+                                TilePosition { pos, canonical },
+                                pos.origin(),
+                                neighborhood,
+                            ));
                         }
                     }
                 }

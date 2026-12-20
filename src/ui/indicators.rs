@@ -7,7 +7,8 @@ use crate::{
     config::Config,
     draw::{DrawMapLayer, Overlay},
     planet::{
-        Civs, Cost, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure, TileEvent,
+        Civs, Cost, EventsEnum, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure,
+        TileEventsView, Tiles,
     },
     screen::{CursorMode, OccupiedScreenSpace},
     text::WithUnitDisplay,
@@ -46,6 +47,8 @@ pub fn indicators(
     data: IndicatorData,
     diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
+    tiles: Tiles,
+    tile_events: TileEventsView,
 ) {
     let IndicatorData {
         planet,
@@ -84,6 +87,8 @@ pub fn indicators(
                 ui,
                 p,
                 &planet,
+                &tiles,
+                &tile_events,
                 &textures,
                 &mut selected,
                 &mut se_player,
@@ -281,12 +286,14 @@ pub fn tile_info_indicators(
     ui: &mut egui::Ui,
     p: Coords,
     planet: &Planet,
+    tiles: &Tiles,
+    tile_events: &TileEventsView,
     textures: &UiTextures,
     selection: &mut OverlaySelection,
     se_player: &mut SoundEffectPlayer,
     civs: &Civs,
 ) {
-    let tile = &planet.map[p];
+    let tile = tiles.get(p);
     ui.horizontal(|ui| {
         if ui
             .radio_value(selection, OverlaySelection::Off, "")
@@ -320,7 +327,7 @@ pub fn tile_info_indicators(
         (
             DrawMapLayer::Height,
             "ui/icon-height",
-            format!("{:.0} m", planet.height_above_sea_level(p)),
+            format!("{:.0} m", planet.height_above_sea_level(tile)),
             "height",
         ),
         (
@@ -395,46 +402,46 @@ pub fn tile_info_indicators(
         ui.label(format!("{}: {}", t!("animal"), t!("animal", animal.id)));
     }
 
-    for tile_event in tile.tile_events.iter() {
+    for tile_event in tile_events.events(tiles.entity(p)) {
         match tile_event {
-            TileEvent::Fire => {
+            EventsEnum::Fire => {
                 ui.label(t!("fire"));
             }
-            TileEvent::BlackDust { .. } => {
+            EventsEnum::BlackDust { .. } => {
                 ui.label(t!("black-dust"));
             }
-            TileEvent::AerosolInjection { .. } => {
+            EventsEnum::AerosolInjection { .. } => {
                 ui.label(t!("aerosol-injection"));
             }
-            TileEvent::Plague { cured, .. } => {
-                if !*cured {
+            EventsEnum::Plague { cured, .. } => {
+                if !cured {
                     ui.label(t!("plague"));
                 }
             }
-            TileEvent::Vehicle { id, .. } => {
-                ui.label(format!("{} ({})", t!("vehicle"), civs.name(*id)));
+            EventsEnum::Vehicle { id, .. } => {
+                ui.label(format!("{} ({})", t!("vehicle"), civs.name(id)));
             }
-            TileEvent::Decadence { cured, .. } => {
-                if !*cured {
+            EventsEnum::Decadence { cured } => {
+                if !cured {
                     ui.label(t!("decadence"));
                 }
             }
-            TileEvent::War { .. } => {
+            EventsEnum::War { .. } => {
                 ui.label(t!("war"));
             }
-            TileEvent::NuclearExplosion { .. } => {
+            EventsEnum::NuclearExplosion { .. } => {
                 ui.label(t!("nuclear-explosion"));
             }
-            TileEvent::Troop { id, .. } => {
-                ui.label(format!("{} ({})", t!("troop"), civs.name(*id)));
+            EventsEnum::Troop { id, .. } => {
+                ui.label(format!("{} ({})", t!("troop"), civs.name(id)));
             }
-            TileEvent::Exodus { .. } => {
+            EventsEnum::Exodus { .. } => {
                 ui.label(t!("exodus"));
             }
-            TileEvent::VolcanicEruption { .. } => {
+            EventsEnum::VolcanicEruption { .. } => {
                 ui.label(t!("volcanic-eruption"));
             }
-            TileEvent::SolarRay { .. } => {
+            EventsEnum::SolarRay { .. } => {
                 ui.label(t!("solar-ray"));
             }
         }

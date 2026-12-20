@@ -6,6 +6,9 @@ pub fn advance_geological_event(
     mut planet: ResMut<Planet>,
     mut sim: ResMut<Sim>,
     params: Res<Params>,
+    mut tiles: Tiles,
+    mut volcanic: Query<&mut TileVolcanicEruption>,
+    mut commands: Commands,
 ) {
     let planet_relative_geo_power =
         planet.basics.geothermal_power / params.default_start_params.basics.geothermal_power;
@@ -13,33 +16,30 @@ pub fn advance_geological_event(
         * params.event.volcanic_eruption_prob.get())
     .clamp(0.0, 1.0);
     if sim.rng.random_bool(prob) {
-        let (w, h) = planet.map.sides();
+        let (w, h) = tiles.sides();
         let p = Coords::new(
             sim.rng.random_range(0..w) as i32,
             sim.rng.random_range(0..h) as i32,
         );
         let event = sim.volcanic_eruption_tile_event(&planet, &params, false);
-        planet.map[p].tile_events.insert(event);
+        commands.trigger(TileEvent {
+            entity: tiles.entity(p),
+            event,
+        });
     }
 
-    for p in planet.map.iter_idx() {
-        if let Some(TileEvent::VolcanicEruption {
-            remaining_cycles,
-            power,
-        }) = planet.map[p]
-            .tile_events
-            .find_mut(TileEventKind::VolcanicEruption)
-        {
-            *remaining_cycles -= 1;
+    for p in tiles.iter_idx() {
+        let entity = tiles.entity(p);
+        let Ok(mut event) = volcanic.get_mut(entity) else {
+            continue;
+        };
+        event.remaining_cycles -= 1;
 
-            if *remaining_cycles == 0 {
-                planet.map[p]
-                    .tile_events
-                    .remove(TileEventKind::VolcanicEruption);
-            } else {
-                let power = power.into();
-                planet.process_each_volcanic_eruption_event(&mut sim, &params, p, power);
-            }
+        if event.remaining_cycles == 0 {
+            commands.entity(entity).remove::<TileVolcanicEruption>();
+        } else {
+            let power = Power(event.power);
+            planet.process_each_volcanic_eruption_event(&mut sim, &params, &mut tiles, p, power);
         }
     }
 }
@@ -49,14 +49,18 @@ impl Planet {
         &mut self,
         sim: &mut Sim,
         params: &Params,
+        tiles: &mut Tiles,
         p_center: Coords,
         power: Power,
     ) {
         let (mut o2, mut co2) = (0., 0.);
         for &d in [Coords(0, 0)].iter().chain(geom::CHEBYSHEV_DISTANCE_1_COORDS) {
             if let Some(p) = sim.convert_p_cyclic(p_center + d) {
-                let height_above_sea_level = self.height_above_sea_level(p);
-                let tile = &mut self.map[p];
+                let height_above_sea_level = {
+                    let tile = tiles.get(p);
+                    tile.height - self.water.sea_level
+                };
+                let mut tile = tiles.get_mut(p);
 
                 tile.structure = None;
                 tile.animal = [None; AnimalSize::LEN];
@@ -93,12 +97,6 @@ impl Planet {
 
 #[derive(From, Clone, Copy, Debug)]
 struct Power(f32);
-
-impl From<&mut f32> for Power {
-    fn from(value: &mut f32) -> Self {
-        Self(*value)
-    }
-}
 
 impl Power {
     fn carbon_release(self, params: &Params) -> f32 {
@@ -142,7 +140,7 @@ impl Sim {
         planet: &Planet,
         params: &Params,
         artificial: bool,
-    ) -> TileEvent {
+    ) -> EventsEnum {
         let planet_relative_geo_power =
             planet.basics.geothermal_power / params.default_start_params.basics.geothermal_power;
         let power_range = if artificial {
@@ -154,7 +152,7 @@ impl Sim {
         let cycles_range = params.event.volcanic_eruption_cycles;
         let remaining_cycles = self.rng.sample(cycles_range);
 
-        TileEvent::VolcanicEruption {
+        EventsEnum::VolcanicEruption {
             remaining_cycles,
             power,
         }

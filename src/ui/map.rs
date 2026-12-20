@@ -6,7 +6,7 @@ use strum::EnumCount;
 use bevy::prelude::*;
 use bevy_egui::egui::{ColorImage, ImageData, epaint};
 use bevy_egui::{EguiContext, EguiContexts, egui};
-use geom::RectIter;
+use geom::{Coords, RectIter};
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState};
@@ -181,7 +181,7 @@ pub fn map_window(
                     let pos = pos - response.rect.min;
                     let pos = Vec2::new(
                         pos.x / m as f32 * TILE_SIZE,
-                        (planet.map.sides().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
+                        (planet.sides().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
                     );
                     cmd.trigger(Centering::new(pos));
                 }
@@ -275,15 +275,17 @@ impl FromWorld for MapImage {
         let params = world.resource::<Params>();
         let map_layer = world.resource::<MapLayer>();
         let color_materials = world.resource::<ColorMaterials>();
+        let index = world.resource::<TileEntities>();
         let m = 3;
 
-        let (w, h) = planet.map.sides();
+        let (w, h) = planet.sides();
 
         let pixels = RectIter::new((0, 0), (w * m - 1, h * m - 1))
             .map(|coords| {
                 let x = coords.0 / m as i32;
                 let y = h as i32 - 1 - coords.1 / m as i32;
-                let tile = &planet.map[(x, y)];
+                let entity = index.entity(Coords(x, y)).expect("missing tile entity");
+                let tile = world.get::<Tile>(entity).expect("missing tile component");
 
                 let color = match *map_layer {
                     MapLayer::Biome => params.biomes[&tile.biome].color,

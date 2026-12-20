@@ -32,6 +32,8 @@ pub fn debug_tools_window(
     inspected: Res<InspectedTile>,
     mut current_panel: Local<Panel>,
     mut map_panel: Local<MapPanel>,
+    mut tiles: Tiles,
+    mut commands: Commands,
 ) {
     if !wos.debug_tools {
         return;
@@ -67,11 +69,13 @@ pub fn debug_tools_window(
             ui.separator();
 
             match *current_panel {
-                Panel::TileInfo => info_ui(ui, &planet, &sim, &cache, p),
+                Panel::TileInfo => info_ui(ui, &tiles, &sim, &cache, p),
                 Panel::Sim => sim_ui(ui, &mut res),
                 Panel::Map => map_panel.ui(
                     ui,
                     &mut planet,
+                    &mut tiles,
+                    &mut commands,
                     cursor_mode,
                     &params,
                     &mut civs,
@@ -87,8 +91,14 @@ pub fn debug_tools_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, cache: &CycleCache, p: Coords) {
-    let tile_debug_info = crate::planet::debug::tile_debug_info(planet, sim, cache, p);
+fn info_ui(
+    ui: &mut egui::Ui,
+    tiles: &Tiles,
+    sim: &Sim,
+    cache: &CycleCache,
+    p: Coords,
+) {
+    let tile_debug_info = crate::planet::debug::tile_debug_info(tiles, sim, cache, p);
     let tile_logs = crate::planet::debug::tile_logs();
 
     egui::Grid::new("tile_info_grid").striped(true).show(ui, |ui| {
@@ -127,6 +137,8 @@ impl MapPanel {
         &mut self,
         ui: &mut egui::Ui,
         planet: &mut Planet,
+        tiles: &mut Tiles,
+        commands: &mut Commands,
         mut cursor_mode: ResMut<NextState<CursorMode>>,
         params: &Params,
         civs: &mut Civs,
@@ -208,16 +220,16 @@ impl MapPanel {
         ui.separator();
 
         if ui.button("delete all civilization").clicked() {
-            planet.delete_civilization(civs, events);
+            planet.delete_civilization(tiles, civs, events, commands);
         }
 
         if ui.button("delete all animals").clicked() {
-            planet.delete_animals();
+            planet.delete_animals(tiles);
         }
 
         ui.separator();
         if ui.button("copy height map").clicked() {
-            let s = planet.height_map_as_string();
+            let s = planet.height_map_as_string(tiles);
             ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(s)));
         }
     }

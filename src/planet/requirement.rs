@@ -35,11 +35,10 @@ pub enum Requirement {
 }
 
 impl Requirement {
-    pub fn check(&self, planet: &Planet, civs: &Civs) -> bool {
+    pub fn check(&self, planet: &Planet, tiles: &Tiles, civs: &Civs) -> bool {
         match self {
             Self::StructureBuilt { kind, n } => {
-                planet
-                    .map
+                tiles
                     .iter()
                     .filter(|tile| {
                         tile.structure.as_ref().map(|structure| structure.kind()) == Some(*kind)
@@ -49,27 +48,20 @@ impl Requirement {
             }
             Self::SpaceBuildingBuilt { kind, n } => planet.space_building(*kind).n >= *n,
             Self::BiomeTiles { biomes, n } => {
-                planet
-                    .map
-                    .iter()
-                    .filter(|tile| biomes.contains(&tile.biome))
-                    .count()
-                    >= *n
+                tiles.iter().filter(|tile| biomes.contains(&tile.biome)).count() >= *n
             }
             Self::PartialPressureHigherThan { kind, value } => {
                 planet.atmo.partial_pressure(*kind) >= *value
             }
             Self::AnimalTiles { n } => {
-                planet
-                    .map
+                tiles
                     .iter()
                     .filter(|tile| tile.animal.iter().any(|animal| animal.is_some()))
                     .count()
                     >= *n
             }
             Self::Settlements { n, animal_id } => {
-                planet
-                    .map
+                tiles
                     .iter()
                     .filter(|tile| {
                         if let Some(Structure::Settlement(settlement)) = tile.structure {

@@ -81,7 +81,7 @@ impl ColorMaterials {
         match kind {
             DrawMapLayer::AirTemperature => self.air_temp_color(tile),
             DrawMapLayer::Rainfall => self.rainfall_color(tile),
-            //            DrawMapLayer::Height => self.height_color(tile, sea_level),
+            DrawMapLayer::Height => self.height_color(tile),
             DrawMapLayer::Fertility => self.fertility_color(tile),
             DrawMapLayer::Biomass => self.biomass_color(tile),
             DrawMapLayer::BuriedCarbon => self.carbon_color(tile, params),

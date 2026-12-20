@@ -26,13 +26,14 @@ pub fn to_vec(
     res: &Resources,
     civs: &Civs,
     events: &Events,
+    map: &PlanetMap<Tile>,
 ) -> Result<Vec<u8>, rmp_serde::encode::Error> {
     rmp_serde::to_vec(&(
         &planet.cycles,
         &planet.basics,
         &planet.state,
         res,
-        &planet.map,
+        map,
         &planet.atmo,
         &planet.water,
         &planet.space_buildings,
@@ -43,23 +44,25 @@ pub fn to_vec(
     ))
 }
 
-/// Decode the legacy save record into its runtime resources.
+/// Decode the legacy save record into its runtime resources and tile map.
 pub fn from_slice(
     bytes: &[u8],
-) -> Result<(Planet, Resources, Civs, Events), rmp_serde::decode::Error> {
+) -> Result<(Planet, PlanetMap<Tile>, Resources, Civs, Events), rmp_serde::decode::Error> {
     let saved: SavedPlanet = rmp_serde::from_slice(bytes)?;
+    let size = saved.map.sides();
     Ok((
         Planet {
             cycles: saved.cycles,
+            size,
             basics: saved.basics,
             state: saved.state,
-            map: saved.map,
             atmo: saved.atmo,
             water: saved.water,
             space_buildings: saved.space_buildings,
             stat: saved.stat,
             reports: saved.reports,
         },
+        saved.map,
         saved.res,
         saved.civs,
         saved.events,
@@ -81,9 +84,9 @@ mod tests {
             }
             let bytes = std::fs::read(path).unwrap();
             let legacy: SavedPlanet = rmp_serde::from_slice(&bytes).unwrap();
-            let (planet, res, civs, events) = from_slice(&bytes).unwrap();
-            assert!(!planet.map.is_empty());
-            let encoded = to_vec(&planet, &res, &civs, &events).unwrap();
+            let (planet, map, res, civs, events) = from_slice(&bytes).unwrap();
+            assert!(!map.is_empty());
+            let encoded = to_vec(&planet, &res, &civs, &events, &map).unwrap();
             let restored: SavedPlanet = rmp_serde::from_slice(&encoded).unwrap();
             assert_eq!(
                 serde_json::to_value(legacy).unwrap(),
@@ -96,10 +99,10 @@ mod tests {
     #[test]
     fn populated_legacy_records_restore_resource_identity_and_event_progress() {
         let params = test_params();
-        let (mut planet, res, _, _) = Planet::new(&params.default_start_params, &params);
+        let (planet, mut map, res, _, _) = Planet::new(&params.default_start_params, &params);
         let id = AnimalId::from("fox").unwrap();
         let p = Coords(2, 3);
-        planet.map[p].structure = Some(Structure::Settlement(Settlement {
+        map[p].structure = Some(Structure::Settlement(Settlement {
             id,
             age: Age::Iron,
             pop: 123.0.into(),
@@ -134,7 +137,7 @@ mod tests {
             &planet.basics,
             &planet.state,
             &res,
-            &planet.map,
+            &map,
             &planet.atmo,
             &planet.water,
             &planet.space_buildings,
@@ -144,7 +147,7 @@ mod tests {
             &planet.reports,
         ))
         .unwrap();
-        let (planet, res, civs, events) = from_slice(&bytes).unwrap();
+        let (planet, map, res, civs, events) = from_slice(&bytes).unwrap();
         assert_eq!(civs.len(), 1);
         assert_eq!(civs[0].id, id);
         assert_eq!(civs[0].name.as_deref(), Some("Foxes"));
@@ -154,12 +157,12 @@ mod tests {
             matches!(events[0].event, PlanetEvent::Decadence(DecadenceEvent { remaining_cycles: 17, start_pos, .. }) if start_pos == p)
         );
         assert!(matches!(
-            planet.map[p].structure,
+            map[p].structure,
             Some(Structure::Settlement(Settlement {
                 state: SettlementState::Declining,
                 ..
             }))
         ));
-        assert_eq!(to_vec(&planet, &res, &civs, &events).unwrap(), bytes);
+        assert_eq!(to_vec(&planet, &res, &civs, &events, &map).unwrap(), bytes);
     }
 }

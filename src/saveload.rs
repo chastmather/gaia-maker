@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     config::Config,
-    planet::{Civs, Events, Planet, Resources, save},
+    planet::{Civs, Events, Planet, PlanetMap, Resources, Tile, save},
     tutorial::TutorialState,
 };
 
@@ -63,10 +63,11 @@ pub fn save_to(
     res: &Resources,
     civs: &Civs,
     events: &Events,
+    map: &PlanetMap<Tile>,
     save_state: &mut SaveState,
     auto: bool,
 ) -> Result<(String, usize)> {
-    let planet_data = save::to_vec(planet, res, civs, events)?;
+    let planet_data = save::to_vec(planet, res, civs, events, map)?;
 
     let bytes = SaveFile::new(
         planet_data,
@@ -99,7 +100,10 @@ pub fn load_from(
     save_state: &SaveState,
     auto: bool,
     n: usize,
-) -> Result<((Planet, Resources, Civs, Events), SaveFileMetadata)> {
+) -> Result<(
+    (Planet, PlanetMap<Tile>, Resources, Civs, Events),
+    SaveFileMetadata,
+)> {
     let file_name = save_file_name(auto, n);
     let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
     let data = SaveFile::from_reader(reader, false)?;

@@ -1,4 +1,4 @@
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::{Commands, Query, Res, ResMut};
 
 use super::*;
 
@@ -10,6 +10,11 @@ pub fn sim_exodus(
     params: Res<Params>,
     mut civs: ResMut<Civs>,
     mut events: ResMut<Events>,
+    mut tiles: Tiles,
+    mut exodus: Query<&mut TileExodus>,
+    vehicles: Query<&TileVehicle>,
+    troops: Query<&TileTroop>,
+    mut commands: Commands,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -19,8 +24,8 @@ pub fn sim_exodus(
 
     let mut remaining_settlements = 0;
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = &tiles.get(p).structure else {
             continue;
         };
         if settlement.id != id {
@@ -28,29 +33,29 @@ pub fn sim_exodus(
         }
 
         remaining_settlements += 1;
+        let entity = tiles.entity(p);
 
-        if !planet.map[p].tile_events.contains(TileEventKind::Exodus)
-            && sim.rng.sample(params.event.settlement_exodus_prob)
-        {
-            planet.map[p].tile_events.insert(TileEvent::Exodus {
-                remaining_cycles: params.event.settlement_exodus_cycles,
+        if exodus.get(entity).is_err() && sim.rng.sample(params.event.settlement_exodus_prob) {
+            commands.trigger(TileEvent {
+                entity,
+                event: EventsEnum::Exodus {
+                    remaining_cycles: params.event.settlement_exodus_cycles,
+                },
             });
         }
 
-        if let Some(TileEvent::Exodus { remaining_cycles }) =
-            planet.map[p].tile_events.find_mut(TileEventKind::Exodus)
-        {
-            *remaining_cycles -= 1;
+        if let Ok(mut event) = exodus.get_mut(entity) {
+            event.remaining_cycles -= 1;
 
-            if *remaining_cycles == 0 {
-                planet.map[p].structure = None;
-                planet.map[p].tile_events.remove(TileEventKind::Exodus);
+            if event.remaining_cycles == 0 {
+                tiles.get_mut(p).structure = None;
+                commands.entity(entity).remove::<TileExodus>();
             }
         }
     }
 
     if remaining_settlements == 0 {
-        delete_civ(planet, id);
+        delete_civ(&mut tiles, id, &vehicles, &troops, &mut commands);
         planet.reports.append(
             planet.cycles,
             ReportContent::EventExodusCompleted {
@@ -69,6 +74,7 @@ pub fn cause_exodus(
     params: Res<Params>,
     civs: Res<Civs>,
     mut events: ResMut<Events>,
+    tiles: Tiles,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -93,7 +99,7 @@ pub fn cause_exodus(
 
     for civ in civs.iter() {
         let id = civ.id;
-        let Some(average) = tech_avg(&planet.map, id) else {
+        let Some(average) = tech_avg(&tiles, id) else {
             continue;
         };
 
@@ -132,8 +138,8 @@ pub fn cause_exodus(
     }
 }
 
-fn tech_avg(map: &PlanetMap<Tile>, id: AnimalId) -> Option<f32> {
-    let (sum, count) = map
+fn tech_avg(tiles: &Tiles, id: AnimalId) -> Option<f32> {
+    let (sum, count) = tiles
         .iter()
         .filter_map(|tile| match tile.structure {
             Some(Structure::Settlement(s)) if s.id == id => Some(s.tech_exp),
@@ -143,26 +149,26 @@ fn tech_avg(map: &PlanetMap<Tile>, id: AnimalId) -> Option<f32> {
     (count > 0).then(|| sum / count as f32)
 }
 
-pub fn delete_civ(planet: &mut Planet, civ_id: AnimalId) {
-    for p in planet.map.iter_idx() {
-        if let Some(Structure::Settlement(settlement)) = planet.map[p].structure
+pub fn delete_civ(
+    tiles: &mut Tiles,
+    civ_id: AnimalId,
+    vehicles: &Query<&TileVehicle>,
+    troops: &Query<&TileTroop>,
+    commands: &mut Commands,
+) {
+    for p in tiles.iter_idx() {
+        let entity = tiles.entity(p);
+        if let Some(Structure::Settlement(settlement)) = tiles.get(p).structure
             && settlement.id == civ_id
         {
-            planet.map[p].structure = None;
+            tiles.get_mut(p).structure = None;
         }
 
-        planet.map[p].tile_events.retain(|tile_event| {
-            if let TileEvent::Vehicle { id, .. } = tile_event
-                && *id == civ_id
-            {
-                return false;
-            }
-            if let TileEvent::Troop { id, .. } = tile_event
-                && *id == civ_id
-            {
-                return false;
-            }
-            true
-        });
+        if vehicles.get(entity).is_ok_and(|vehicle| vehicle.id == civ_id) {
+            commands.entity(entity).remove::<TileVehicle>();
+        }
+        if troops.get(entity).is_ok_and(|troop| troop.id == civ_id) {
+            commands.entity(entity).remove::<TileTroop>();
+        }
     }
 }

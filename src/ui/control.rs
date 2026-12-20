@@ -6,7 +6,7 @@ use crate::{
     audio::SoundEffectPlayer,
     planet::{
         AnimalId, BuildingControlValue, Civs, Params, Planet, PlanetRefresh, Requirement,
-        SpaceBuilding, StructureKind,
+        SpaceBuilding, StructureKind, Tiles,
     },
     screen::OccupiedScreenSpace,
 };
@@ -34,6 +34,7 @@ pub fn control_window(
     mut current_civ_id: Local<Option<AnimalId>>,
     mut se_player: SoundEffectPlayer,
     mut civs: ResMut<Civs>,
+    tiles: Tiles,
 ) {
     if !wos.control {
         return;
@@ -79,6 +80,7 @@ pub fn control_window(
                         &mut se_player,
                         &mut commands,
                         &civs,
+                        &tiles,
                     ),
                     Panel::Civilization => civ_control(
                         ui,
@@ -103,6 +105,7 @@ fn planet_control(
     se_player: &mut SoundEffectPlayer,
     commands: &mut Commands,
     civs: &Civs,
+    tiles: &Tiles,
 ) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.spacing_mut().slider_width = SLIDER_WIDTH;
@@ -141,7 +144,7 @@ fn planet_control(
         kind: StructureKind::FertilizationPlant,
         n: 1,
     };
-    if requirement.check(planet, civs) {
+    if requirement.check(planet, tiles, civs) {
         if ui
             .add(egui::Slider::new(planet.forest_mut(), 0..=100).suffix("%"))
             .changed()

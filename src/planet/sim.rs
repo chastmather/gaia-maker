@@ -69,22 +69,12 @@ pub struct Sim {
 }
 
 impl Sim {
-    pub fn new(planet: &Planet, params: &Params) -> Self {
-        let size = planet.map.sides();
+    fn with_size(planet: &Planet, size: (usize, usize), params: &Params) -> Self {
         let n_tiles = size.0 * size.1;
-        let map_iter_idx = planet.map.iter_idx();
         let tile_area = 4.0 * PI * planet.basics.radius * planet.basics.radius
             / (size.0 as f32 * size.1 as f32);
         let planet_area_factor =
             (planet.basics.radius / params.default_start_params.basics.radius).powi(2);
-
-        let mut atemp = Array2d::new(size.0, size.1, 0.0);
-        let mut vapor = Array2d::new(size.0, size.1, 0.0);
-
-        for p in map_iter_idx {
-            atemp[p] = planet.map[p].temp;
-            vapor[p] = planet.map[p].vapor;
-        }
 
         let mut rng = misc::get_rng();
         let seed: u64 = rng.random();
@@ -100,13 +90,13 @@ impl Sim {
             geothermal_power_per_tile: planet.basics.geothermal_power / n_tiles as f32,
             insolation: Array2d::new(size.0, size.1, 0.0),
             solar_constant_before: 0.0,
-            atemp,
+            atemp: Array2d::new(size.0, size.1, 0.0),
             atemp_new: Array2d::new(size.0, size.1, 0.0),
             atmo_heat_cap: Array2d::new(size.0, size.1, 0.0),
             stemp: Array2d::new(size.0, size.1, 0.0),
             sea_heat_cap: Array2d::new(size.0, size.1, 0.0),
             albedo: Array2d::new(size.0, size.1, 0.0),
-            vapor,
+            vapor: Array2d::new(size.0, size.1, 0.0),
             vapor_new: Array2d::new(size.0, size.1, 0.0),
             humidity: Array2d::new(size.0, size.1, 0.0),
             fertility_value_and_effect: Array2d::new(size.0, size.1, (0.0, 0.0)),
@@ -118,6 +108,27 @@ impl Sim {
             new_achievements: FnvHashSet::default(),
             animal_evolution_table: AnimalEvolutionTable::new(params),
         }
+    }
+
+    pub fn new_from_map(planet: &Planet, map: &PlanetMap<Tile>, params: &Params) -> Self {
+        let size = map.sides();
+        let mut sim = Self::with_size(planet, size, params);
+        for (p, tile) in map.iter_with_idx() {
+            sim.atemp[p] = tile.temp;
+            sim.vapor[p] = tile.vapor;
+        }
+        sim
+    }
+
+    pub fn new_with_tiles(planet: &Planet, tiles: &Tiles, params: &Params) -> Self {
+        let size = tiles.sides();
+        let mut sim = Self::with_size(planet, size, params);
+        for p in tiles.iter_idx() {
+            let tile = tiles.get(p);
+            sim.atemp[p] = tile.temp;
+            sim.vapor[p] = tile.vapor;
+        }
+        sim
     }
 
     /// Return the factor to calculate tile biomass [Mt] from density.
@@ -159,7 +170,7 @@ pub struct CycleCache {
 
 impl CycleCache {
     pub fn new(planet: &Planet) -> Self {
-        let size = planet.map.sides();
+        let size = planet.sides();
         Self {
             domain: Array2d::new(size.0, size.1, None),
             settlement_cr: Array2d::new(size.0, size.1, 0.0).into(),
@@ -176,7 +187,7 @@ pub struct CoordsConverter((usize, usize));
 
 impl CoordsConverter {
     pub fn new(planet: &Planet) -> Self {
-        Self(planet.map.sides())
+        Self(planet.sides())
     }
 
     pub fn conv(&self, p: Coords) -> Option<Coords> {

@@ -5,7 +5,7 @@ use super::{Dialog, OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
     manage_planet::ManagePlanetError,
-    planet::{Params, Planet, PlanetRefresh, Resources},
+    planet::{Params, Planet, PlanetRefresh, Resources, Tiles},
 };
 
 pub fn dialogs(
@@ -18,6 +18,7 @@ pub fn dialogs(
     mut civs: ResMut<crate::planet::Civs>,
     params: Res<Params>,
     mut se_player: SoundEffectPlayer,
+    mut tiles: Tiles,
 ) {
     let Some(dialog) = wos.dialogs.last() else {
         return;
@@ -35,7 +36,7 @@ pub fn dialogs(
             ui.label(t!("animal", id));
             ui.separator();
             if ui.button(t!("ok")).clicked() {
-                planet.civilize_animal(*p, *id, &params, &mut res, &mut civs);
+                planet.civilize_animal(&mut tiles, *p, *id, &params, &mut res, &mut civs);
                 commands.run_schedule(PlanetRefresh);
                 close = true;
                 se_player.play_with_priority("civilize", true);

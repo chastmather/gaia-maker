@@ -58,11 +58,12 @@ impl CursorAction {
         mut civs: ResMut<Civs>,
         mut events: ResMut<Events>,
         mut commands: Commands,
+        mut tiles: Tiles,
     ) {
         let p = on.p;
         if *state != GameState::InGame
             || matches!(**mode, CursorMode::Normal)
-            || !planet.map.in_range(p)
+            || !tiles.in_range(p)
             || !wos.dialogs.is_empty()
             || wos.save
             || wos.load
@@ -72,7 +73,7 @@ impl CursorAction {
         match **mode {
             CursorMode::Normal => unreachable!(),
             CursorMode::Demolition => {
-                if !planet.demolition(p) {
+                if !planet.demolition(&mut tiles, p) {
                     return;
                 }
                 sound.play("demolish");
@@ -81,14 +82,15 @@ impl CursorAction {
                 if res.gene_point < params.event.civilize_cost {
                     return;
                 }
-                let Some(id) = planet.get_civilizable_animal(p, &params) else {
+                let Some(id) = planet.get_civilizable_animal(&tiles, p, &params) else {
                     return;
                 };
                 if civs.iter().any(|c| c.id == id) {
-                    if !planet.placeable(p) {
+                    if !planet.placeable(&tiles, p) {
                         return;
                     }
                     planet.place_settlement(
+                        &mut tiles,
                         p,
                         Settlement {
                             id,
@@ -109,15 +111,24 @@ impl CursorAction {
             }
             CursorMode::Build(kind) => {
                 if params.structures[&kind].building.buildable(&res).is_break()
-                    || !planet.placeable(p)
+                    || !planet.placeable(&tiles, p)
                 {
                     return;
                 }
-                planet.place(p, new_structure(kind), &params, &mut res);
+                planet.place(&mut tiles, p, new_structure(kind), &params, &mut res);
                 sound.play("build");
             }
             CursorMode::TileEvent(kind) => {
-                if !planet.cause_tile_event(p, kind, &mut sim, &params, &mut res, &mut events) {
+                if !planet.cause_tile_event(
+                    &tiles,
+                    p,
+                    kind,
+                    &mut sim,
+                    &params,
+                    &mut res,
+                    &mut events,
+                    &mut commands,
+                ) {
                     return;
                 }
                 let name = match kind {
@@ -134,19 +145,22 @@ impl CursorAction {
                 }
             }
             CursorMode::SpawnAnimal(id) => {
-                if !planet.animal_spawnable(p, id, &params, &res) {
+                if !planet.animal_spawnable(&tiles, p, id, &params, &res) {
                     return;
                 }
-                planet.spawn_animal(p, id, &params, &mut res);
+                planet.spawn_animal(&mut tiles, p, id, &params, &mut res);
                 sound.play("spawn-animal");
             }
-            CursorMode::EditBiome(biome) => planet.edit_biome(p, biome),
-            CursorMode::ChangeHeight(value) => planet.change_height(p, value as i32, &mut sim, &params),
+            CursorMode::EditBiome(biome) => planet.edit_biome(&mut tiles, p, biome),
+            CursorMode::ChangeHeight(value) => {
+                planet.change_height(&mut tiles, p, value as i32, &mut sim, &params)
+            }
             CursorMode::PlaceSettlement(id, age) => {
-                if !planet.placeable(p) {
+                if !planet.placeable(&tiles, p) {
                     return;
                 }
                 planet.place_settlement(
+                    &mut tiles,
                     p,
                     Settlement {
                         id,
@@ -158,14 +172,20 @@ impl CursorAction {
                 );
             }
             CursorMode::CauseEvent(kind) => match kind {
-                CauseEventKind::Decadence => {
-                    planet.cause_decadence(p, &mut sim, &params, &mut events, &civs)
-                }
+                CauseEventKind::Decadence => planet.cause_decadence(
+                    &tiles,
+                    p,
+                    &mut sim,
+                    &params,
+                    &mut events,
+                    &civs,
+                    &mut commands,
+                ),
                 CauseEventKind::CivilWar => {
-                    planet.cause_civil_war(p, &mut sim, &params, &mut events)
+                    planet.cause_civil_war(&tiles, p, &mut sim, &params, &mut events, &mut commands)
                 }
                 CauseEventKind::NuclearExplsion => {
-                    planet.cause_nuclear_explosion(p, &mut sim, &params)
+                    planet.cause_nuclear_explosion(&tiles, p, &mut sim, &params, &mut commands)
                 }
             },
         }

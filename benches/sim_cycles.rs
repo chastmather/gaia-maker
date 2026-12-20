@@ -48,16 +48,21 @@ use rand::{SeedableRng, rngs::SmallRng};
 /// Seed for the simulation RNG. Fixed so fixture runs are reproducible.
 const SIM_SEED: u64 = 0x5EED_C0DE;
 
-fn build_app(params: &Params, template: &(Planet, Resources, Civs, Events)) -> App {
-    let (planet, res, civs, events) = template.clone();
+fn build_app(
+    params: &Params,
+    template: &(Planet, PlanetMap<Tile>, Resources, Civs, Events),
+) -> App {
+    let (planet, map, res, civs, events) = template.clone();
 
-    let mut sim = Sim::new(&planet, params);
+    let mut sim = Sim::new_from_map(&planet, &map, params);
     sim.rng = SmallRng::seed_from_u64(SIM_SEED);
     sim.seed = SIM_SEED;
     let cache = CycleCache::new(&planet);
 
     let mut app = App::new();
-    app.add_plugins(SimulationPlugin)
+    app.add_plugins(SimulationPlugin);
+    let tiles = TileEntities::spawn_in_world(app.world_mut(), &map);
+    app.insert_resource(tiles)
         .insert_resource(planet)
         .insert_resource(res)
         .insert_resource(civs)
@@ -68,7 +73,7 @@ fn build_app(params: &Params, template: &(Planet, Resources, Civs, Events)) -> A
     app
 }
 
-fn load_fixtures() -> Vec<(String, (Planet, Resources, Civs, Events))> {
+fn load_fixtures() -> Vec<(String, (Planet, PlanetMap<Tile>, Resources, Civs, Events))> {
     let entries = std::fs::read_dir("benches/fixtures").expect(
         "benches/fixtures not found: run `cargo run --example generate_bench_fixtures` from the package root",
     );
@@ -103,7 +108,7 @@ fn bench_planet_cycles(c: &mut Criterion) {
     group.measurement_time(Duration::from_secs(5));
 
     for (id, mut template) in fixtures {
-        let placed = common::place_settlements(&mut template.0, &mut template.2, &params);
+        let placed = common::place_settlements(&mut template.1, &mut template.3, &params);
         println!("fixture {id}: {placed} settlements");
 
         group.bench_function(&id, |b| {

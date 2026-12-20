@@ -1,6 +1,6 @@
 use bevy::{
     ecs::resource::Resource,
-    prelude::{Res, ResMut},
+    prelude::{Commands, Res, ResMut},
 };
 use std::sync::OnceLock;
 
@@ -24,6 +24,8 @@ pub fn advance_settlements(
     params: Res<Params>,
     mut civs: ResMut<Civs>,
     events: Res<Events>,
+    mut tiles: Tiles,
+    tile_events: TileEventsView,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -31,8 +33,8 @@ pub fn advance_settlements(
     let params = &*params;
     let civs = &mut *civs;
     let exodus_civ_id = events.find_exodus();
-    for pos in planet.map.iter_idx() {
-        let Some(Structure::Settlement(mut settlement)) = planet.map[pos].structure else {
+    for pos in tiles.iter_idx() {
+        let Some(Structure::Settlement(mut settlement)) = tiles.get(pos).structure else {
             continue;
         };
         let animal_id = settlement.id;
@@ -40,14 +42,14 @@ pub fn advance_settlements(
         let cr = cache.settlement_cr[pos];
 
         // Delete settlement if the biome is unhabitable for the animal
-        if !animal_attr.habitat.match_biome(planet.map[pos].biome) {
-            planet.map[pos].structure = None;
+        if !animal_attr.habitat.match_biome(tiles.get(pos).biome) {
+            tiles.get_mut(pos).structure = None;
             continue;
         }
 
         // Energy
         super::civ_energy::process_settlement_energy(
-            planet,
+            &tiles,
             sim,
             cache,
             pos,
@@ -69,7 +71,7 @@ pub fn advance_settlements(
         settlement.since_state_changed = settlement.since_state_changed.saturating_add(1);
         if settlement.since_state_changed % SETTLEMENT_STATE_UPDATE_INTERVAL_CYCLES == 0 {
             update_state(
-                planet,
+                &tiles,
                 sim,
                 &*cache,
                 pos,
@@ -84,23 +86,34 @@ pub fn advance_settlements(
             tech_exp(&mut settlement, planet, pos, params, civs);
         }
 
-        settlement.grow(planet, sim, params, animal_attr, pos, civs);
+        settlement.grow(
+            planet,
+            &tiles,
+            &tile_events,
+            sim,
+            params,
+            animal_attr,
+            pos,
+            civs,
+        );
 
         // Settlement extinction
         if settlement.pop
             < params.sim.settlement_init_pop[settlement.age]
                 * params.sim.settlement_extinction_threshold
         {
-            planet.map[pos].structure = None;
+            tiles.get_mut(pos).structure = None;
             continue;
         } else {
-            planet.map[pos].structure = Some(Structure::Settlement(settlement));
+            tiles.get_mut(pos).structure = Some(Structure::Settlement(settlement));
         };
 
         // Settlement spreading
         if planet.cycles % params.sim.settlement_spread_interval_cycles == 0 {
             spread_settlement(
                 planet,
+                &mut tiles,
+                &tile_events,
                 sim,
                 &*cache,
                 pos,
@@ -158,6 +171,8 @@ impl Settlement {
     fn grow(
         &mut self,
         planet: &Planet,
+        tiles: &Tiles,
+        tile_events: &TileEventsView,
         sim: &mut Sim,
         params: &Params,
         animal_attr: &AnimalAttr,
@@ -166,8 +181,14 @@ impl Settlement {
     ) {
         // Pop growth & decline
         let civ_temp_bonus = params.sim.civ_temp_bonus[self.age];
-        let cap_animal =
-            super::animal::calc_cap_by_atmo_temp(planet, p, animal_attr, params, civ_temp_bonus);
+        let cap_animal = super::animal::calc_cap_by_atmo_temp(
+            planet,
+            tiles,
+            p,
+            animal_attr,
+            params,
+            civ_temp_bonus,
+        );
         let cap = params.sim.settlement_max_pop[self.age] * sim.planet_area_factor * cap_animal;
         let cap = match self.state {
             SettlementState::Growing => cap,
@@ -183,7 +204,7 @@ impl Settlement {
         let dn = params.sim.base_pop_growth_speed * f32::from(self.pop) * (1.0 - self.pop / cap);
 
         let dn = if dn > 0.0 {
-            if !planet.map[p].tile_events.has_blocker() {
+            if !tile_events.has_blocker(tiles.entity(p)) {
                 let control = civs
                     .iter()
                     .find(|c| c.id == self.id)
@@ -201,7 +222,7 @@ impl Settlement {
 }
 
 fn update_state(
-    planet: &Planet,
+    tiles: &Tiles,
     sim: &mut Sim,
     cache: &CycleCache,
     p: Coords,
@@ -212,7 +233,7 @@ fn update_state(
     let density_to_mass = sim.biomass_density_to_mass();
     if settlement.state != SettlementState::Deserted
         && (settlement.biomass_consumption
-            > planet.map[p].biomass
+            > tiles.get(p).biomass
                 * density_to_mass
                 * params.sim.settlement_deserted_by_biomass_factor
             || cache.energy_eff[p] < params.sim.energy_efficiency_required[settlement.age])
@@ -258,7 +279,9 @@ fn update_state(
 }
 
 fn spread_settlement(
-    planet: &mut Planet,
+    planet: &Planet,
+    tiles: &mut Tiles,
+    tile_events: &TileEventsView,
     sim: &mut Sim,
     cache: &CycleCache,
     p: Coords,
@@ -284,14 +307,15 @@ fn spread_settlement(
         let Some(q) = sim.convert_p_cyclic(p + *d) else {
             continue;
         };
-        if !animal_attr.habitat.match_biome(planet.map[q].biome)
-            || planet.map[q].tile_events.has_blocker()
+        if !animal_attr.habitat.match_biome(tiles.get(q).biome)
+            || tile_events.has_blocker(tiles.entity(q))
         {
             continue;
         }
-        if planet.map[q].structure.is_none() {
+        if tiles.get(q).structure.is_none() {
             let cap_animal = super::animal::calc_cap_by_atmo_temp(
                 planet,
+                tiles,
                 p,
                 animal_attr,
                 params,
@@ -299,12 +323,12 @@ fn spread_settlement(
             );
             if cache.settlement_cr[q]
                 < params.sim.base_settlement_spreading_threshold
-                    * (planet.map[q].fertility / 100.0)
+                    * (tiles.get(q).fertility / 100.0)
                     * cap_animal
             {
                 target_tiles.push(q);
             }
-        } else if let Some(Structure::Settlement(s)) = &mut planet.map[q].structure
+        } else if let Some(Structure::Settlement(s)) = &mut tiles.get_mut(q).structure
             && s.age < settlement.age
             && s.id == settlement.id
             && sim.rng.sample(params.sim.technology_propagation_prob)
@@ -314,14 +338,12 @@ fn spread_settlement(
         }
     }
     if let Some(p_target) = target_tiles.choose(&mut sim.rng) {
-        planet.map[*p_target].structure = Some(Structure::Settlement(Settlement {
+        tiles.get_mut(*p_target).structure = Some(Structure::Settlement(Settlement {
             pop: params.sim.settlement_init_pop[settlement.age],
             ..*settlement
         }));
     }
 }
-
-impl TileEvents {}
 
 fn tech_exp(
     settlement: &mut Settlement,
@@ -391,18 +413,19 @@ pub fn no_exodus(events: Res<Events>) -> bool {
 }
 
 pub fn spawn_vehicles(
-    mut planet: ResMut<Planet>,
     mut sim: ResMut<Sim>,
     params: Res<Params>,
     events: Res<Events>,
+    tiles: Tiles,
+    tile_events: TileEventsView,
+    mut commands: Commands,
 ) {
-    let planet = &mut *planet;
     let sim = &mut *sim;
     let params = &*params;
     let exodus_civ_id = events.find_exodus();
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = tiles.get(p).structure else {
             continue;
         };
 
@@ -417,7 +440,7 @@ pub fn spawn_vehicles(
                 continue;
             };
 
-            if planet.map[p_adj].tile_events.contains(TileEventKind::Vehicle)
+            if tile_events.has(tiles.entity(p_adj), TileEventKind::Vehicle)
                 || !sim.rng.sample(params.event.vehicle_spawn_prob)
             {
                 continue;
@@ -434,7 +457,7 @@ pub fn spawn_vehicles(
                     }
                 }
             };
-            if planet.map[p_adj].biome == Biome::Ocean && planet.map[p].biome.is_land() {
+            if tiles.get(p_adj).biome == Biome::Ocean && tiles.get(p).biome.is_land() {
                 let kind = if settlement.age >= Age::Atomic {
                     if sim.rng.random_bool(0.4) {
                         VehicleKind::AirPlane
@@ -446,23 +469,29 @@ pub fn spawn_vehicles(
                 } else {
                     continue;
                 };
-                planet.map[p_adj].tile_events.insert(TileEvent::Vehicle {
-                    kind,
-                    id: settlement.id,
-                    age: settlement.age,
-                    direction: (dx, d.1 as _),
-                    moved_counter: 0,
+                commands.trigger(TileEvent {
+                    entity: tiles.entity(p_adj),
+                    event: EventsEnum::Vehicle {
+                        kind,
+                        id: settlement.id,
+                        age: settlement.age,
+                        direction: (dx, d.1 as _),
+                        moved_counter: 0,
+                    },
                 });
             } else if settlement.age >= Age::Atomic
-                && planet.map[p_adj].structure.is_none()
+                && tiles.get(p_adj).structure.is_none()
                 && sim.rng.random_bool(0.2)
             {
-                planet.map[p_adj].tile_events.insert(TileEvent::Vehicle {
-                    kind: VehicleKind::AirPlane,
-                    id: settlement.id,
-                    age: settlement.age,
-                    direction: (dx, d.1 as _),
-                    moved_counter: 0,
+                commands.trigger(TileEvent {
+                    entity: tiles.entity(p_adj),
+                    event: EventsEnum::Vehicle {
+                        kind: VehicleKind::AirPlane,
+                        id: settlement.id,
+                        age: settlement.age,
+                        direction: (dx, d.1 as _),
+                        moved_counter: 0,
+                    },
                 });
             }
         }
@@ -471,6 +500,7 @@ pub fn spawn_vehicles(
 
 pub fn civilize_animal(
     planet: &mut Planet,
+    tiles: &mut Tiles,
     params: &Params,
     pos: Coords,
     animal_id: AnimalId,
@@ -502,24 +532,9 @@ pub fn civilize_animal(
         ..Default::default()
     };
     for p in tile_geom::SpiralIter::new(pos).take(0xFF) {
-        if planet.map.in_range(p) && planet.map[p].structure.is_none() {
-            planet.map[p].structure = Some(Structure::Settlement(settlement));
+        if tiles.in_range(p) && tiles.get(p).structure.is_none() {
+            tiles.get_mut(p).structure = Some(Structure::Settlement(settlement));
             break;
-        }
-    }
-}
-
-impl TileEvent {
-    pub fn is_blocker(&self) -> bool {
-        match self {
-            TileEvent::Fire
-            | TileEvent::BlackDust { .. }
-            | TileEvent::War { .. }
-            | TileEvent::NuclearExplosion { .. }
-            | TileEvent::VolcanicEruption { .. }
-            | TileEvent::SolarRay { .. } => true,
-            TileEvent::Plague { cured, .. } => !cured,
-            _ => false,
         }
     }
 }

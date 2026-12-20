@@ -30,7 +30,7 @@ impl Plugin for TilePickingPlugin {
 fn tile_observers(on: On<Add<TilePosition>>, mut cmd: Commands) {
     let observer = |on: On<PointerOver>,
                     cursor: Single<(&TileCursor, &mut Transform, &mut Visibility)>,
-                    trans: Query<&Transform>|
+                    trans: Query<&Transform, Without<TileCursor>>|
      -> Result {
         let &tile = trans.get(on.entity)?;
         let (_, mut trans, mut vis) = cursor.into_inner();
@@ -273,7 +273,7 @@ pub fn cost_tooltip(
 //                     )
 //                 })
 //                 .collect(),
-            
+
 //             animals: params
 //                 .animals
 //                 .iter()

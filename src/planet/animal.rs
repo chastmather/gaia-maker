@@ -22,6 +22,7 @@ pub fn sim_animal(
     cache: Res<CycleCache>,
     params: Res<Params>,
     mut civs: ResMut<Civs>,
+    mut tiles: Tiles,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -31,9 +32,9 @@ pub fn sim_animal(
         return;
     }
 
-    for p in planet.map.iter_idx() {
+    for p in tiles.iter_idx() {
         for size in AnimalSize::iter() {
-            process_each_animal(planet, sim, cache, p, size, params, &mut civs);
+            process_each_animal(planet, &mut tiles, sim, cache, p, size, params, &mut civs);
         }
     }
 
@@ -42,9 +43,9 @@ pub fn sim_animal(
         *n = 0.0;
     }
 
-    for p in planet.map.iter_idx() {
+    for p in tiles.iter_idx() {
         for size in AnimalSize::iter() {
-            if let Some(animal) = &planet.map[p].animal[size as usize] {
+            if let Some(animal) = &tiles.get(p).animal[size as usize] {
                 *planet.stat.animals.entry(animal.id).or_default() += animal.n;
             }
         }
@@ -53,6 +54,7 @@ pub fn sim_animal(
 
 fn process_each_animal(
     planet: &mut Planet,
+    tiles: &mut Tiles,
     sim: &mut Sim,
     cache: &CycleCache,
     p: Coords,
@@ -60,16 +62,17 @@ fn process_each_animal(
     params: &Params,
     civs: &mut Civs,
 ) {
-    let (animal_id, attr, n) = if let Some(ref mut animal) = planet.map[p].animal[size as usize] {
-        (animal.id, &params.animals[&animal.id], animal.n)
-    } else {
+    let Some(animal) = tiles.get(p).animal[size as usize] else {
         return;
     };
-    let planet_size = planet.map.sides();
+    let animal_id = animal.id;
+    let attr = &params.animals[&animal_id];
+    let n = animal.n;
+    let planet_size = tiles.sides();
 
     // Animal growth
     let growth_speed = params.sim.animal_growth_speed;
-    let cap = calc_cap(planet, p, attr, params);
+    let cap = calc_cap(planet, tiles, p, attr, params);
     let ratio = n / cap;
     let dn = growth_speed * ratio * (-ratio + 1.0);
     let dn = dn.clamp(
@@ -79,22 +82,22 @@ fn process_each_animal(
     let new_n = (n + dn).min(1.0);
 
     if new_n < params.sim.animal_extinction_threshold {
-        planet.map[p].animal[size as usize] = None;
+        tiles.get_mut(p).animal[size as usize] = None;
         return;
     }
 
-    planet.map[p].animal[size as usize].as_mut().unwrap().n = new_n;
+    tiles.get_mut(p).animal[size as usize].as_mut().unwrap().n = new_n;
 
     // Fission
     let cr = calc_congestion_rate(p, planet_size, |p| {
-        if let Some(other_animal) = &planet.map[p].animal[size as usize] {
+        if let Some(other_animal) = &tiles.get(p).animal[size as usize] {
             if animal_id == other_animal.id {
                 1.0
             } else {
                 let other_attr = &params.animals[&other_animal.id];
                 if attr
                     .habitat
-                    .compete_at_biome(&other_attr.habitat, planet.map[p].biome)
+                    .compete_at_biome(&other_attr.habitat, tiles.get(p).biome)
                 {
                     params.sim.animal_congestion_weight_by_other_animals
                 } else {
@@ -111,25 +114,36 @@ fn process_each_animal(
         let mut target_tiles: ArrayVec<Coords, 8> = ArrayVec::new();
         for d in Direction::EIGHT_DIRS {
             if let Some(p_next) = sim.convert_p_cyclic(p + d.as_coords())
-                && can_fission_to(planet, p_next, attr, params, sim)
-                && calc_cap(planet, p_next, attr, params) > params.sim.animal_extinction_threshold
+                && can_fission_to(tiles, p_next, attr, params, sim)
+                && calc_cap(planet, tiles, p_next, attr, params)
+                    > params.sim.animal_extinction_threshold
             {
                 target_tiles.push(p_next);
             }
         }
         if let Some(p_target) = target_tiles.choose(&mut sim.rng) {
-            let animal = planet.map[p].animal[size as usize].as_mut().unwrap();
-            animal.n /= 2.0;
-            planet.map[*p_target].animal[size as usize] = Some(*animal);
+            let animal = {
+                let mut tile = tiles.get_mut(p);
+                let animal = tile.animal[size as usize].as_mut().unwrap();
+                animal.n /= 2.0;
+                *animal
+            };
+            tiles.get_mut(*p_target).animal[size as usize] = Some(animal);
         }
     }
 
     // Evolution
     let animal_evolution = planet.animal_evolution();
-    let animal = planet.map[p].animal[size as usize].as_mut().unwrap();
-    animal.evo_exp += animal.n;
+    let animal = {
+        let mut tile = tiles.get_mut(p);
+        let animal = tile.animal[size as usize].as_mut().unwrap();
+        animal.evo_exp += animal.n;
+        *animal
+    };
     if animal.evo_exp >= params.sim.needed_evo_exp_to_evolve {
+        let mut animal = animal;
         animal.evo_exp = 0.0;
+        tiles.get_mut(p).animal[size as usize] = Some(animal);
         let evolve_prob = params.sim.base_evolution_prob.get() * (animal_evolution as f32 / 100.0);
         if sim.rng.random_bool(evolve_prob.into())
             && let Some(evolve_to) = sim.animal_evolution_table.evolve_to(&animal.id, &mut sim.rng)
@@ -143,9 +157,9 @@ fn process_each_animal(
                     continue;
                 };
                 let target_attr = &params.animals[&evolve_to];
-                let cap = calc_cap(planet, p_adj, target_attr, params);
+                let cap = calc_cap(planet, tiles, p_adj, target_attr, params);
                 if cap > 0.0 {
-                    planet.map[p_adj].animal[target_attr.size as usize] = Some(Animal {
+                    tiles.get_mut(p_adj).animal[target_attr.size as usize] = Some(Animal {
                         id: evolve_to,
                         n: 1.0,
                         evo_exp: 0.0,
@@ -170,7 +184,7 @@ fn process_each_animal(
         {
             // Civilize
             if cache.domain[p].is_none() {
-                super::civ::civilize_animal(planet, params, p, animal_id, false, civs);
+                super::civ::civilize_animal(planet, tiles, params, p, animal_id, false, civs);
             }
         }
     }
@@ -180,7 +194,7 @@ fn process_each_animal(
         * (cr - params.sim.coef_animal_kill_by_congestion_b))
         .clamp(0.0, 1.0);
     if sim.rng.random_bool(prob.into()) {
-        planet.map[p].animal[size as usize] = None;
+        tiles.get_mut(p).animal[size as usize] = None;
         return;
     }
 
@@ -189,12 +203,12 @@ fn process_each_animal(
         let dir = *Direction::EIGHT_DIRS.choose(&mut sim.rng).unwrap();
         if let Some(p_dest) = sim.convert_p_cyclic(p + dir.as_coords()) {
             // If the destination is empty
-            if planet.map[p_dest].animal[size as usize].is_none() {
-                let cap_dest = calc_cap(planet, p_dest, attr, params);
+            if tiles.get(p_dest).animal[size as usize].is_none() {
+                let cap_dest = calc_cap(planet, tiles, p_dest, attr, params);
                 let move_probability = (cap_dest / (cap + 0.001)).clamp(0.0, 1.0);
                 if sim.rng.random_bool(move_probability.into()) {
-                    planet.map[p_dest].animal[size as usize] =
-                        planet.map[p].animal[size as usize].take();
+                    let animal = tiles.get_mut(p).animal[size as usize].take();
+                    tiles.get_mut(p_dest).animal[size as usize] = animal;
                 }
             }
         }
@@ -203,12 +217,13 @@ fn process_each_animal(
 
 pub fn calc_cap_by_atmo_temp(
     planet: &Planet,
+    tiles: &Tiles,
     p: Coords,
     attr: &AnimalAttr,
     params: &Params,
     temp_bonus: f32,
 ) -> f32 {
-    let tile = &planet.map[p];
+    let tile = tiles.get(p);
 
     let cap_temp = range_to_livability_trapezoid(
         (attr.temp.0 - temp_bonus, attr.temp.1 + temp_bonus),
@@ -224,8 +239,8 @@ pub fn calc_cap_by_atmo_temp(
     cap_temp * cap_oxygen
 }
 
-fn calc_cap(planet: &Planet, p: Coords, attr: &AnimalAttr, params: &Params) -> f32 {
-    let tile = &planet.map[p];
+fn calc_cap(planet: &Planet, tiles: &Tiles, p: Coords, attr: &AnimalAttr, params: &Params) -> f32 {
+    let tile = tiles.get(p);
 
     if !attr.habitat.match_biome(tile.biome) {
         return 0.0;
@@ -238,14 +253,14 @@ fn calc_cap(planet: &Planet, p: Coords, attr: &AnimalAttr, params: &Params) -> f
             / params.sim.animal_cap_max_fertility
     };
 
-    let settlement_effect = if matches!(planet.map[p].structure, Some(Structure::Settlement(_))) {
+    let settlement_effect = if matches!(tile.structure, Some(Structure::Settlement(_))) {
         attr.settlement_effect
     } else {
         1.0
     };
 
     cap_biomass_or_fertility
-        * calc_cap_by_atmo_temp(planet, p, attr, params, 0.0)
+        * calc_cap_by_atmo_temp(planet, tiles, p, attr, params, 0.0)
         * settlement_effect
 }
 
@@ -274,13 +289,13 @@ fn calc_civ_prob(planet: &Planet, attr: &AnimalAttr, params: &Params, civs: &Civ
 }
 
 fn can_fission_to(
-    planet: &Planet,
+    tiles: &Tiles,
     p: Coords,
     attr: &AnimalAttr,
     params: &Params,
     sim: &mut Sim,
 ) -> bool {
-    let Some(other_animal) = &planet.map[p].animal[attr.size as usize] else {
+    let Some(other_animal) = &tiles.get(p).animal[attr.size as usize] else {
         return true;
     };
 

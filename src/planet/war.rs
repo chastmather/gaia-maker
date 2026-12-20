@@ -1,4 +1,5 @@
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::{Commands, Query, Res, ResMut};
+use fnv::FnvHashSet;
 use rand::seq::IndexedRandom;
 
 use super::*;
@@ -14,13 +15,15 @@ pub fn cause_war_random(
     params: Res<Params>,
     civs: Res<Civs>,
     mut events: ResMut<Events>,
+    tiles: Tiles,
+    mut commands: Commands,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
     let params = &*params;
     let events = &mut *events;
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = tiles.get(p).structure else {
             continue;
         };
         let aggressiveness = civs
@@ -37,7 +40,7 @@ pub fn cause_war_random(
 
         let prob = params.event.base_civil_war_prob.get() * a;
         if sim.rng.random_bool(prob as f64) {
-            start_civil_war(planet, sim, params, p, settlement, events);
+            start_civil_war(&tiles, sim, params, p, settlement, events, &mut commands);
         }
     }
 
@@ -130,6 +133,8 @@ pub fn sim_war(
     params: Res<Params>,
     civs: Res<Civs>,
     mut events: ResMut<Events>,
+    tiles: Tiles,
+    mut commands: Commands,
 ) {
     let planet = &mut *planet;
     let sim = &mut *sim;
@@ -149,16 +154,19 @@ pub fn sim_war(
             e.ceased = true;
         }
 
-        for p in planet.map.iter_idx() {
-            let Some(Structure::Settlement(settlement)) = &planet.map[p].structure else {
+        for p in tiles.iter_idx() {
+            let Some(Structure::Settlement(settlement)) = tiles.get(p).structure else {
                 continue;
             };
 
             if settlement.age >= Age::Industrial
                 && sim.rng.sample(params.event.nuclear_war_bomb_prob)
             {
-                planet.map[p].tile_events.insert(TileEvent::NuclearExplosion {
-                    remaining_cycles: params.event.nuclear_explosion_cycles,
+                commands.trigger(TileEvent {
+                    entity: tiles.entity(p),
+                    event: EventsEnum::NuclearExplosion {
+                        remaining_cycles: params.event.nuclear_explosion_cycles,
+                    },
                 });
             }
         }
@@ -173,9 +181,10 @@ pub fn sim_war(
             None
         }
     }) {
+        let progress = progress;
         let extinct = !civs.iter().any(|c| c.id == id_a) || !civs.iter().any(|c| c.id == id_b);
-        if progress > params.event.inter_species_war_duration_cycles.start() || extinct {
-            let prob = if progress > params.event.inter_species_war_duration_cycles.end() {
+        if progress > *params.event.inter_species_war_duration_cycles.start() || extinct {
+            let prob = if progress > *params.event.inter_species_war_duration_cycles.end() {
                 1.0
             } else {
                 1.0 / (params.event.inter_species_war_duration_cycles.end()
@@ -200,16 +209,20 @@ pub fn sim_war(
     }
 }
 
-pub fn sim_settlement_str(mut planet: ResMut<Planet>, cache: Res<CycleCache>, params: Res<Params>) {
-    let planet = &mut *planet;
+pub fn sim_settlement_str(
+    planet: Res<Planet>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+    mut tiles: Tiles,
+) {
     let cache = &*cache;
     let params = &*params;
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 0 {
         return;
     }
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(settlement)) = &mut planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = &mut tiles.get_mut(p).structure else {
             continue;
         };
         let max = base_settlement_strength(settlement, p, cache);
@@ -222,23 +235,24 @@ pub fn sim_settlement_str(mut planet: ResMut<Planet>, cache: Res<CycleCache>, pa
 }
 
 pub fn spawn_troops(
-    mut planet: ResMut<Planet>,
+    planet: Res<Planet>,
     mut sim: ResMut<Sim>,
     cache: Res<CycleCache>,
     params: Res<Params>,
     events: Res<Events>,
+    mut tiles: Tiles,
+    mut commands: Commands,
 ) {
-    let planet = &mut *planet;
     let sim = &mut *sim;
     let cache = &*cache;
     let params = &*params;
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 1 {
         return;
     }
-    update_target_settlements(planet, sim, params);
+    update_target_settlements(&tiles, sim, params);
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(mut settlement)) = planet.map[p].structure else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(mut settlement)) = tiles.get(p).structure else {
             continue;
         };
 
@@ -248,24 +262,26 @@ pub fn spawn_troops(
             continue;
         }
 
-        if let Some(dest) = choose_target(planet, sim, p, settlement.id, &events) {
+        if let Some(dest) = choose_target(&tiles, sim, p, settlement.id, &events) {
             let str = 0.5 * settlement.str;
             settlement.str = str;
-            let tile = &mut planet.map[p];
+            tiles.get_mut(p).structure = Some(Structure::Settlement(settlement));
 
-            tile.tile_events.insert(TileEvent::Troop {
-                id: settlement.id,
-                age: settlement.age,
-                dest,
-                str,
+            commands.trigger(TileEvent {
+                entity: tiles.entity(p),
+                event: EventsEnum::Troop {
+                    id: settlement.id,
+                    age: settlement.age,
+                    dest,
+                    str,
+                },
             });
-            tile.structure = Some(Structure::Settlement(settlement));
         }
     }
 }
 
 fn choose_target(
-    planet: &Planet,
+    tiles: &Tiles,
     sim: &mut Sim,
     p: Coords,
     src_id: AnimalId,
@@ -276,9 +292,9 @@ fn choose_target(
         .chain(geom::CHEBYSHEV_DISTANCE_2_COORDS)
         .filter_map(|d| sim.convert_p_cyclic(p + *d));
     for p_adj in adj_iter {
-        if let Some(Structure::Settlement(Settlement { id, .. })) = &planet.map[p_adj].structure
-            && src_id != *id
-            && events.in_war(src_id, *id).is_some()
+        if let Some(Structure::Settlement(Settlement { id, .. })) = tiles.get(p_adj).structure
+            && src_id != id
+            && events.in_war(src_id, id).is_some()
         {
             return Some(p_adj);
         }
@@ -291,19 +307,19 @@ fn choose_target(
     }
 }
 
-fn update_target_settlements(planet: &Planet, sim: &mut Sim, params: &Params) {
+fn update_target_settlements(tiles: &Tiles, sim: &mut Sim, params: &Params) {
     sim.war_target_settlements.clear();
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(Settlement { id, pop, .. })) = &planet.map[p].structure
-        else {
+    for p in tiles.iter_idx() {
+        let Some(Structure::Settlement(settlement)) = tiles.get(p).structure else {
             continue;
         };
+        let Settlement { id, pop, .. } = settlement;
 
         let mut energy_score = 0.0;
         for &d in [Coords(0, 0)].iter().chain(geom::CHEBYSHEV_DISTANCE_1_COORDS) {
             if let Some(p_adj) = sim.convert_p_cyclic(p + d) {
-                let tile = &planet.map[p_adj];
+                let tile = tiles.get(p_adj);
                 if tile.buried_carbon > params.sim.buried_carbon_energy_threshold {
                     energy_score += (0.25 * tile.buried_carbon
                         / params.sim.buried_carbon_energy_threshold)
@@ -314,11 +330,11 @@ fn update_target_settlements(planet: &Planet, sim: &mut Sim, params: &Params) {
                 }
             }
         }
-        let pop_score = *pop / params.sim.settlement_max_pop[Age::EarlySpace];
+        let pop_score = pop / params.sim.settlement_max_pop[Age::EarlySpace];
         let score = energy_score + pop_score;
 
         sim.war_target_settlements
-            .entry(*id)
+            .entry(id)
             .and_modify(|s| {
                 if score > s.0 {
                     s.0 = score;
@@ -330,12 +346,13 @@ fn update_target_settlements(planet: &Planet, sim: &mut Sim, params: &Params) {
 }
 
 pub fn start_civil_war(
-    planet: &mut Planet,
+    tiles: &Tiles,
     sim: &mut Sim,
     params: &Params,
     p: Coords,
     settlement: Settlement,
     events: &mut Events,
+    commands: &mut Commands,
 ) {
     let i = empty_war_id(events);
     let planet_event = WarEvent {
@@ -365,42 +382,49 @@ pub fn start_civil_war(
         let Some(p) = sim.convert_p_cyclic(p + d) else {
             continue;
         };
-        let Some(Structure::Settlement(target_settlement)) = planet.map[p].structure else {
+        let Some(Structure::Settlement(target_settlement)) = tiles.get(p).structure else {
             continue;
         };
         if target_settlement.id == settlement.id {
-            planet.map[p].tile_events.insert(TileEvent::War {
-                i,
-                offence_str: settlement.str * params.event.civil_war_offence_factor,
-                offence: settlement.id,
+            commands.trigger(TileEvent {
+                entity: tiles.entity(p),
+                event: EventsEnum::War {
+                    i,
+                    offence_str: settlement.str * params.event.civil_war_offence_factor,
+                    offence: settlement.id,
+                },
             });
         }
     }
 }
 
 pub(super) fn advance_troops(
-    mut planet: ResMut<Planet>,
     mut sim: ResMut<Sim>,
     params: Res<Params>,
     events: Res<Events>,
+    tiles: Tiles,
+    troops: Query<&TileTroop>,
+    wars: Query<&TileWar>,
+    mut commands: Commands,
 ) {
     let mut moved_troops = Vec::new();
+    let mut source_entities = FnvHashSet::default();
 
-    for p_prev in planet.map.iter_idx() {
-        let tile = &mut planet.map[p_prev];
-        let Some(TileEvent::Troop { id, str, dest, age }) =
-            tile.tile_events.find(TileEventKind::Troop).copied()
-        else {
+    for p_prev in tiles.iter_idx() {
+        let entity = tiles.entity(p_prev);
+        let Ok(TileTroop { id, str, dest, age }) = troops.get(entity) else {
             continue;
         };
-        tile.tile_events.remove(TileEventKind::Troop);
+        let (id, str, dest, age) = (*id, *str, *dest, *age);
+        source_entities.insert(entity);
+        commands.entity(entity).remove::<TileTroop>();
 
         let str = str * params.sim.moved_troop_str_remaing_rate;
 
-        let d = direction(p_prev, dest, sim.size.0);
+        let d = direction(p_prev, dest, tiles.sides().0);
         if d.0 == 0 && d.1 == 0 {
             // Choose new target
-            if let Some(dest) = choose_target(&planet, &mut sim, p_prev, id, &events) {
+            if let Some(dest) = choose_target(&tiles, &mut sim, p_prev, id, &events) {
                 moved_troops.push((p_prev, id, str, dest, age));
             }
         } else {
@@ -409,91 +433,127 @@ pub(super) fn advance_troops(
         }
     }
 
+    let mut local_troops: std::collections::HashMap<Entity, Option<TileTroop>> =
+        std::collections::HashMap::new();
+    let mut local_wars: std::collections::HashMap<Entity, TileWar> =
+        std::collections::HashMap::new();
+
     for (p, troop_id, troop_str, troop_dest, troop_age) in moved_troops {
         if troop_str < TROOP_STR_THRESHOLD {
             continue;
         }
         let p = sim.convert_p_cyclic(p).unwrap();
-        let tile = &mut planet.map[p];
-        tile.tile_events.insert(TileEvent::Troop {
-            id: troop_id,
-            age: troop_age,
-            dest: troop_dest,
-            str: troop_str,
-        });
+        let entity = tiles.entity(p);
+        if !local_troops.contains_key(&entity) {
+            let existing = if source_entities.contains(&entity) {
+                None
+            } else {
+                troops.get(entity).ok().map(|troop| *troop)
+            };
+            local_troops.insert(entity, existing);
+        }
+        local_troops.insert(
+            entity,
+            Some(TileTroop {
+                id: troop_id,
+                age: troop_age,
+                dest: troop_dest,
+                str: troop_str,
+            }),
+        );
 
-        if let Some(Structure::Settlement(target_settlement)) = tile.structure {
+        if let Some(Structure::Settlement(target_settlement)) = tiles.get(p).structure {
             let war_i = (troop_id != target_settlement.id)
                 .then(|| events.in_war(troop_id, target_settlement.id))
                 .flatten();
 
             if let Some(war_i) = war_i {
-                if let Some(TileEvent::War {
+                let existing = local_wars
+                    .get(&entity)
+                    .copied()
+                    .or_else(|| wars.get(entity).ok().copied());
+                let war = if let Some(TileWar {
                     i,
                     offence,
                     offence_str,
-                }) = &tile.tile_events.find(TileEventKind::War)
+                }) = existing
                 {
-                    let (offence, offence_str) = if *offence == troop_id {
-                        // Merge troop
+                    let (offence, offence_str) = if offence == troop_id {
                         (troop_id, offence_str + troop_str)
+                    } else if troop_str >= offence_str {
+                        (troop_id, troop_str)
                     } else {
-                        // Use larger strength
-                        if troop_str >= *offence_str {
-                            (troop_id, troop_str)
-                        } else {
-                            (*offence, *offence_str)
-                        }
+                        (offence, offence_str)
                     };
-                    tile.tile_events.insert(TileEvent::War {
-                        i: *i,
+                    TileWar {
+                        i,
                         offence,
                         offence_str,
-                    });
+                    }
                 } else {
-                    tile.tile_events.insert(TileEvent::War {
+                    TileWar {
                         i: war_i.i,
                         offence: troop_id,
                         offence_str: troop_str,
-                    });
-                }
+                    }
+                };
+                local_wars.insert(entity, war);
             } else {
-                let (id, age, dest, str) = if let Some(TileEvent::Troop { id, age, str, dest }) =
-                    &tile.tile_events.find(TileEventKind::Troop)
+                let (id, age, dest, str) = if let Some(Some(TileTroop { id, age, str, dest })) =
+                    local_troops.get(&entity).copied()
                 {
-                    if *id == troop_id {
-                        // Merge troop
-                        if troop_str > *str {
+                    if id == troop_id {
+                        if troop_str > str {
                             (troop_id, troop_age, troop_dest, troop_str + str)
                         } else {
-                            (troop_id, *age, *dest, troop_str + *str)
+                            (troop_id, age, dest, troop_str + str)
                         }
-                    } else if events.in_war(troop_id, *id).is_some() {
-                        // Execute combat
+                    } else if events.in_war(troop_id, id).is_some() {
                         let mut troop_str = troop_str;
-                        let mut str = *str;
+                        let mut str = str;
                         exec_combat_until_finish(&mut troop_str, &mut str);
                         if troop_str > TROOP_STR_THRESHOLD {
                             (troop_id, troop_age, troop_dest, troop_str)
                         } else if str > TROOP_STR_THRESHOLD {
-                            (*id, *age, *dest, str)
+                            (id, age, dest, str)
                         } else {
                             continue;
                         }
+                    } else if troop_str > str {
+                        (troop_id, troop_age, troop_dest, troop_str)
                     } else {
-                        // Use larger strength
-                        if troop_str > *str {
-                            (troop_id, troop_age, troop_dest, troop_str)
-                        } else {
-                            (*id, *age, *dest, *str)
-                        }
+                        (id, age, dest, str)
                     }
                 } else {
                     (troop_id, troop_age, troop_dest, troop_str)
                 };
-                tile.tile_events.insert(TileEvent::Troop { id, age, dest, str });
+                local_troops.insert(entity, Some(TileTroop { id, age, dest, str }));
             }
         }
+    }
+
+    for (entity, troop) in local_troops {
+        if let Some(troop) = troop {
+            commands.trigger(TileEvent {
+                entity,
+                event: EventsEnum::Troop {
+                    id: troop.id,
+                    age: troop.age,
+                    dest: troop.dest,
+                    str: troop.str,
+                },
+            });
+        }
+    }
+    for (entity, war) in local_wars {
+        commands.trigger(TileEvent {
+            entity,
+            event: EventsEnum::War {
+                i: war.i,
+                offence_str: war.offence_str,
+                offence: war.offence,
+            },
+        });
     }
 }
 

@@ -17,7 +17,7 @@ use bevy::sprite::Anchor;
 use bevy::sprite_render::SpriteMaterial;
 use compact_str::CompactString;
 use convert::{StructureVisuals, TextureVisuals, TileWorld};
-use geom::Coords;
+use geom::{Coords, CyclicMode};
 pub(crate) use overlay::ColorMaterials;
 use overlay::*;
 pub(crate) use picking::{TilePickingPlugin, TilePickingSystems};
@@ -71,11 +71,26 @@ impl Default for DisplayOpts {
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DisplayOpts>()
+            .init_resource::<TileEntities>()
+            .init_resource::<ZoomLevel>()
             .init_state::<Overlay>()
             .add_sub_state::<DrawMapLayer>()
             .add_plugins((OverlayPlugin, bridge::PlanetBridgePlugin))
             .init_resource::<AnimationCounter>()
             .add_observer(TilePosition::attach)
+            .add_observer(TilePosition::refresh)
+            .add_observer(event_component_removed::<TileFire>)
+            .add_observer(event_component_removed::<TileBlackDust>)
+            .add_observer(event_component_removed::<TileAerosolInjection>)
+            .add_observer(event_component_removed::<TilePlague>)
+            .add_observer(event_component_removed::<TileVehicle>)
+            .add_observer(event_component_removed::<TileDecadence>)
+            .add_observer(event_component_removed::<TileWar>)
+            .add_observer(event_component_removed::<TileNuclearExplosion>)
+            .add_observer(event_component_removed::<TileTroop>)
+            .add_observer(event_component_removed::<TileExodus>)
+            .add_observer(event_component_removed::<TileVolcanicEruption>)
+            .add_observer(event_component_removed::<TileSolarRay>)
             .add_observer(TerrainLayer::attach)
             .add_observer(TerrainPiece::attach)
             .add_observer(Visual::<StructureLayer>::attach)
@@ -91,6 +106,7 @@ impl Plugin for DrawPlugin {
                     RefreshVisual::request.run_if(
                         resource_changed::<DisplayOpts>
                             .or_eager(resource_exists_and_changed::<Params>)
+                            .or_eager(resource_changed::<TileEntities>)
                             .or_eager(state_changed::<DrawMapLayer>)
                             .or_eager(state_changed::<Overlay>),
                     ),
@@ -99,6 +115,13 @@ impl Plugin for DrawPlugin {
                     )),
                 )
                     .chain()
+                    .after(bridge::PublishTiles)
+                    .run_if(in_state(GameState::InGame))
+                    .in_set(GameSystemSet::Draw),
+            )
+            .add_systems(
+                Update,
+                (sync_tile_changes, sync_event_changes)
                     .after(bridge::PublishTiles)
                     .run_if(in_state(GameState::InGame))
                     .in_set(GameSystemSet::Draw),
@@ -170,8 +193,9 @@ impl PlanetView {
     }
 }
 
-/// One map tile in the presentation hierarchy. Insert a `Tile` snapshot to
-/// refresh its visual children; this component never reads simulation storage.
+/// One map tile in the presentation hierarchy. Canonical state lives on the
+/// tile entity referenced by `canonical`; this view entity and its wrapped
+/// copies only reference it through [`TileEntities`].
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(Transform, Visibility, Children)]
 struct TilePosition {
@@ -200,7 +224,7 @@ impl TilePosition {
     }
 
     fn refresh(
-        on: On<Insert<(Tile, TerrainNeighborhood)>>,
+        on: On<Insert<TerrainNeighborhood>>,
         children: Query<&Children>,
         mut commands: Commands,
     ) {
@@ -324,7 +348,98 @@ impl From<(Sprite, Transform)> for SpriteVisual {
     }
 }
 
-fn animal_visible(opts: &DisplayOpts, tile: &Tile) -> bool {
+fn event_component_removed<T: Component>(
+    on: On<Remove<T>>,
+    index: Res<TileEntities>,
+    positions: Query<(&TilePosition, &Children)>,
+    mut commands: Commands,
+) {
+    let Some(coord) = index.coords(on.entity) else {
+        return;
+    };
+    for (position, children) in &positions {
+        if position.canonical == coord {
+            for child in children.iter() {
+                commands.trigger(RefreshVisual(child));
+            }
+        }
+    }
+}
+
+fn sync_tile_changes(
+    changed: Query<&TileCoords, Changed<Tile>>,
+    mut positions: Query<(&TilePosition, &mut TerrainNeighborhood, &Children)>,
+    index: Res<TileEntities>,
+    tiles: Query<&Tile>,
+    mut commands: Commands,
+) {
+    let changed: Vec<Coords> = changed.iter().map(|coords| coords.0).collect();
+    if changed.is_empty() {
+        return;
+    }
+    let size = index.sides();
+    for (position, mut neighborhood, children) in positions.iter_mut() {
+        let near = changed.iter().any(|changed| {
+            let dx = (changed.0 - position.canonical.0).abs();
+            let dx = dx.min(size.0 as i32 - dx);
+            let dy = (changed.1 - position.canonical.1).abs();
+            dx <= 2 && dy <= 2
+        });
+        if !near {
+            continue;
+        }
+        let new_neighborhood = TerrainNeighborhood(std::array::from_fn(|y| {
+            std::array::from_fn(|x| {
+                CyclicMode::X
+                    .convert_coords(size, position.canonical + (x as i32 - 2, y as i32 - 2))
+                    .and_then(|neighbor| index.entity(neighbor))
+                    .and_then(|entity| tiles.get(entity).ok().map(|tile| tile.biome))
+            })
+        }));
+        if *neighborhood != new_neighborhood {
+            *neighborhood = new_neighborhood;
+        }
+        for child in children.iter() {
+            commands.trigger(RefreshVisual(child));
+        }
+    }
+}
+
+fn sync_event_changes(
+    changed: Query<
+        &TileCoords,
+        Or<(
+            Changed<TileFire>,
+            Changed<TileBlackDust>,
+            Changed<TileAerosolInjection>,
+            Changed<TilePlague>,
+            Changed<TileVehicle>,
+            Changed<TileDecadence>,
+            Changed<TileWar>,
+            Changed<TileNuclearExplosion>,
+            Changed<TileTroop>,
+            Changed<TileExodus>,
+            Changed<TileVolcanicEruption>,
+            Changed<TileSolarRay>,
+        )>,
+    >,
+    positions: Query<(&TilePosition, &Children)>,
+    mut commands: Commands,
+) {
+    let changed: Vec<Coords> = changed.iter().map(|coords| coords.0).collect();
+    if changed.is_empty() {
+        return;
+    }
+    for (position, children) in &positions {
+        if changed.contains(&position.canonical) {
+            for child in children.iter() {
+                commands.trigger(RefreshVisual(child));
+            }
+        }
+    }
+}
+
+fn animal_visible(opts: &DisplayOpts, tile: &Tile, has_vehicle_or_troop: bool) -> bool {
     if !opts.animals {
         return false;
     }
@@ -333,12 +448,7 @@ fn animal_visible(opts: &DisplayOpts, tile: &Tile) -> bool {
         Some(_) => opts.structures,
         None => false,
     };
-    !structure_visible
-        && !tile
-            .tile_events
-            .iter()
-            .any(|event| matches!(event, TileEvent::Vehicle { .. } | TileEvent::Troop { .. }))
-        && tile.largest_animal().is_some()
+    !structure_visible && !has_vehicle_or_troop && tile.largest_animal().is_some()
 }
 
 impl SpriteVisual {
@@ -370,7 +480,10 @@ impl StructureLayer {
     fn sync(
         on: On<RefreshVisual>,
         owners: Query<&ChildOf, With<Visual<Self>>>,
-        tiles: Query<(&TilePosition, &Tile)>,
+        positions: Query<&TilePosition>,
+        index: Res<TileEntities>,
+        tiles: Query<&Tile>,
+        tile_events: TileEventsView,
         mut commands: Commands,
         opts: Res<DisplayOpts>,
         params: Res<Params>,
@@ -381,7 +494,13 @@ impl StructureLayer {
         let Ok(parent) = owners.get(on.0) else {
             return;
         };
-        let Ok((position, tile)) = tiles.get(parent.parent()) else {
+        let Ok(position) = positions.get(parent.parent()) else {
+            return;
+        };
+        let Some(canonical) = index.entity(position.canonical) else {
+            return;
+        };
+        let Ok(tile) = tiles.get(canonical) else {
             return;
         };
         SpriteVisual::refresh(
@@ -393,6 +512,7 @@ impl StructureLayer {
                 tile,
                 position.pos.1,
                 &opts,
+                tile_events.has_exodus(canonical),
             ),
             commands.entity(on.0),
         );
@@ -403,7 +523,10 @@ impl IconLayer {
     fn sync(
         on: On<RefreshVisual>,
         owners: Query<&ChildOf, With<Visual<Self>>>,
-        tiles: Query<(&TilePosition, &Tile)>,
+        positions: Query<&TilePosition>,
+        index: Res<TileEntities>,
+        tiles: Query<&Tile>,
+        tile_events: TileEventsView,
         mut commands: Commands,
         opts: Res<DisplayOpts>,
         params: Res<Params>,
@@ -412,11 +535,24 @@ impl IconLayer {
         let Ok(parent) = owners.get(on.0) else {
             return;
         };
-        let Ok((position, tile)) = tiles.get(parent.parent()) else {
+        let Ok(position) = positions.get(parent.parent()) else {
+            return;
+        };
+        let Some(canonical) = index.entity(position.canonical) else {
+            return;
+        };
+        let Ok(tile) = tiles.get(canonical) else {
             return;
         };
         SpriteVisual::refresh(
-            icon_sprite(&params, &animal_textures, tile, position.pos.1, &opts),
+            icon_sprite(
+                &params,
+                &animal_textures,
+                tile,
+                position.pos.1,
+                &opts,
+                tile_events.has_exodus(canonical),
+            ),
             commands.entity(on.0),
         );
     }
@@ -426,7 +562,10 @@ impl AnimalLayer {
     fn sync(
         on: On<RefreshVisual>,
         owners: Query<&ChildOf, With<Visual<Self>>>,
+        positions: Query<&TilePosition>,
+        index: Res<TileEntities>,
         tiles: Query<&Tile>,
+        tile_events: TileEventsView,
         mut commands: Commands,
         opts: Res<DisplayOpts>,
         counter: Res<AnimationCounter>,
@@ -436,10 +575,16 @@ impl AnimalLayer {
         let Ok(parent) = owners.get(on.0) else {
             return;
         };
-        let Ok(tile) = tiles.get(parent.parent()) else {
+        let Ok(position) = positions.get(parent.parent()) else {
             return;
         };
-        let visual = animal_visible(&opts, tile)
+        let Some(canonical) = index.entity(position.canonical) else {
+            return;
+        };
+        let Ok(tile) = tiles.get(canonical) else {
+            return;
+        };
+        let visual = animal_visible(&opts, tile, tile_events.has_vehicle_or_troop(canonical))
             .then(|| animal_sprite(&animal_textures, &desaturation, tile, &opts, &counter))
             .flatten();
         SpriteVisual::refresh(visual, commands.entity(on.0));
@@ -450,7 +595,10 @@ impl EventLayer {
     fn sync(
         on: On<RefreshVisual>,
         owners: Query<&ChildOf, With<Visual<Self>>>,
+        positions: Query<&TilePosition>,
+        index: Res<TileEntities>,
         tiles: Query<&Tile>,
+        tile_events: TileEventsView,
         mut commands: Commands,
         counter: Res<AnimationCounter>,
         textures: Res<TextureHandles<CompactString, LoadedTexture>>,
@@ -459,11 +607,24 @@ impl EventLayer {
         let Ok(parent) = owners.get(on.0) else {
             return;
         };
-        let Ok(tile) = tiles.get(parent.parent()) else {
+        let Ok(position) = positions.get(parent.parent()) else {
+            return;
+        };
+        let Some(canonical) = index.entity(position.canonical) else {
+            return;
+        };
+        let Ok(tile) = tiles.get(canonical) else {
             return;
         };
         SpriteVisual::refresh(
-            event_sprite(&textures, &desaturation, tile, &counter),
+            event_sprite(
+                &textures,
+                &desaturation,
+                tile,
+                &counter,
+                &tile_events,
+                canonical,
+            ),
             commands.entity(on.0),
         );
     }
@@ -473,6 +634,8 @@ impl OverlayLayer {
     fn sync(
         on: On<RefreshVisual>,
         owners: Query<&ChildOf, With<Visual<Self>>>,
+        positions: Query<&TilePosition>,
+        index: Res<TileEntities>,
         tiles: Query<&Tile>,
         mut commands: Commands,
         layer: Option<Res<State<DrawMapLayer>>>,
@@ -483,7 +646,13 @@ impl OverlayLayer {
         let Ok(parent) = owners.get(on.0) else {
             return;
         };
-        let Ok(tile) = tiles.get(parent.parent()) else {
+        let Ok(position) = positions.get(parent.parent()) else {
+            return;
+        };
+        let Some(canonical) = index.entity(position.canonical) else {
+            return;
+        };
+        let Ok(tile) = tiles.get(canonical) else {
             return;
         };
         let mut owner = commands.entity(on.0);
@@ -508,11 +677,12 @@ fn structure_context<'a>(
     params: &'a Params,
     tile: &'a Tile,
     opts: &DisplayOpts,
+    has_exodus: bool,
 ) -> Option<(StructureKind, Option<&'a Settlement>, &'a StructureAttrs)> {
     let structure = tile.structure.as_ref()?;
     let settlement = match structure {
         Structure::Settlement(settlement) => {
-            if !opts.cities || tile.tile_events.contains(TileEventKind::Exodus) {
+            if !opts.cities || has_exodus {
                 return None;
             }
             Some(settlement)
@@ -532,8 +702,9 @@ fn structure_sprite(
     tile: &Tile,
     row: i32,
     opts: &DisplayOpts,
+    has_exodus: bool,
 ) -> Option<SpriteVisual> {
-    let (kind, settlement, attrs) = structure_context(params, tile, opts)?;
+    let (kind, settlement, attrs) = structure_context(params, tile, opts, has_exodus)?;
     let placement = attrs.placement(row);
     let sprite = Sprite::from_atlas_image(
         structures.get(kind),
@@ -556,8 +727,9 @@ fn icon_sprite(
     tile: &Tile,
     row: i32,
     opts: &DisplayOpts,
+    has_exodus: bool,
 ) -> Option<SpriteVisual> {
-    let (_, settlement, attrs) = structure_context(params, tile, opts)?;
+    let (_, settlement, attrs) = structure_context(params, tile, opts, has_exodus)?;
     let settlement = settlement.filter(|_| opts.city_icons)?;
     let texture = &animal_textures[&settlement.id];
     let placement = attrs.placement(row);
@@ -607,14 +779,16 @@ fn event_sprite(
     desaturation: &DesaturationMaterialHandle,
     tile: &Tile,
     counter: &AnimationCounter,
+    tile_events: &TileEventsView,
+    entity: Entity,
 ) -> Option<SpriteVisual> {
-    let event = tile
-        .tile_events
-        .iter()
+    let event = tile_events
+        .events(entity)
+        .into_iter()
         .filter(|event| event.draw_priority() > 0)
         .max_by_key(|event| event.draw_priority())?;
     let texture = tile_animation_textures.get(event.kind().as_ref())?;
-    let animation = AnimatedTexture::from((event, tile));
+    let animation = AnimatedTexture::from((&event, tile));
     Some(SpriteVisual {
         sprite: texture.sprite(animation.index(counter.fast)),
         transform: Coords(0, 0).center(Z_TILE_EVENT),
@@ -666,10 +840,10 @@ impl AnimationCounter {
         }
     }
 }
-impl From<(&TileEvent, &Tile)> for AnimatedTexture {
-    fn from((tile_event, tile): (&TileEvent, &Tile)) -> Self {
+impl From<(&EventsEnum, &Tile)> for AnimatedTexture {
+    fn from((tile_event, tile): (&EventsEnum, &Tile)) -> Self {
         match tile_event {
-            TileEvent::Vehicle {
+            EventsEnum::Vehicle {
                 kind,
                 age,
                 direction,
@@ -692,7 +866,7 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
                     start,
                 }
             }
-            TileEvent::Troop { age, .. } => {
+            EventsEnum::Troop { age, .. } => {
                 let mut start = 0;
                 if tile.biome.is_sea() {
                     start += 2;
@@ -706,7 +880,7 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
                     start,
                 }
             }
-            TileEvent::NuclearExplosion { .. } => AnimatedTexture {
+            EventsEnum::NuclearExplosion { .. } => AnimatedTexture {
                 speed: AnimatedTextureSpeed::Fast,
                 n_frame: 3,
                 start: 0,
@@ -720,33 +894,33 @@ impl From<(&TileEvent, &Tile)> for AnimatedTexture {
     }
 }
 
-impl TileEvent {
+impl EventsEnum {
     fn draw_priority(&self) -> usize {
         match self {
-            TileEvent::Fire => 90,
-            TileEvent::BlackDust { .. } => 10,
-            TileEvent::AerosolInjection { .. } => 20,
-            TileEvent::Plague { cured, .. } => {
+            EventsEnum::Fire => 90,
+            EventsEnum::BlackDust { .. } => 10,
+            EventsEnum::AerosolInjection { .. } => 20,
+            EventsEnum::Plague { cured, .. } => {
                 if *cured {
                     0
                 } else {
                     31
                 }
             }
-            TileEvent::Vehicle { .. } => 40,
-            TileEvent::Decadence { cured } => {
+            EventsEnum::Vehicle { .. } => 40,
+            EventsEnum::Decadence { cured } => {
                 if *cured {
                     0
                 } else {
                     30
                 }
             }
-            TileEvent::War { .. } => 32,
-            TileEvent::NuclearExplosion { .. } => 90,
-            TileEvent::Troop { .. } => 41,
-            TileEvent::Exodus { .. } => 90,
-            TileEvent::VolcanicEruption { .. } => 90,
-            TileEvent::SolarRay { .. } => 95,
+            EventsEnum::War { .. } => 32,
+            EventsEnum::NuclearExplosion { .. } => 90,
+            EventsEnum::Troop { .. } => 41,
+            EventsEnum::Exodus { .. } => 90,
+            EventsEnum::VolcanicEruption { .. } => 90,
+            EventsEnum::SolarRay { .. } => 95,
         }
     }
 }

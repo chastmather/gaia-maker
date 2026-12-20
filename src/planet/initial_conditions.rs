@@ -1,18 +1,19 @@
+use bevy::prelude::{In, Res, ResMut};
 use rand::RngExt as _;
 
-use super::{Biome, InitialCondition, Params, Planet, Sim, misc::SymmetricalLinearDist};
+use super::{Biome, InitialCondition, Params, Sim, Tiles, misc::SymmetricalLinearDist};
 
 pub fn apply_initial_condition(
-    planet: &mut Planet,
-    sim: &mut Sim,
-    initial_condition: InitialCondition,
-    _params: &Params,
+    In(initial_condition): In<InitialCondition>,
+    mut sim: ResMut<Sim>,
+    _params: Res<Params>,
+    mut tiles: Tiles,
 ) {
     match initial_condition {
         InitialCondition::Snowball { thickness } => {
-            for p in planet.map.iter_idx() {
+            for p in tiles.iter_idx() {
                 let t = 250.0;
-                let tile = &mut planet.map[p];
+                let mut tile = tiles.get_mut(p);
                 if tile.biome.is_land() {
                     tile.biome = Biome::IceSheet;
                 } else {

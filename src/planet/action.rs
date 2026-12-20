@@ -1,38 +1,50 @@
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use super::*;
-use bevy::prelude::{In, Res, ResMut};
+use bevy::prelude::{Commands, In, Res, ResMut};
 
 impl BuildingAttrs {
     pub fn buildable(&self, res: &Resources) -> ControlFlow<Cost> {
         if res.surplus_power() + self.power < 0.0 {
-            return Break(Cost::Power { min_cost: self.power, cycles: 0 });
+            return Break(Cost::Power {
+                min_cost: self.power,
+                cycles: 0,
+            });
         }
         if self.cost > res.material {
-            return Break(Cost::Material { min_cost: self.cost });
+            return Break(Cost::Material {
+                min_cost: self.cost,
+            });
         }
         Continue(())
     }
 }
 
 impl Planet {
-    pub fn place(&mut self, p: Coords, structure: Structure, params: &Params, res: &mut Resources) {
-        assert!(self.placeable(p));
+    pub fn place(
+        &mut self,
+        tiles: &mut Tiles,
+        p: Coords,
+        structure: Structure,
+        params: &Params,
+        res: &mut Resources,
+    ) {
+        assert!(self.placeable(tiles, p));
         let kind = structure.kind();
-        self.map[p].structure = Some(structure);
+        tiles.get_mut(p).structure = Some(structure);
 
         res.material -= params.structures[&kind].building.cost;
     }
 
-    pub fn placeable(&self, p: Coords) -> bool {
-        if !self.map.in_range(p) {
+    pub fn placeable(&self, tiles: &Tiles, p: Coords) -> bool {
+        if !tiles.in_range(p) {
             return false;
         }
-        self.map[p].structure.is_none()
+        tiles.get(p).structure.is_none()
     }
 
-    pub fn demolition(&mut self, p: Coords) -> bool {
-        let structure = &mut self.map[p].structure;
+    pub fn demolition(&mut self, tiles: &mut Tiles, p: Coords) -> bool {
+        let structure = &mut tiles.get_mut(p).structure;
         if structure.is_some() && !matches!(structure, Some(Structure::Settlement(_))) {
             *structure = None;
             true
@@ -43,17 +55,21 @@ impl Planet {
 
     pub fn cause_tile_event(
         &mut self,
+        tiles: &Tiles,
         p: Coords,
         kind: TileEventKind,
         sim: &mut Sim,
         params: &Params,
         res: &mut Resources,
         events: &mut Events,
+        commands: &mut Commands,
     ) -> bool {
         let cost = params.event.tile_event_costs[&kind];
         if res.enough_to_consume(cost) {
             res.consume(cost);
-            super::tile_event::cause_tile_event(self, p, kind, sim, params, events);
+            super::tile_event::cause_tile_event(
+                self, tiles, p, kind, sim, params, events, commands,
+            );
             true
         } else {
             false
@@ -62,6 +78,7 @@ impl Planet {
 
     pub fn animal_spawnable(
         &self,
+        tiles: &Tiles,
         p: Coords,
         animal_id: AnimalId,
         params: &Params,
@@ -69,21 +86,22 @@ impl Planet {
     ) -> bool {
         let attr = &params.animals[&animal_id];
 
-        self.map[p].animal[attr.size as usize].is_none() && attr.cost <= res.gene_point
+        tiles.get(p).animal[attr.size as usize].is_none() && attr.cost <= res.gene_point
     }
 
     pub fn spawn_animal(
         &mut self,
+        tiles: &mut Tiles,
         p: Coords,
         animal_id: AnimalId,
         params: &Params,
         res: &mut Resources,
     ) {
-        assert!(self.animal_spawnable(p, animal_id, params, res));
+        assert!(self.animal_spawnable(tiles, p, animal_id, params, res));
 
         let attr = &params.animals[&animal_id];
         res.gene_point -= attr.cost;
-        self.map[p].animal[attr.size as usize] = Some(Animal {
+        tiles.get_mut(p).animal[attr.size as usize] = Some(Animal {
             id: animal_id,
             n: 0.1,
             evo_exp: 0.0,
@@ -92,18 +110,27 @@ impl Planet {
 
     pub fn civilize_animal(
         &mut self,
+        tiles: &mut Tiles,
         p: Coords,
         animal_id: AnimalId,
         params: &Params,
         res: &mut Resources,
         civs: &mut Civs,
     ) {
-        res.consume(Cost::GenePoint { min_cost: params.event.civilize_cost });
-        super::civ::civilize_animal(self, params, p, animal_id, true, civs);
+        res.consume(Cost::GenePoint {
+            min_cost: params.event.civilize_cost,
+        });
+        super::civ::civilize_animal(self, tiles, params, p, animal_id, true, civs);
     }
 
-    pub fn get_civilizable_animal(&mut self, p: Coords, _params: &Params) -> Option<AnimalId> {
-        self.map[p]
+    pub fn get_civilizable_animal(
+        &self,
+        tiles: &Tiles,
+        p: Coords,
+        _params: &Params,
+    ) -> Option<AnimalId> {
+        tiles
+            .get(p)
             .animal
             .iter()
             .rev()

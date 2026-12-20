@@ -5,7 +5,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use crate::config::Config;
 use crate::saveload::SavedTime;
 use crate::screen::Centering;
-use crate::tutorial::TutorialState;
+use crate::tutorial::{TUTORIAL_PLANET, TutorialState};
 use crate::ui::{UiWindowsSystemSet, WindowsOpenState};
 use crate::{GameSpeed, GameState, planet::*};
 
@@ -67,7 +67,7 @@ impl Plugin for ManagePlanetPlugin {
                 FixedUpdate,
                 update
                     .pipe(run_simulation)
-                    //                .pipe(finish_simulation)
+                    .pipe(finish_simulation)
                     .run_if(in_state(GameState::InGame)),
             )
             .add_observer(save_global_data_on_changed)
@@ -188,13 +188,30 @@ fn update(
     advance_planet
 }
 
-fn run_simulation(In(advance): In<bool>, world: &mut World)
-//-> bool
- {
+fn run_simulation(In(advance): In<bool>, world: &mut World) -> bool {
     if advance {
         world.run_schedule(PlanetSimulation);
     }
-  //  advance
+    advance
+}
+
+fn finish_simulation(
+    In(advance): In<bool>,
+    mut planet: ResMut<Planet>,
+    params: Res<Params>,
+    config: Res<Config>,
+    mut cmd: Commands,
+) {
+    if !advance {
+        return;
+    }
+    planet.monitor(&params, config.report_lifespan);
+    if config.autosave_enabled && planet.cycles % config.autosave_cycle_duration == 0 {
+        cmd.trigger(ManagePlanet::Save {
+            auto: true,
+            _new_name: None,
+        });
+    }
 }
 
 #[derive(Clone, Debug, Event, Resource)]
@@ -224,6 +241,7 @@ fn manage_planet(
     loaded: Option<PlanetSaveResources>,
     mut save_state: ResMut<SaveState>,
     initialized: If<ManagementResources>,
+    tiles: Tiles,
 ) {
     let ManagementResources {
         params,
@@ -233,7 +251,7 @@ fn manage_planet(
 
     let new_planet = match on.event() {
         ManagePlanet::New(start_params) => {
-            let (planet, mut res, civs, events) = Planet::new(start_params, &params);
+            let (planet, map, mut res, civs, events) = Planet::new(start_params, &params);
             let sub_dir_name = sanitize_filename::sanitize_with_options(
                 &start_params.basics.name,
                 sanitize_filename::Options {
@@ -248,13 +266,13 @@ fn manage_planet(
                 .push_front((SavedTime::now(), sub_dir_name.clone()));
             save_state.change_current(&sub_dir_name, true);
 
-            if planet.basics.origin == Origin::Tutorial {
+            if planet.basics.origin == TUTORIAL_PLANET {
                 save_state.save_file_metadata.tutorial_state = Some(TutorialState::default());
                 res.material = 8.0e+5; // Additional material for tutorial
             }
 
             if let Err(e) =
-                crate::saveload::save_to(&planet, &res, &civs, &events, &mut save_state, true)
+                crate::saveload::save_to(&planet, &res, &civs, &events, &map, &mut save_state, true)
             {
                 log::warn!("cannot save: {:?}", e);
             }
@@ -262,7 +280,7 @@ fn manage_planet(
             global_data.latest_save_dir_file = Some((sub_dir_name, true, 1));
             cmd.trigger(GlobalDataChanged::default());
 
-            Some((planet, res, civs, events))
+            Some((planet, map, res, civs, events))
         }
         ManagePlanet::Save { auto, .. } => {
             let Some(PlanetSaveResources {
@@ -275,7 +293,16 @@ fn manage_planet(
                 log::warn!("cannot save without a loaded planet");
                 return;
             };
-            match crate::saveload::save_to(&planet, &res, &civs, &events, &mut save_state, *auto) {
+            let map = tiles.to_map();
+            match crate::saveload::save_to(
+                &planet,
+                &res,
+                &civs,
+                &events,
+                &map,
+                &mut save_state,
+                *auto,
+            ) {
                 Ok((save_sub_dir, n)) => {
                     global_data.latest_save_dir_file = Some((save_sub_dir, *auto, n));
                     crate::saveload::check_save_files_limit(&mut save_state, &conf);
@@ -296,9 +323,9 @@ fn manage_planet(
             let prev_save_sub_dir = save_state.current_save_sub_dir.clone();
             save_state.change_current(sub_dir_name, false);
             match crate::saveload::load_from(&save_state, *auto, *n) {
-                Ok((planet, metadata)) => {
+                Ok((state, metadata)) => {
                     save_state.save_file_metadata = metadata;
-                    Some(planet)
+                    Some(state)
                 }
                 Err(e) => {
                     log::warn!("cannot load: {:?}", e);
@@ -350,13 +377,20 @@ fn manage_planet(
 
 /// Replace the complete saved state before refreshing derived simulation resources.
 fn install_planet(
-    In((planet, res, civs, events)): In<(Planet, Resources, Civs, Events)>,
+    In((planet, map, res, civs, events)): In<(Planet, PlanetMap<Tile>, Resources, Civs, Events)>,
     mut cmd: Commands,
+    old_tiles: Query<Entity, With<TileCoords>>,
     params: Res<Params>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     cmd.trigger(Centering::from(&planet));
-    cmd.insert_resource(Sim::new(&planet, &params));
+    let sim = Sim::new_from_map(&planet, &map, &*params);
+    for entity in &old_tiles {
+        cmd.entity(entity).despawn();
+    }
+    let index = TileEntities::spawn_with_commands(&mut cmd, &map);
+    cmd.insert_resource(index);
+    cmd.insert_resource(sim);
     cmd.insert_resource(CycleCache::new(&planet));
     cmd.insert_resource(planet);
     cmd.insert_resource(res);
@@ -370,8 +404,8 @@ fn install_planet(
 impl From<&Planet> for Centering {
     fn from(value: &Planet) -> Self {
         Centering::new(Vec2::new(
-            value.map.sides().0 as f32 * TILE_SIZE / 2.0,
-            value.map.sides().1 as f32 * TILE_SIZE / 2.0,
+            value.sides().0 as f32 * TILE_SIZE / 2.0,
+            value.sides().1 as f32 * TILE_SIZE / 2.0,
         ))
     }
 }
@@ -383,21 +417,17 @@ mod tests {
     #[test]
     fn gameplay_gates_cycles_and_emits_autosave_after_simulation() {
         let params = crate::planet::test_params();
-        let (planet, res, civs, events) = Planet::new(&params.default_start_params, &params);
-        let sim = Sim::new(&planet, &params);
+        let (planet, map, res, civs, events) = Planet::new(&params.default_start_params, &params);
+        let sim = Sim::new_from_map(&planet, &map, &params);
         let cache = CycleCache::new(&planet);
-        let Config {
-            autosave_enabled,
-            autosave_cycle_duration,
-            slow_speed_sim_duration_ms,
-            ..
-        } = &mut toml::from_str(include_str!("../../assets/default.config.toml")).unwrap();
-        *autosave_enabled = true;
-        *autosave_cycle_duration = 1;
-        *slow_speed_sim_duration_ms = 10;
-
+        let mut conf: Config = toml::from_str(include_str!("../assets/default.conf.toml")).unwrap();
+        conf.autosave_enabled = true;
+        conf.autosave_cycle_duration = 1;
+        conf.slow_speed_sim_duration_ms = 10;
         let mut app = App::new();
-        app.add_plugins(SimulationPlugin)
+        app.add_plugins(SimulationPlugin).add_observer(pause_on_switch);
+        let tiles = TileEntities::spawn_in_world(app.world_mut(), &map);
+        app.insert_resource(tiles)
             .insert_resource(res)
             .insert_resource(civs)
             .insert_resource(events)
@@ -405,13 +435,13 @@ mod tests {
             .insert_resource(sim)
             .insert_resource(cache)
             .insert_resource(params)
-            .init_resource::<Config>()
+            .insert_resource(conf)
             .init_resource::<GameSpeed>()
             .init_resource::<Time<Real>>()
             .init_resource::<WindowsOpenState>()
             .add_systems(
                 FixedUpdate,
-                update.pipe(run_simulation), //.pipe(finish_simulation),
+                update.pipe(run_simulation).pipe(finish_simulation),
             );
         let step = |app: &mut App| {
             app.world_mut()
@@ -460,7 +490,7 @@ mod tests {
     #[test]
     fn loaded_params_are_available_after_deferred_insertion() {
         fn load_params(mut commands: Commands) {
-            let params: Params = ron::from_str(include_str!("../../assets/planet.params.ron"))
+            let params: Params = ron::from_str(include_str!("../assets/planet.params.ron"))
                 .expect("repository parameters must deserialize");
             commands.insert_resource(params);
         }
@@ -478,19 +508,19 @@ mod tests {
     #[test]
     fn installing_a_loaded_planet_replaces_civs_events_and_scratch_state() {
         let params = crate::planet::test_params();
-        let (mut planet, res, mut civs, mut events) =
+        let (planet, mut map, res, mut civs, mut events) =
             Planet::new(&params.default_start_params, &params);
         let id = AnimalId::from("fox").unwrap();
         let old_id = AnimalId::from("rat").unwrap();
         let p = geom::Coords(0, 0);
         civs.get_or_insert(id).name = Some("Foxes".into());
-        planet.map[p].structure = Some(Structure::Settlement(Settlement {
+        map[p].structure = Some(Structure::Settlement(Settlement {
             id,
             pop: 10.0.into(),
             ..default()
         }));
         events.start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
-        let bytes = save::to_vec(&planet, &res, &civs, &events).unwrap();
+        let bytes = save::to_vec(&planet, &res, &civs, &events, &map).unwrap();
         let loaded = save::from_slice(&bytes).unwrap();
         let mut app = App::new();
         app.add_plugins((bevy::state::app::StatesPlugin, SimulationPlugin))
@@ -511,7 +541,7 @@ mod tests {
         assert_eq!(world.resource::<CycleCache>().domain[p].unwrap().0, id);
         assert_eq!(
             world.resource::<CycleCache>().settlement_cr.sides(),
-            planet.map.sides()
+            planet.sides()
         );
         assert_eq!(world.resource::<Planet>().cycles, 0);
         assert_eq!(world.resource::<Resources>().material, res.material);

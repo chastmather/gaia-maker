@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::{LazyLock, RwLock};
 
+use bevy::prelude::Commands;
 use geom::Coords;
 
 use crate::planet::*;
@@ -30,40 +31,26 @@ pub(super) fn tile_log<F: FnOnce(Coords) -> T, T: ToString>(
 }
 
 pub fn tile_debug_info(
-    planet: &Planet,
+    tiles: &Tiles,
     sim: &Sim,
     cache: &CycleCache,
     p: Coords,
 ) -> Vec<(&'static str, String)> {
     let mut v = Vec::new();
+    let tile = tiles.get(p);
 
-    v.push(("height", format!("{:.1}", planet.map[p].height)));
+    v.push(("height", format!("{:.1}", tile.height)));
     v.push(("humidity", format!("{:.1}", sim.humidity[p])));
     v.push(("albedo", format!("{}", sim.albedo[p])));
-    v.push((
-        "sea_temp",
-        format!("{:.1}", planet.map[p].sea_temp - KELVIN_CELSIUS),
-    ));
-    v.push(("ice", format!("{}", planet.map[p].ice)));
-    v.push((
-        "buried carbon",
-        format!("{:.2e}", planet.map[p].buried_carbon),
-    ));
-    v.push((
-        "animal0",
-        animals_debug_text_in_tile(&planet.map[p].animal[0]),
-    ));
-    v.push((
-        "animal1",
-        animals_debug_text_in_tile(&planet.map[p].animal[1]),
-    ));
-    v.push((
-        "animal2",
-        animals_debug_text_in_tile(&planet.map[p].animal[2]),
-    ));
+    v.push(("sea_temp", format!("{:.1}", tile.sea_temp - KELVIN_CELSIUS)));
+    v.push(("ice", format!("{}", tile.ice)));
+    v.push(("buried carbon", format!("{:.2e}", tile.buried_carbon)));
+    v.push(("animal0", animals_debug_text_in_tile(&tile.animal[0])));
+    v.push(("animal1", animals_debug_text_in_tile(&tile.animal[1])));
+    v.push(("animal2", animals_debug_text_in_tile(&tile.animal[2])));
     v.push((
         "pop, tech_exp",
-        match &planet.map[p].structure {
+        match &tile.structure {
             Some(Structure::Settlement(settlement)) => {
                 format!(
                     "{}: {:.2}, {:+.1}",
@@ -75,7 +62,7 @@ pub fn tile_debug_info(
     ));
     v.push((
         "settlement state",
-        match &planet.map[p].structure {
+        match &tile.structure {
             Some(Structure::Settlement(settlement)) => {
                 format!(
                     "{} {}",
@@ -88,7 +75,7 @@ pub fn tile_debug_info(
     ));
     v.push((
         "strength",
-        match &planet.map[p].structure {
+        match &tile.structure {
             Some(Structure::Settlement(settlement)) => {
                 format!("{}", settlement.str)
             }
@@ -112,91 +99,167 @@ fn animals_debug_text_in_tile(animal: &Option<Animal>) -> String {
 }
 
 pub trait PlanetDebug {
-    fn edit_biome(&mut self, p: Coords, biome: Biome);
-    fn change_height(&mut self, p: Coords, value: i32, sim: &mut Sim, params: &Params);
-    fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs);
+    fn edit_biome(&mut self, tiles: &mut Tiles, p: Coords, biome: Biome);
+    fn change_height(
+        &mut self,
+        tiles: &mut Tiles,
+        p: Coords,
+        value: i32,
+        sim: &mut Sim,
+        params: &Params,
+    );
+    fn place_settlement(
+        &mut self,
+        tiles: &mut Tiles,
+        p: Coords,
+        settlement: Settlement,
+        civs: &mut Civs,
+    );
     fn cause_decadence(
         &mut self,
+        tiles: &Tiles,
         p: Coords,
         sim: &mut Sim,
         params: &Params,
         events: &mut Events,
         civs: &Civs,
+        commands: &mut Commands,
     );
-    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params, events: &mut Events);
-    fn cause_nuclear_explosion(&mut self, p: Coords, sim: &mut Sim, params: &Params);
-    fn delete_civilization(&mut self, civs: &mut Civs, events: &mut Events);
-    fn delete_animals(&mut self);
-    fn height_map_as_string(&self) -> String;
+    fn cause_civil_war(
+        &mut self,
+        tiles: &Tiles,
+        p: Coords,
+        sim: &mut Sim,
+        params: &Params,
+        events: &mut Events,
+        commands: &mut Commands,
+    );
+    fn cause_nuclear_explosion(
+        &mut self,
+        tiles: &Tiles,
+        p: Coords,
+        sim: &mut Sim,
+        params: &Params,
+        commands: &mut Commands,
+    );
+    fn delete_civilization(
+        &mut self,
+        tiles: &mut Tiles,
+        civs: &mut Civs,
+        events: &mut Events,
+        commands: &mut Commands,
+    );
+    fn delete_animals(&mut self, tiles: &mut Tiles);
+    fn height_map_as_string(&self, tiles: &Tiles) -> String;
 }
 
 impl PlanetDebug for Planet {
-    fn edit_biome(&mut self, p: Coords, biome: Biome) {
-        self.map[p].biome = biome;
+    fn edit_biome(&mut self, tiles: &mut Tiles, p: Coords, biome: Biome) {
+        tiles.get_mut(p).biome = biome;
     }
 
-    fn change_height(&mut self, p: Coords, value: i32, sim: &mut Sim, params: &Params) {
-        let h = &mut self.map[p].height;
-        *h += value;
-        //   *h = *h.max(0);
-        self.update_sea_level(sim, params);
+    fn change_height(
+        &mut self,
+        tiles: &mut Tiles,
+        p: Coords,
+        value: i32,
+        sim: &mut Sim,
+        params: &Params,
+    ) {
+        tiles.get_mut(p).height += value;
+        self.update_sea_level(tiles, sim, params);
     }
 
-    fn place_settlement(&mut self, p: Coords, settlement: Settlement, civs: &mut Civs) {
-        if self.map[p].structure.is_none() {
+    fn place_settlement(
+        &mut self,
+        tiles: &mut Tiles,
+        p: Coords,
+        settlement: Settlement,
+        civs: &mut Civs,
+    ) {
+        if tiles.get(p).structure.is_none() {
             civs.get_or_insert(settlement.id);
-            self.map[p].structure = Some(Structure::Settlement(settlement));
+            tiles.get_mut(p).structure = Some(Structure::Settlement(settlement));
         }
     }
 
     fn cause_decadence(
         &mut self,
+        tiles: &Tiles,
         p: Coords,
         sim: &mut Sim,
         params: &Params,
         events: &mut Events,
         civs: &Civs,
+        commands: &mut Commands,
     ) {
-        super::decadence::cause_decadence(self, sim, params, p, events, civs);
+        super::decadence::cause_decadence(self, tiles, sim, params, p, events, civs, commands);
     }
 
-    fn cause_civil_war(&mut self, p: Coords, sim: &mut Sim, params: &Params, events: &mut Events) {
-        if let Some(Structure::Settlement(settlement)) = self.map[p].structure {
-            super::war::start_civil_war(self, sim, params, p, settlement, events);
+    fn cause_civil_war(
+        &mut self,
+        tiles: &Tiles,
+        p: Coords,
+        sim: &mut Sim,
+        params: &Params,
+        events: &mut Events,
+        commands: &mut Commands,
+    ) {
+        if let Some(Structure::Settlement(settlement)) = tiles.get(p).structure {
+            super::war::start_civil_war(tiles, sim, params, p, settlement, events, commands);
         }
     }
 
-    fn cause_nuclear_explosion(&mut self, p: Coords, _sim: &mut Sim, params: &Params) {
-        self.map[p].tile_events.insert(TileEvent::NuclearExplosion {
-            remaining_cycles: params.event.nuclear_explosion_cycles,
+    fn cause_nuclear_explosion(
+        &mut self,
+        tiles: &Tiles,
+        p: Coords,
+        _sim: &mut Sim,
+        params: &Params,
+        commands: &mut Commands,
+    ) {
+        commands.trigger(TileEvent {
+            entity: tiles.entity(p),
+            event: EventsEnum::NuclearExplosion {
+                remaining_cycles: params.event.nuclear_explosion_cycles,
+            },
         });
     }
 
-    fn delete_civilization(&mut self, civs: &mut Civs, events: &mut Events) {
+    fn delete_civilization(
+        &mut self,
+        tiles: &mut Tiles,
+        civs: &mut Civs,
+        events: &mut Events,
+        commands: &mut Commands,
+    ) {
         civs.clear();
         events.clear();
-        for p in self.map.iter_idx() {
-            if matches!(self.map[p].structure, Some(Structure::Settlement(_))) {
-                self.map[p].structure = None;
+        for p in tiles.iter_idx() {
+            let entity = tiles.entity(p);
+            if matches!(tiles.get(p).structure, Some(Structure::Settlement(_))) {
+                tiles.get_mut(p).structure = None;
             }
-            self.map[p].tile_events.remove(TileEventKind::Vehicle);
-            self.map[p].tile_events.remove(TileEventKind::Troop);
+            commands
+                .entity(entity)
+                .remove::<TileVehicle>()
+                .remove::<TileTroop>();
         }
     }
 
-    fn delete_animals(&mut self) {
-        for p in self.map.iter_idx() {
-            self.map[p].animal = [None; 3];
+    fn delete_animals(&mut self, tiles: &mut Tiles) {
+        for p in tiles.iter_idx() {
+            tiles.get_mut(p).animal = [None; 3];
         }
     }
 
-    fn height_map_as_string(&self) -> String {
+    fn height_map_as_string(&self, tiles: &Tiles) -> String {
         let mut s = String::new();
         write!(s, "[").unwrap();
-        for (i, p) in self.map.iter_idx().enumerate() {
+        for (i, p) in tiles.iter_idx().enumerate() {
             let separator = if i == 0 { "" } else { "," };
             let newline = if i % 64 == 0 { "\n" } else { "" };
-            write!(s, "{}{}{:.2}", separator, newline, self.map[p].height).unwrap();
+            write!(s, "{}{}{:.2}", separator, newline, tiles.get(p).height).unwrap();
         }
         write!(s, "]").unwrap();
         s

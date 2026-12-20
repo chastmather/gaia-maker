@@ -8,7 +8,9 @@ use num_traits::FromPrimitive;
 use crate::{
     GameState,
     audio::SoundEffectPlayer,
-    planet::{Achievement, Params, Planet, Resources, Sim, check_achievements},
+    planet::{
+        Achievement, Params, Planet, Resources, Sim, TileEventsView, Tiles, check_achievements,
+    },
 };
 
 #[derive(Debug, Resource)]
@@ -80,6 +82,8 @@ fn check_periodic(
     mut achievement_notification: ResMut<AchievementNotification>,
     mut sim: ResMut<Sim>,
     civs: Res<crate::planet::Civs>,
+    tiles: Tiles,
+    tile_events: TileEventsView,
     mut se_player: SoundEffectPlayer,
     time: Res<Time<Real>>,
 ) {
@@ -98,12 +102,14 @@ fn check_periodic(
 
     check_achievements(
         &planet,
+        &tiles,
         &res,
         &unlocked_achievements.0,
         &mut new_achievements,
         &params,
         &sim,
         &civs,
+        &tile_events,
     );
 
     sim.new_achievements.extend(new_achievements);
