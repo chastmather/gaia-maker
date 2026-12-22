@@ -1,0 +1,5 @@
+(
+    settlement_str_supply_ratio: 0.3,
+    moved_troop_str_remaing_rate: 1,
+    garrison_troop_str_remaing_rate: 1,
+)

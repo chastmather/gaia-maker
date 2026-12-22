@@ -1,3 +1,8 @@
+use crate::buildings::structure::{SpaceBuildingAttrMap, Structure, StructureAttrMap};
+use crate::events::EventParams;
+use crate::manage_planet::ManagePlanet;
+use crate::sim::resources::Resources;
+use crate::world::Planet;
 use bevy::{app::AppExit, prelude::*};
 use bevy_egui::{EguiContexts, egui};
 use strum::IntoEnumIterator;
@@ -6,10 +11,7 @@ use crate::{
     GameSpeed, GameState,
     achievement_save::AchievementNotification,
     audio::SoundEffectPlayer,
-    config::Config,
     draw::DisplayOpts,
-    manage_planet::ManagePlanet,
-    planet::{Params, Planet, Resources, StructureKind},
     screen::{CursorMode, OccupiedScreenSpace},
     text::WithUnitDisplay,
 };
@@ -27,9 +29,12 @@ pub fn toolbar(
         MessageWriter<AppExit>,
         ResMut<NextState<GameState>>,
     ),
-    mut achievement_notification: ResMut<AchievementNotification>,
+    achievement_notification: Option<Res<AchievementNotification>>,
     mut display_opts: ResMut<DisplayOpts>,
-    (textures, planet, params, conf): (Res<UiTextures>, Res<Planet>, Res<Params>, Res<Config>),
+    (textures, planet): (Res<UiTextures>, Res<Planet>),
+    structures: Res<StructureAttrMap>,
+    space_buildings: Res<SpaceBuildingAttrMap>,
+    event_params: Res<EventParams>,
     resources: Res<Resources>,
     mut se_player: SoundEffectPlayer,
     mut right_ui_width: Local<f32>,
@@ -59,8 +64,10 @@ pub fn toolbar(
                     (&mut app_exit_events, &mut next_game_state),
                     &textures,
                     (&planet, &resources),
-                    &params,
-                    &mut achievement_notification,
+                    &structures,
+                    &space_buildings,
+                    &event_params,
+                    achievement_notification.as_ref().map(|n| n.achievement),
                     &mut edited_display_opts,
                     &mut se_player,
                     &mut right_ui_width,
@@ -74,7 +81,6 @@ pub fn toolbar(
 
     display_opts.set_if_neq(edited_display_opts);
     occupied_screen_space.toolbar_height = height;
-    occupied_screen_space.occupied_top = height * conf.ui.scale_factor;
 }
 
 fn toolbar_ui(
@@ -86,8 +92,10 @@ fn toolbar_ui(
     (app_exit_events, next_game_state): (&mut MessageWriter<AppExit>, &mut NextState<GameState>),
     textures: &UiTextures,
     (planet, resources): (&Planet, &Resources),
-    params: &Params,
-    achievement_notification: &mut AchievementNotification,
+    structures: &StructureAttrMap,
+    space_buildings: &SpaceBuildingAttrMap,
+    event_params: &EventParams,
+    achievement_notification: Option<crate::reporting::achievement::Achievement>,
     display_opts: &mut DisplayOpts,
     se_player: &mut SoundEffectPlayer,
     right_ui_width: &mut f32,
@@ -118,7 +126,14 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-build"))
                 .ui(ui, |ui| {
-                    build_menu(ui, &mut cursor_mode, textures, params, se_player);
+                    build_menu(
+                        ui,
+                        &mut cursor_mode,
+                        textures,
+                        structures,
+                        space_buildings,
+                        se_player,
+                    );
                 })
                 .0
                 .clicked()
@@ -127,7 +142,14 @@ fn toolbar_ui(
         let menu_clicked =
             egui::containers::menu::MenuButton::from_button(menu_button("ui/icon-action"))
                 .ui(ui, |ui| {
-                    action_menu(ui, &mut cursor_mode, textures, params, se_player);
+                    action_menu(
+                        ui,
+                        &mut cursor_mode,
+                        textures,
+                        space_buildings,
+                        event_params,
+                        se_player,
+                    );
                 })
                 .0
                 .clicked()
@@ -153,7 +175,7 @@ fn toolbar_ui(
 
         // Other windows
         let resp = ui.add(super::image_button(textures.get("ui/icon-achievements")));
-        let resp = if let Some(achievement) = achievement_notification.achievement {
+        let resp = if let Some(achievement) = achievement_notification {
             resp.show_tooltip_ui(|ui| {
                 ui.set_width(200.0);
                 ui.strong(t!("new-achievement"));
@@ -167,7 +189,7 @@ fn toolbar_ui(
             resp.on_hover_text(t!("achievements"))
         };
         if resp.clicked() {
-            *achievement_notification = AchievementNotification::default();
+            cmd.remove_resource::<AchievementNotification>();
             wos.achievements = !wos.achievements;
         }
 
@@ -260,7 +282,8 @@ fn build_menu(
     ui: &mut egui::Ui,
     cursor_mode: &mut NextState<CursorMode>,
     textures: &UiTextures,
-    params: &Params,
+    structures: &StructureAttrMap,
+    space_buildings: &SpaceBuildingAttrMap,
     se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("demolition")).clicked() {
@@ -270,7 +293,7 @@ fn build_menu(
     }
     ui.separator();
     let pos_tooltip = ui.response().rect.right_top() + egui::Vec2::new(16.0, 0.0);
-    for kind in StructureKind::iter().filter(|kind| kind.buildable_by_player()) {
+    for kind in Structure::iter().filter(|kind| *kind != Structure::Settlement) {
         let response = ui.button(t!(kind));
         if response.clicked() {
             cursor_mode.set(CursorMode::Build(kind));
@@ -285,7 +308,7 @@ fn build_menu(
                 pos_tooltip,
                 |ui| {
                     ui.set_max_width(super::HELP_TOOLTIP_WIDTH);
-                    HelpItem::Facilities(kind).ui(ui, textures, params);
+                    HelpItem::Facilities(kind).ui(ui, textures, structures, space_buildings);
                 },
             );
         }
@@ -297,34 +320,11 @@ fn action_menu(
     ui: &mut egui::Ui,
     cursor_mode: &mut NextState<CursorMode>,
     textures: &UiTextures,
-    params: &Params,
+    space_buildings: &SpaceBuildingAttrMap,
+    event_params: &EventParams,
     se_player: &mut SoundEffectPlayer,
 ) {
     let pos_tooltip = ui.response().rect.right_top() + egui::Vec2::new(16.0, 0.0);
-
-    for &kind in params.event.tile_event_costs.keys() {
-        let response = ui.button(t!(kind));
-        if response.clicked() {
-            cursor_mode.set(CursorMode::TileEvent(kind));
-            ui.close();
-            se_player.play("select-item");
-        }
-        if response.hovered() {
-            super::misc::show_tooltip_at(
-                &response.ctx,
-                response.layer_id,
-                response.id,
-                pos_tooltip,
-                |ui| {
-                    ui.set_max_width(super::HELP_TOOLTIP_WIDTH);
-                    HelpItem::TileEvents(kind).ui(ui, textures, params);
-                },
-            );
-        }
-        ui.end_row();
-    }
-
-    ui.separator();
 
     let response = ui.button(t!("civilize"));
     if response.clicked() {
@@ -345,7 +345,7 @@ fn action_menu(
                     ui,
                     textures,
                     "ui/icon-gene",
-                    WithUnitDisplay::GenePoint(params.event.civilize_cost).to_string(),
+                    WithUnitDisplay::GenePoint(event_params.civilize_cost).to_string(),
                 );
                 ui.separator();
                 ui.label(t!("help/civilize"));

@@ -7,11 +7,7 @@ use bytes::BufMut;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    config::Config,
-    planet::{Civs, Events, Planet, PlanetMap, Resources, Tile, save},
-    tutorial::TutorialState,
-};
+use crate::tutorial::TutorialState;
 
 pub const SAVE_FILE_EXTENSION: &str = "planet";
 
@@ -58,64 +54,60 @@ impl SaveState {
     }
 }
 
-pub fn save_to(
-    planet: &Planet,
-    res: &Resources,
-    civs: &Civs,
-    events: &Events,
-    map: &PlanetMap<Tile>,
-    save_state: &mut SaveState,
-    auto: bool,
-) -> Result<(String, usize)> {
-    let planet_data = save::to_vec(planet, res, civs, events, map)?;
+// pub fn save_to(
+//     planet: &Planet,
+//     res: &Resources,
+//     civs: &Civs,
+//     map: &PlanetMap<&Tile>,
+//     save_state: &mut SaveState,
+//     auto: bool,
+// ) -> Result<(String, usize)> {
+//     let planet_data = save::to_vec(planet, res, civs, map)?;
 
-    let bytes = SaveFile::new(
-        planet_data,
-        &planet.basics.name,
-        save_state.save_file_metadata.clone(),
-    )
-    .to_bytes();
+//     let bytes = SaveFile::new(
+//         planet_data,
+//         &planet.basics.name,
+//         save_state.save_file_metadata.clone(),
+//     )
+//     .to_bytes();
 
-    let n = if auto {
-        save_state.auto_save_files.last().copied().unwrap_or_default() + 1
-    } else {
-        save_state.manual_save_files.last().copied().unwrap_or_default() + 1
-    };
-    let file_name = save_file_name(auto, n);
+//     let n = if auto {
+//         save_state.auto_save_files.last().copied().unwrap_or_default() + 1
+//     } else {
+//         save_state.manual_save_files.last().copied().unwrap_or_default() + 1
+//     };
+//     let file_name = save_file_name(auto, n);
 
-    log::info!("save {}/{}", save_state.current_save_sub_dir, file_name);
+//     log::info!("save {}/{}", save_state.current_save_sub_dir, file_name);
 
-    crate::platform::write_savefile(&save_state.current_save_sub_dir, &file_name, &bytes)?;
+//     crate::platform::write_savefile(&save_state.current_save_sub_dir, &file_name, &bytes)?;
 
-    if auto {
-        save_state.auto_save_files.insert(n);
-    } else {
-        save_state.manual_save_files.insert(n);
-    }
+//     if auto {
+//         save_state.auto_save_files.insert(n);
+//     } else {
+//         save_state.manual_save_files.insert(n);
+//     }
 
-    Ok((save_state.current_save_sub_dir.clone(), n))
-}
+//     Ok((save_state.current_save_sub_dir.clone(), n))
+// }
 
-pub fn load_from(
-    save_state: &SaveState,
-    auto: bool,
-    n: usize,
-) -> Result<(
-    (Planet, PlanetMap<Tile>, Resources, Civs, Events),
-    SaveFileMetadata,
-)> {
-    let file_name = save_file_name(auto, n);
-    let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
-    let data = SaveFile::from_reader(reader, false)?;
-    log::info!(
-        "load save from {} version={} time=\"{}\"",
-        file_name,
-        data.version,
-        data.time.0
-    );
-    let planet = save::from_slice(&data.planet_data)?;
-    Ok((planet, data.metadata))
-}
+// pub fn load_from(
+//     save_state: &SaveState,
+//     auto: bool,
+//     n: usize,
+// ) -> Result<((Planet, PlanetMap<Tile>, Resources, Civs), SaveFileMetadata)> {
+//     let file_name = save_file_name(auto, n);
+//     let reader = crate::platform::read_savefile(&save_state.current_save_sub_dir, &file_name)?;
+//     let data = SaveFile::from_reader(reader, false)?;
+//     log::info!(
+//         "load save from {} version={} time=\"{}\"",
+//         file_name,
+//         data.version,
+//         data.time.0
+//     );
+//     let planet = save::from_slice(&data.planet_data)?;
+//     Ok((planet, data.metadata))
+// }
 
 pub struct SaveFile {
     version: String,
@@ -300,7 +292,10 @@ pub fn check_save_dir_name_dup(save_state: &SaveState, name: String) -> String {
     }
 }
 
-pub fn check_save_files_limit(save_state: &mut SaveState, conf: &Config) {
+pub fn check_save_files_limit(
+    save_state: &mut SaveState,
+    conf: &crate::manage_planet::ManageConfig,
+) {
     if save_state.auto_save_files.len() > conf.autosave_max_files
         && let Some(min) = save_state.auto_save_files.pop_first()
     {

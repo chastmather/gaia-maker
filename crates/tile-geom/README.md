@@ -18,6 +18,10 @@ Local changes relative to upstream:
   `bevy_tasks::ParallelSliceMut`, and `Deref`/`DerefMut` to `[T]` plus
   `IntoIterator` for `&Array2d`/`&mut Array2d` so row-major slice iteration is
   available through standard traits.
+- Removed `From<(usize, usize)> for Coords`; callers construct `Coords` at the
+  boundary instead of narrowing and widening indices. Added flat
+  `Index<usize>`/`IndexMut<usize>` for `Array2d`, and `iter_with_idx` walks the
+  row-major slice directly.
 
 The serialized layout of `Array2d` and `Coords` is unchanged so existing saves
 and benchmark fixtures remain loadable.

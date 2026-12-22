@@ -21,7 +21,8 @@ const OUT_OF_BOUNDS_ERR_MSG: &str = "Array2d: index out of bounds";
     Debug,
     Serialize,
     Deserialize,
-    derive_more::Constructor
+    derive_more::Constructor,
+    Default
 )]
 pub struct Coords(pub i32, pub i32);
 
@@ -73,13 +74,6 @@ impl From<(i32, i32)> for Coords {
     #[inline]
     fn from(p: (i32, i32)) -> Coords {
         Coords(p.0, p.1)
-    }
-}
-
-impl From<(usize, usize)> for Coords {
-    #[inline]
-    fn from(p: (usize, usize)) -> Coords {
-        Coords(p.0 as i32, p.1 as i32)
     }
 }
 
@@ -180,12 +174,14 @@ impl<T> Array2d<T> {
     pub fn iter_with_idx(&self) -> Array2dIterWithIdx<'_, T> {
         Array2dIterWithIdx {
             array: self,
-            rectiter: RectIter::new((0, 0), (self.w - 1, self.h - 1)),
+            index: 0,
         }
     }
 
     pub fn iter_idx(&self) -> RectIter {
-        RectIter::new((0, 0), (self.w - 1, self.h - 1))
+        let w = i32::try_from(self.w).expect("Array2d width exceeds i32");
+        let h = i32::try_from(self.h).expect("Array2d height exceeds i32");
+        RectIter::new(Coords(0, 0), Coords(w - 1, h - 1))
     }
 
     pub fn in_range<P: Into<Coords>>(&self, p: P) -> bool {
@@ -263,14 +259,30 @@ where
     pub fn swap<P: Into<Coords>>(&mut self, a: P, b: P) {
         let a = a.into();
         let b = b.into();
-        debug_assert!(0 <= a.0 && a.0 < self.w as i32, "{}", OUT_OF_BOUNDS_ERR_MSG);
-        debug_assert!(0 <= a.1 && a.1 < self.h as i32, "{}", OUT_OF_BOUNDS_ERR_MSG);
-        debug_assert!(0 <= b.0 && b.0 < self.w as i32, "{}", OUT_OF_BOUNDS_ERR_MSG);
-        debug_assert!(0 <= b.1 && b.1 < self.h as i32, "{}", OUT_OF_BOUNDS_ERR_MSG);
+        debug_assert!(
+            0 <= a.0 && (a.0 as usize) < self.w,
+            "{}",
+            OUT_OF_BOUNDS_ERR_MSG
+        );
+        debug_assert!(
+            0 <= a.1 && (a.1 as usize) < self.h,
+            "{}",
+            OUT_OF_BOUNDS_ERR_MSG
+        );
+        debug_assert!(
+            0 <= b.0 && (b.0 as usize) < self.w,
+            "{}",
+            OUT_OF_BOUNDS_ERR_MSG
+        );
+        debug_assert!(
+            0 <= b.1 && (b.1 as usize) < self.h,
+            "{}",
+            OUT_OF_BOUNDS_ERR_MSG
+        );
 
         self.v.swap(
-            (a.1 * self.w as i32 + a.0) as usize,
-            (b.1 * self.w as i32 + b.0) as usize,
+            a.1 as usize * self.w + a.0 as usize,
+            b.1 as usize * self.w + b.0 as usize,
         );
     }
 
@@ -303,6 +315,21 @@ where
 
     pub fn fill(&mut self, value: T) {
         self.v.fill(value)
+    }
+}
+
+impl<T> Index<usize> for Array2d<T> {
+    type Output = T;
+    #[inline]
+    fn index(&self, index: usize) -> &T {
+        &self.v[index]
+    }
+}
+
+impl<T> IndexMut<usize> for Array2d<T> {
+    #[inline]
+    fn index_mut(&mut self, index: usize) -> &mut T {
+        &mut self.v[index]
     }
 }
 
@@ -430,17 +457,20 @@ where
 #[derive(Clone)]
 pub struct Array2dIterWithIdx<'a, T> {
     array: &'a Array2d<T>,
-    rectiter: RectIter,
+    index: usize,
 }
 
 impl<'a, T> Iterator for Array2dIterWithIdx<'a, T> {
     type Item = (Coords, &'a T);
     fn next(&mut self) -> Option<(Coords, &'a T)> {
-        if let Some(a) = self.rectiter.next() {
-            Some((a, &self.array[a]))
-        } else {
-            None
+        let index = self.index;
+        if index >= self.array.v.len() {
+            return None;
         }
+        self.index += 1;
+        let x = index % self.array.w;
+        let y = index / self.array.w;
+        Some((Coords(x as i32, y as i32), &self.array.v[index]))
     }
 }
 
@@ -475,12 +505,12 @@ impl RectIter {
     }
 
     #[inline]
-    pub fn iter0(&self) -> Range<i32> {
+    fn iter0(&self) -> Range<i32> {
         self.top_left.0..(self.right_bottom.0 + 1)
     }
 
     #[inline]
-    pub fn iter1(&self) -> Range<i32> {
+    fn iter1(&self) -> Range<i32> {
         self.top_left.1..(self.right_bottom.1 + 1)
     }
 }
@@ -606,32 +636,28 @@ impl Iterator for MDistRangeIter {
 
 /// Iterate around center, and the range is chebyshev distance
 #[derive(Clone, Copy, PartialEq)]
-pub struct CDistRangeIter {
-    center: Coords,
-    r: i32,
+pub struct ChebyshevDisc {
     rectiter: RectIter,
 }
 
-impl CDistRangeIter {
-    pub fn new<V: Into<Coords>>(center: V, r: i32) -> CDistRangeIter {
-        assert!(r >= 0);
+impl ChebyshevDisc {
+    pub fn new<V: Into<Coords>>(center: V, radius: &u32) -> ChebyshevDisc {
+        let radius = *radius as i32;
         let center = center.into();
 
-        let top_left = Coords(center.0 - r, center.1 - r);
-        let right_bottom = Coords(center.0 + r, center.1 + r);
+        let top_left = Coords(center.0 - radius, center.1 - radius);
+        let right_bottom = Coords(center.0 + radius, center.1 + radius);
 
-        CDistRangeIter {
-            center,
-            r,
+        ChebyshevDisc {
             rectiter: RectIter::new(top_left, right_bottom),
         }
     }
 }
 
-impl Iterator for CDistRangeIter {
-    type Item = (i32, Coords);
-    fn next(&mut self) -> Option<(i32, Coords)> {
-        self.rectiter.next().map(|p| (self.center.cdistance(p), p))
+impl Iterator for ChebyshevDisc {
+    type Item = Coords;
+    fn next(&mut self) -> Option<Coords> {
+        self.rectiter.next()
     }
 }
 
@@ -967,7 +993,7 @@ mod bounds_tests {
 
     #[test]
     fn indexing_rejects_invalid_axes_including_row_aliases() {
-        fn rejects<I: Copy + std::panic::UnwindSafe>(index: I)
+        fn rejects<I: Copy + std::panic::UnwindSafe + std::panic::RefUnwindSafe>(index: I)
         where
             Array2d<i32>: IndexMut<I, Output = i32>,
         {

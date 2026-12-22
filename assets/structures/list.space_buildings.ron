@@ -1,0 +1,48 @@
+{
+    fusion_reactor: (
+        power: 30,
+        cost: 1500,
+        build_max: 20,
+    ),
+    asteroid_mining_station: (
+        power: -2,
+        cost: 400.0,
+        effect: ProduceMaterial( mass: 20 ),
+    ),
+    dyson_swarm_unit: (
+        power: 1000,
+        cost: 100000,
+        build_max: 80,
+    ),
+    orbital_mirror: (
+        power: -0.1,
+        cost: 1000,
+        build_max: 1,
+        effect: AdjustSolarPower,
+        control: increase_rate,
+    ),
+    ice_importer: (
+        power: -400,
+        cost: 500,
+        build_max: 40,
+        effect: AddWater( value: 2e+10 ),
+    ),
+    nitrogen_importer: (
+        power: -300,
+        cost: 200,
+        build_max: 50,
+        effect: SprayToAtmo( kind: nitrogen, mass: 5000, limit_atm: 1.0 ),
+    ),
+    carbon_importer: (
+        power: -10,
+        cost: 100,
+        build_max: 20,
+        effect: SprayToAtmo( kind: carbon_dioxide, mass: 183.3, limit_atm: 0.1 ),
+    ),
+    ion_irradiator: (
+        power: -4000,
+        cost: 1000,
+        build_max: 10,
+        effect: RemoveAtmo( mass: 5000, efficiency_table: [(0.0, 0.0), (0.1, 1.0), (500, 1.0)] ),
+    ),
+}

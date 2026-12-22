@@ -1,10 +1,16 @@
+use crate::buildings::requirement::Requirement;
+use crate::buildings::structure::{SpaceBuilding, Structure};
+use crate::civilization::civ::Civs;
+use crate::climate::atmosphere::GasKind;
+use crate::terrain::biome::Biome;
+use crate::world::Planet;
 use std::sync::atomic::AtomicBool;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, Display, EnumDiscriminants};
 
-use crate::{manage_planet::SaveState, planet::*};
+use crate::manage_planet::SaveState;
 
 pub const TUTORIAL_PLANET: &str = "tutorial";
 
@@ -60,12 +66,7 @@ impl Default for TutorialState {
     }
 }
 
-pub fn update_tutorial(
-    mut save_state: ResMut<SaveState>,
-    planet: Res<Planet>,
-    civs: Res<Civs>,
-    tiles: Tiles,
-) {
+pub fn update_tutorial(mut save_state: ResMut<SaveState>, planet: Res<Planet>, civs: Res<Civs>) {
     CIVILIZEABLE.store(true, std::sync::atomic::Ordering::Relaxed);
     let Some(tutorial_state) = &mut save_state.save_file_metadata.tutorial_state else {
         return;
@@ -90,7 +91,7 @@ pub fn update_tutorial(
     }
 
     for (item, checked) in &mut tutorial_state.checklist {
-        *checked = check(&planet, &tiles, *item, &civs);
+        *checked = check(&planet, *item, &civs);
     }
 }
 
@@ -197,7 +198,7 @@ impl TutorialStep {
     }
 }
 
-fn check(planet: &Planet, tiles: &Tiles, item: ChecklistItem, civs: &Civs) -> bool {
+fn check(planet: &Planet, item: ChecklistItem, civs: &Civs) -> bool {
     let requirement = match item {
         ChecklistItem::PowerChecklist1 => Requirement::SpaceBuildingBuilt {
             kind: SpaceBuilding::FusionReactor,
@@ -208,7 +209,7 @@ fn check(planet: &Planet, tiles: &Tiles, item: ChecklistItem, civs: &Civs) -> bo
             n: 5,
         },
         ChecklistItem::FertilizeChecklist1 => Requirement::StructureBuilt {
-            kind: StructureKind::FertilizationPlant,
+            kind: Structure::FertilizationPlant,
             n: 3,
         },
         ChecklistItem::FertilizeChecklist2 => Requirement::BiomeTiles {
@@ -220,7 +221,7 @@ fn check(planet: &Planet, tiles: &Tiles, item: ChecklistItem, civs: &Civs) -> bo
             n: 5,
         },
         ChecklistItem::BuildOxygenChecklist2 => Requirement::StructureBuilt {
-            kind: StructureKind::OxygenGenerator,
+            kind: Structure::OxygenGenerator,
             n: 8,
         },
         ChecklistItem::WaitOxygenChecklist1 => Requirement::PartialPressureHigherThan {
@@ -236,7 +237,7 @@ fn check(planet: &Planet, tiles: &Tiles, item: ChecklistItem, civs: &Civs) -> bo
             n: 50,
         },
         ChecklistItem::CarbonChecklist1 => Requirement::StructureBuilt {
-            kind: StructureKind::CarbonCapturer,
+            kind: Structure::CarbonCapturer,
             n: 2,
         },
         ChecklistItem::AnimalChecklist1 => Requirement::AnimalTiles { n: 30 },
@@ -253,7 +254,7 @@ fn check(planet: &Planet, tiles: &Tiles, item: ChecklistItem, civs: &Civs) -> bo
             Requirement::OrbitalMirrorAdjust { range: -10..=-5 }
         }
     };
-    requirement.check(planet, tiles, civs)
+    requirement.check(planet, civs)
 }
 
 fn checklist(d: TutorialStepDiscriminants) -> &'static [ChecklistItem] {

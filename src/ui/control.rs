@@ -1,15 +1,17 @@
+use crate::buildings::requirement::Requirement;
+use crate::buildings::structure::{
+    SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap,
+};
+use crate::civilization::civ::Civs;
+use crate::ecology::animal::{AnimalEvolution, AnimalId, CivProb};
+use crate::sim::simulation::PlanetRefresh;
+use crate::terrain::biome::Forestation;
+use crate::world::{BuildingControlValue, Planet};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 
-use crate::{
-    audio::SoundEffectPlayer,
-    planet::{
-        AnimalId, BuildingControlValue, Civs, Params, Planet, PlanetRefresh, Requirement,
-        SpaceBuilding, StructureKind, Tiles,
-    },
-    screen::OccupiedScreenSpace,
-};
+use crate::{audio::SoundEffectPlayer, screen::OccupiedScreenSpace};
 
 use super::{HELP_TOOLTIP_WIDTH, UiTextures, WindowsOpenState, help::HelpItem};
 
@@ -28,18 +30,23 @@ pub fn control_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
-    (mut planet, params): (ResMut<Planet>, Res<Params>),
+    mut planet: ResMut<Planet>,
+    mut forestation: ResMut<Forestation>,
+    mut animal_evolution: ResMut<AnimalEvolution>,
+    mut civ_prob: ResMut<CivProb>,
+    structures: Res<StructureAttrMap>,
+    space_buildings: Res<SpaceBuildingAttrMap>,
     textures: Res<UiTextures>,
     mut current_panel: Local<Panel>,
     mut current_civ_id: Local<Option<AnimalId>>,
     mut se_player: SoundEffectPlayer,
     mut civs: ResMut<Civs>,
-    tiles: Tiles,
 ) {
     if !wos.control {
         return;
     }
 
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new("control-window")
         .anchor(
             egui::Align2::LEFT_TOP,
@@ -49,7 +56,7 @@ pub fn control_window(
             ],
         )
         .title_bar(false)
-        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
+        .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.control = false;
@@ -77,16 +84,19 @@ pub fn control_window(
                         ui,
                         &textures,
                         &mut planet,
+                        &mut forestation,
+                        &mut animal_evolution,
+                        &mut civ_prob,
                         &mut se_player,
                         &mut commands,
                         &civs,
-                        &tiles,
                     ),
                     Panel::Civilization => civ_control(
                         ui,
                         &textures,
                         &mut civs,
-                        &params,
+                        &structures,
+                        &space_buildings,
                         &mut current_civ_id,
                         &mut se_player,
                     ),
@@ -102,10 +112,12 @@ fn planet_control(
     ui: &mut egui::Ui,
     textures: &UiTextures,
     planet: &mut Planet,
+    forestation: &mut Forestation,
+    animal_evolution: &mut AnimalEvolution,
+    civ_prob: &mut CivProb,
     se_player: &mut SoundEffectPlayer,
     commands: &mut Commands,
     civs: &Civs,
-    tiles: &Tiles,
 ) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.spacing_mut().slider_width = SLIDER_WIDTH;
@@ -141,12 +153,12 @@ fn planet_control(
             .on_hover_text(t!("help/control/forestation-speed"));
     });
     let requirement = Requirement::StructureBuilt {
-        kind: StructureKind::FertilizationPlant,
+        kind: Structure::FertilizationPlant,
         n: 1,
     };
-    if requirement.check(planet, tiles, civs) {
+    if requirement.check(planet, civs) {
         if ui
-            .add(egui::Slider::new(planet.forest_mut(), 0..=100).suffix("%"))
+            .add(egui::Slider::new(&mut forestation.0, 0..=100).suffix("%"))
             .changed()
         {
             se_player.play_if_stopped("slider");
@@ -165,7 +177,7 @@ fn planet_control(
             .on_hover_text(t!("help/control/animal-evolution"));
     });
     if ui
-        .add(egui::Slider::new(planet.animal_evolution_mut(), 0..=200).suffix("%"))
+        .add(egui::Slider::new(&mut animal_evolution.0, 0..=200).suffix("%"))
         .changed()
     {
         se_player.play_if_stopped("slider");
@@ -178,7 +190,7 @@ fn planet_control(
             .on_hover_text(t!("help/control/civ-probability"));
     });
     if ui
-        .add(egui::Slider::new(planet.civ_prob_mut(), 0..=200).suffix("%"))
+        .add(egui::Slider::new(&mut civ_prob.0, 0..=200).suffix("%"))
         .changed()
     {
         se_player.play_if_stopped("slider");
@@ -189,7 +201,8 @@ fn civ_control(
     ui: &mut egui::Ui,
     textures: &UiTextures,
     civs: &mut Civs,
-    params: &Params,
+    structures: &StructureAttrMap,
+    space_buildings: &SpaceBuildingAttrMap,
     current_civ_id: &mut Option<AnimalId>,
     se_player: &mut SoundEffectPlayer,
 ) {
@@ -293,7 +306,7 @@ fn civ_control(
                         ui.set_max_width(HELP_TOOLTIP_WIDTH);
                         ui.strong(t!("energy_source", energy_source));
                         ui.separator();
-                        help_item.ui(ui, textures, params);
+                        help_item.ui(ui, textures, structures, space_buildings);
                     },
                 );
             }

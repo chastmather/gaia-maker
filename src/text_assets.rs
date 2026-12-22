@@ -1,12 +1,11 @@
 use anyhow::bail;
 use bevy::asset::io::Reader;
 use bevy::asset::{AssetLoader, AsyncReadExt, LoadContext};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy_asset_loader::asset_collection::AssetCollection;
 use crossbeam::atomic::AtomicCell;
 use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 use strum::{AsRefStr, EnumIter};
 
@@ -20,6 +19,11 @@ impl Plugin for TextAssetsPlugin {
             .init_asset::<RandomNameList>()
             .register_asset_loader(RandomNameListLoader);
     }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
+pub struct TextConfig {
+    pub lang: Lang,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, EnumIter, AsRefStr)]
@@ -41,10 +45,10 @@ impl Lang {
 
 macro_rules! t {
     ($s:expr) => {
-        $crate::text_assets::get_text(&$s, std::collections::HashMap::default())
+        $crate::text_assets::get_text(&$s, bevy::platform::collections::HashMap::default())
     };
     ($s:expr; $($name:ident = $value:expr),*) => {{
-        let mut map = std::collections::HashMap::default();
+        let mut map = bevy::platform::collections::HashMap::default();
 
         $(
             map.insert(stringify!($name).into(), $value.to_string());
@@ -55,12 +59,12 @@ macro_rules! t {
     ($prefix:expr, $s:expr) => {{
         let s: &str = $s.as_ref();
         let s = compact_str::format_compact!("{}/{}", $prefix, s);
-        $crate::text_assets::get_text(&s, std::collections::HashMap::default())
+        $crate::text_assets::get_text(&s, bevy::platform::collections::HashMap::default())
     }};
     ($prefix:expr, $s:expr; $($name:ident = $value:expr),*) => {{
         let s: &str = $s.as_ref();
         let s = compact_str::format_compact!("{}/{}", $prefix, s);
-        let mut map = std::collections::HashMap::default();
+        let mut map = bevy::platform::collections::HashMap::default();
 
         $(
             map.insert(stringify!($name).into(), $value.to_string());
@@ -85,12 +89,10 @@ pub fn get_lang() -> Lang {
 #[derive(Clone, Debug, Default, Asset, TypePath)]
 pub struct TranslationText(HashMap<String, String>);
 
-#[derive(Debug, Resource, AssetCollection)]
+#[derive(Debug, Resource)]
 pub struct TranslationTexts {
-    #[asset(path = "text/en", collection)]
-    en: Vec<UntypedHandle>,
-    #[asset(path = "text/ja", collection)]
-    ja: Vec<UntypedHandle>,
+    pub(crate) en: Vec<UntypedHandle>,
+    pub(crate) ja: Vec<UntypedHandle>,
 }
 
 pub fn set_text_global(

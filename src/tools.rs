@@ -3,12 +3,12 @@ macro_rules! define_asset_list_from_enum {
         #[asset(dir_path = $dir_path:expr)]
         #[asset(extension = $file_ext:expr)]
         $struct_vis:vis struct $struct_name:ident {
-            $field_vis:vis $field:ident: HashMap<$enum_name:ident, Handle<$asset_type:ty>>,
+            $field_vis:vis $field:ident: bevy::platform::collections::HashMap<$enum_name:ident, Handle<$asset_type:ty>>,
         }
     ) => {
         #[derive(bevy::prelude::Resource)]
         $struct_vis struct $struct_name {
-            $field_vis $field: HashMap<$enum_name, Handle<$asset_type>>,
+            $field_vis $field: bevy::platform::collections::HashMap<$enum_name, Handle<$asset_type>>,
         }
 
         impl $struct_name {
@@ -21,7 +21,7 @@ macro_rules! define_asset_list_from_enum {
             fn create(world: &mut World) -> Self {
                 world.resource_scope(
                     |world, _asset_keys: Mut<::bevy_asset_loader::dynamic_asset::DynamicAssets>| {
-                        let mut map = HashMap::default();
+                        let mut map = bevy::platform::collections::HashMap::default();
                         for e in <$enum_name as strum::IntoEnumIterator>::iter() {
                             let s: &str = e.as_ref();
                             let asset_server = world

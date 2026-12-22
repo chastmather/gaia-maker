@@ -1,0 +1,11 @@
+(
+    mol_per_atm: 1.85e+8,
+    aerosol_remaining_rate: 0.9992,
+    aerosol_cloud_table: [
+        (0.0, 10.0),
+        (1.0, 50.0),
+        (2.0, 70.0),
+        (4.0, 80.0),
+        (8.0, 100.0),
+    ],
+)

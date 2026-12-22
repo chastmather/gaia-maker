@@ -28,7 +28,10 @@ pub fn tutorial_popup(
 
     let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new(t!("tutorial"))
-        .constrain_to(super::misc::constrain_to_rect(ctx, &occupied_screen_space))
+        .constrain_to(super::misc::constrain_to_rect(
+            ctx,
+            occupied_screen_space.toolbar_height,
+        ))
         .default_pos([
             window.single().unwrap().width()
                 - WINDOW_WIDTH

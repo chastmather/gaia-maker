@@ -11,89 +11,110 @@ extended-description = ""
 section = "games"
 priority = "optional"
 assets = [
-  ["target/release/gaia-maker", "usr/games/", "755"],
-  ["assets.tar.gz", "usr/share/games/gaia-maker/assets.tar.gz", "644"],
-  ["gaia-maker.desktop", "usr/share/applications/", "644"],
-  ["icon.png", "usr/share/pixmaps/gaia-maker.png", "644"],
+    [
+        "target/release/gaia-maker",
+        "usr/games/",
+        "755",
+    ],
+    [
+        "assets.tar.gz",
+        "usr/share/games/gaia-maker/assets.tar.gz",
+        "644",
+    ],
+    [
+        "gaia-maker.desktop",
+        "usr/share/applications/",
+        "644",
+    ],
+    [
+        "icon.png",
+        "usr/share/pixmaps/gaia-maker.png",
+        "644",
+    ],
 ]
 features = ["deb"]
-
-[[bench]]
-harness = false
-name = "sim_cycles"
 
 [dependencies]
 anyhow = "1"
 arrayvec = { version = "0.7", features = ["serde"] }
 base64 = "0.23"
-bevy_asset_loader = "0.28"
 # bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", optional = true }
 bevy_common_assets = { version = "0.18", features = ["ron"] }
-bevy_kira_audio = { version = "0.27.1", default-features = false, features = ["ogg"] }
+bevy_kira_audio = { version = "0.27.1", default-features = false, features = [
+    "ogg",
+] }
 byteorder = "1"
-bytes = "1.12.1"
+bytes = "1"
 clap = { version = "4", features = ["derive"] }
-compact_str = { version = "0.10.0", features = ["serde"] }
+compact_str = { version = "0.10", features = ["serde"] }
 crossbeam = "0.8"
-derive_more = { version = "2.1.1", features = ["full", "into_iterator", "mul"] }
+derive_more = { version = "2", features = ["full", "into_iterator", "mul"] }
 dirs = "7"
-egui_extras = "0.36.2"
+egui_extras = "0.36"
 egui_plot = "0.37"
 flate2 = "1"
-fnv = "1"
-image = { version = "0.25.10", default-features = false, features = ["png"] }
-itertools = "0.15.0"
+
+image = { version = "0.25", default-features = false, features = ["png"] }
+itertools = "0.16"
 log = "0.4"
 noise = "0.9"
-num-derive = "0.5.1"
-num-traits = "0.2.19"
+num-derive = "0.5"
+num-traits = "0.2"
 ordered-float = { version = "5", default-features = false }
-rand = { version = "0.10.3", features = ["thread_rng"] }
+rand = { version = "0.10", features = ["thread_rng"] }
 regex = "1"
-rmp-serde = "1.3.0"
+rmp-serde = "1"
 ron = "0.12"
-sanitize-filename = "0.6"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1", features = [ "derive"] }
+serde_json = "1"
 serde_repr = "0.1"
-serde_with = "3.24.0"
+serde_with = "3"
 smallvec = { version = "1", features = ["serde"] }
-strum = { version = "0.28.0", features = ["derive"] }
+strum = { version = "0.28", features = ["derive"] }
 tile-geom = { path = "crates/tile-geom" }
 toml = "1"
 winit = { version = "0.30", default-features = false }
 
 [dependencies.bevy]
-version = "0.20.0"
-default-features = false
-features = ["default_app", "default_font", "2d_bevy_render", "bevy_ui_render", "bevy_winit", "multi_threaded", "sprite_picking", "std", "wayland", "webgl2", "x11"]
-
-[dependencies.bevy_egui]
-version = "0.43.1"
+version = "0.20"
 default-features = false
 features = [
-  "default_fonts",
-  "bevy_ui",
-  "manage_clipboard",
-  "picking",
-  "render",
+    "default_app",
+    "default_font",
+    "2d_bevy_render",
+    "bevy_ui_render",
+    "bevy_winit",
+    "multi_threaded",
+    "sprite_picking",
+    "std",
+    "wayland",
+    "webgl2",
+    "x11",
+    "scene",
+    "png",
 ]
+
+[dependencies.bevy_egui]
+version = "0.43"
+default-features = false
+features = ["default_fonts", "bevy_ui", "manage_clipboard", "picking", "render"]
 
 [dev-dependencies]
 criterion = "0.8"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-zstd = "0.14.3"
+zstd = "0.14"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.4", features = ["wasm_js"] }  # For rand v0.9
+getrandom = { version = "0.4", features = ["wasm_js"] }                     # For rand v0.9
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["Location", "Storage", "Window"] }
 
-# [features]
-# default = []
-# # asset_tar = ["dep:bevy_asset_tar"]
-# # deb = ["asset_tar"]
+[features]
+default = ["deprecated"]
+deprecated =[] # obviously intended for removal
+# asset_tar = ["dep:bevy_asset_tar"]
+# deb = ["asset_tar"]
 
 [profile.dev]
 opt-level = 1
@@ -102,9 +123,9 @@ debug = 1
 [profile.dev.package."*"]
 opt-level = 3
 
-[profile.release]
-lto = "thin"
-codegen-units = 1
+# [profile.release]
+# lto = "thin"
+# codegen-units = 1
 
 # [profile.profiling]
 # inherits = "release"

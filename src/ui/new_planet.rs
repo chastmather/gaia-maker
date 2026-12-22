@@ -1,22 +1,44 @@
-use bevy::
-    ecs::{system::Commands, world::FromWorld}
-;
+use crate::climate::atmosphere::GasKind;
+use crate::manage_planet::ManagePlanet;
+use crate::sim::new::StartParams;
+use crate::terrain::map_generator::{PlanetHabitability, PresetPlanet, StartPlanets};
+use crate::world::Basics;
+use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    audio::SoundEffectPlayer,
-    manage_planet::{ManagePlanet, SaveState},
-    planet::{Basics, GasKind, Params, StartParams},
-};
+use crate::{audio::SoundEffectPlayer, text_assets::RandomNameListMap, tutorial::TUTORIAL_PLANET};
 
-use super::{
-    UiTextures,
-    main_menu::{MainMenuMode, MainMenuState},
-};
+use super::{MainMenuMode, UiTextures};
 
-#[derive(Clone, Debug, FromWorld)]
-pub struct NewPlanetState {
+/// A ranged option in `assets/params/default.custom_planet.ron`.
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
+pub struct NewPlanetRangedParam {
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+}
+
+/// A percentage option in `assets/params/default.custom_planet.ron`.
+#[derive(Clone, Debug, Serialize, Deserialize, FromWorld)]
+pub struct NewPlanetPercentageParam {
+    pub default_percentage: f32,
+    pub max: f32,
+}
+
+/// Custom planet options from `assets/params/default.custom_planet.ron`.
+#[derive(Clone, Debug, Serialize, Deserialize, Resource, Asset, TypePath)]
+pub struct CustomPlanetParams {
+    pub solar_constant: NewPlanetRangedParam,
+    pub difference_in_elevation: NewPlanetRangedParam,
+    pub water_volume: NewPlanetPercentageParam,
+    pub nitrogen: NewPlanetPercentageParam,
+    pub carbon_dioxide: NewPlanetPercentageParam,
+}
+
+#[derive(Resource)]
+pub(super) struct NewPlanetState {
     planet: NewPlanetKind,
     pub(super) name: String,
     solar_constant: f32,
@@ -26,66 +48,71 @@ pub struct NewPlanetState {
     carbon_dioxide: f32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, FromWorld)]
-pub enum NewPlanetKind {
-    #[from_world]
+#[derive(PartialEq, Eq)]
+enum NewPlanetKind {
     Id(String),
     Custom,
 }
 
-impl NewPlanetState {
-    pub fn new(params: &Params) -> Self {
-        NewPlanetState {
-            planet: NewPlanetKind::Id(params.start_planets[0].id.clone()),
-            name: t!("new-planet"),
-            solar_constant: params.custom_planet.solar_constant.default,
-            difference_in_elevation: params.custom_planet.difference_in_elevation.default,
-            water: params.custom_planet.water_volume.default_percentage,
-            nitrogen: params.custom_planet.nitrogen.default_percentage,
-            carbon_dioxide: params.custom_planet.carbon_dioxide.default_percentage,
-        }
-    }
+pub(super) fn init_draft(
+    mut commands: Commands,
+    presets: Res<StartPlanets>,
+    custom: Res<CustomPlanetParams>,
+) {
+    let planet = presets
+        .iter()
+        .find(|planet| planet.id != TUTORIAL_PLANET)
+        .map(|planet| NewPlanetKind::Id(planet.id.clone()))
+        .unwrap_or(NewPlanetKind::Custom);
+
+    commands.insert_resource(NewPlanetState {
+        planet,
+        name: t!("new-planet"),
+        solar_constant: custom.solar_constant.default,
+        difference_in_elevation: custom.difference_in_elevation.default,
+        water: custom.water_volume.default_percentage,
+        nitrogen: custom.nitrogen.default_percentage,
+        carbon_dioxide: custom.carbon_dioxide.default_percentage,
+    });
 }
 
-pub fn new_planet(
-    cmd: &mut Commands,
-    egui_ctxs: &mut EguiContexts,
-    params: &Params,
-    state: &mut MainMenuState,
-    textures: &UiTextures,
-    window: &mut bevy::window::Window,
-    random_name_list_map: &crate::text_assets::RandomNameListMap,
-    save_state: &SaveState,
-    se_player: &mut SoundEffectPlayer,
-) {
-    if let Some(cancelled) =
-        super::saveload::check_save_limit(egui_ctxs.ctx_mut().unwrap(), cmd, save_state)
-    {
-        if cancelled {
-            state.mode = MainMenuMode::Menu;
-        }
-        return;
-    }
+pub(super) fn reset_ime(mut window: Single<&mut Window, With<PrimaryWindow>>) {
+    window.ime_enabled = false;
+}
 
+pub(super) fn new_planet(
+    mut cmd: Commands,
+    mut egui_ctxs: EguiContexts,
+    start_planets: Res<StartPlanets>,
+    defaults: Res<StartParams>,
+    custom: Res<CustomPlanetParams>,
+    mut draft: ResMut<NewPlanetState>,
+    mut next: ResMut<NextState<MainMenuMode>>,
+    textures: Res<UiTextures>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    random_name_list_map: Res<RandomNameListMap>,
+    mut se_player: SoundEffectPlayer,
+) -> Result {
+    let mut start = false;
     egui::Window::new(t!("search-new-planet"))
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::new(0.0, 0.0))
         .default_width(0.0)
         .resizable(false)
         .collapsible(false)
         .min_size((500.0, 400.0))
-        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
+        .show(egui_ctxs.ctx_mut()?, |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                 // Planet select panel
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_min_height(200.0);
-                        for planet in &params.start_planets {
-                            if planet.id == crate::tutorial::TUTORIAL_PLANET {
+                        for planet in start_planets.iter() {
+                            if planet.id == TUTORIAL_PLANET {
                                 continue;
                             }
                             if ui
                                 .selectable_value(
-                                    &mut state.new_planet.planet,
+                                    &mut draft.planet,
                                     NewPlanetKind::Id(planet.id.clone()),
                                     t!("planet", planet.id),
                                 )
@@ -96,7 +123,7 @@ pub fn new_planet(
                         }
                         if ui
                             .selectable_value(
-                                &mut state.new_planet.planet,
+                                &mut draft.planet,
                                 NewPlanetKind::Custom,
                                 t!("planet/custom"),
                             )
@@ -108,12 +135,50 @@ pub fn new_planet(
 
                     ui.separator();
 
-                    ui.vertical(|ui| match &state.new_planet.planet {
+                    ui.vertical(|ui| match &draft.planet {
                         NewPlanetKind::Id(id) => {
-                            planet_desc(ui, id, params, textures);
+                            if let Some(planet) = start_planets.iter().find(|p| p.id == *id) {
+                                planet_desc(
+                                    ui,
+                                    planet,
+                                    textures.get(format!("start_planets/{id}")),
+                                );
+                            }
                         }
                         NewPlanetKind::Custom => {
-                            custom(ui, params, state, se_player);
+                            let mut slider = |slider: egui::Slider<'_>| {
+                                if ui.add(slider).changed() {
+                                    se_player.play_if_stopped("slider");
+                                }
+                            };
+                            let solar = &custom.solar_constant;
+                            let elevation = &custom.difference_in_elevation;
+                            slider(
+                                egui::Slider::new(&mut draft.solar_constant, solar.min..=solar.max)
+                                    .text(format!("{} [W/m²]", t!("solar-constant"))),
+                            );
+                            slider(
+                                egui::Slider::new(
+                                    &mut draft.difference_in_elevation,
+                                    elevation.min..=elevation.max,
+                                )
+                                .text(format!("{} [m]", t!("difference-in-elevation"))),
+                            );
+                            slider(
+                                egui::Slider::new(&mut draft.water, 0.0..=100.0)
+                                    .show_value(false)
+                                    .text(t!("water")),
+                            );
+                            slider(
+                                egui::Slider::new(&mut draft.nitrogen, 0.0..=100.0)
+                                    .show_value(false)
+                                    .text(t!("nitrogen")),
+                            );
+                            slider(
+                                egui::Slider::new(&mut draft.carbon_dioxide, 0.0..=100.0)
+                                    .show_value(false)
+                                    .text(t!("carbon-dioxide")),
+                            );
                         }
                     });
                 });
@@ -124,9 +189,8 @@ pub fn new_planet(
                     ui.label(t!("planet-name"));
                     ui.horizontal(|ui| {
                         window.ime_enabled = false;
-                        let result = ui.add(
-                            egui::TextEdit::singleline(&mut state.new_planet.name).char_limit(30),
-                        );
+                        let result =
+                            ui.add(egui::TextEdit::singleline(&mut draft.name).char_limit(30));
                         if result.has_focus() {
                             window.ime_enabled = true;
                             window.ime_position =
@@ -138,7 +202,7 @@ pub fn new_planet(
                             && !random_name_list.0.is_empty()
                             && ui.button(t!("random-name")).clicked()
                         {
-                            state.new_planet.name = random_name_list
+                            draft.name = random_name_list
                                 .0
                                 .choose(&mut rand::rng())
                                 .map(|name| name.to_owned())
@@ -151,63 +215,50 @@ pub fn new_planet(
                 ui.separator();
 
                 if ui.button(t!("cancel")).clicked() {
-                    state.mode = MainMenuMode::Menu;
+                    next.set(MainMenuMode::Menu);
                     se_player.play("window-close");
                 }
 
-                if ui
-                    .add_enabled(
-                        !state.new_planet.name.is_empty(),
-                        egui::Button::new(t!("start")),
-                    )
-                    .clicked()
-                {
-                    start(cmd, params, state);
-                }
+                start = ui
+                    .add_enabled(!draft.name.is_empty(), egui::Button::new(t!("start")))
+                    .clicked();
             });
-        })
-        .unwrap();
-}
+        });
 
-fn start(cmd: &mut Commands, params: &Params, state: &MainMenuState) {
-    let mut start_params = match &state.new_planet.planet {
-        NewPlanetKind::Id(id) => crate::planet::start_planet_to_start_params(id, params),
+    if !start {
+        return Ok(());
+    }
+    let mut start_params = match &draft.planet {
+        NewPlanetKind::Id(id) => defaults.for_preset(id, start_planets.as_slice()),
         NewPlanetKind::Custom => {
-            let mut atmo = params.default_start_params.atmo.clone();
-            *atmo.get_mut(&GasKind::Nitrogen).unwrap() =
-                (params.custom_planet.nitrogen.max * state.new_planet.nitrogen) as f64 / 100.0;
-            *atmo.get_mut(&GasKind::CarbonDioxide).unwrap() =
-                (params.custom_planet.carbon_dioxide.max * state.new_planet.carbon_dioxide) as f64
-                    / 100.0;
-
-            StartParams {
-                basics: Basics {
-                    solar_constant: state.new_planet.solar_constant,
-                    origin: "custom".into(),
-                    ..params.default_start_params.clone().basics
-                },
-                difference_in_elevation: state.new_planet.difference_in_elevation,
-                water_volume: params.custom_planet.water_volume.max * state.new_planet.water
-                    / 100.0,
-                atmo,
-                ..params.default_start_params.clone()
-            }
+            let mut params = defaults.clone();
+            params.basics = Basics {
+                solar_constant: draft.solar_constant,
+                origin: "custom".into(),
+                ..params.basics
+            };
+            params.atmo.insert(
+                GasKind::Nitrogen,
+                (custom.nitrogen.max * draft.nitrogen) as f64 / 100.0,
+            );
+            params.atmo.insert(
+                GasKind::CarbonDioxide,
+                (custom.carbon_dioxide.max * draft.carbon_dioxide) as f64 / 100.0,
+            );
+            params.difference_in_elevation = draft.difference_in_elevation;
+            params.water_volume = custom.water_volume.max * draft.water / 100.0;
+            params
         }
     };
 
-    start_params.basics.name = state.new_planet.name.clone();
+    start_params.basics.name = draft.name.clone();
 
     cmd.trigger(ManagePlanet::New(start_params));
+    Ok(())
 }
 
-fn planet_desc(ui: &mut egui::Ui, id: &str, params: &Params, textures: &UiTextures) {
-    use crate::planet::PlanetHabitability;
-
-    let start_planet = params
-        .start_planets
-        .iter()
-        .find(|start_planet| start_planet.id == id)
-        .unwrap();
+fn planet_desc(ui: &mut egui::Ui, start_planet: &PresetPlanet, image: egui::load::SizedTexture) {
+    let id = &start_planet.id;
     let color = match start_planet.habitability {
         PlanetHabitability::Ideal => egui::Color32::from_rgb(0x46, 0xCC, 0xFF),
         PlanetHabitability::Adequate => egui::Color32::GREEN,
@@ -216,7 +267,7 @@ fn planet_desc(ui: &mut egui::Ui, id: &str, params: &Params, textures: &UiTextur
     };
 
     ui.horizontal(|ui| {
-        ui.image(textures.get(format!("start_planets/{id}")));
+        ui.image(image);
         ui.heading(t!("planet", id));
     });
 
@@ -232,69 +283,6 @@ fn planet_desc(ui: &mut egui::Ui, id: &str, params: &Params, textures: &UiTextur
     ui.label(t!("planet/desc", id));
 }
 
-fn custom(
-    ui: &mut egui::Ui,
-    params: &Params,
-    state: &mut MainMenuState,
-    se_player: &mut SoundEffectPlayer,
-) {
-    let npp = &params.custom_planet;
-    if ui
-        .add(
-            egui::Slider::new(
-                &mut state.new_planet.solar_constant,
-                npp.solar_constant.min..=npp.solar_constant.max,
-            )
-            .text(format!("{} [W/m²]", t!("solar-constant"))),
-        )
-        .changed()
-    {
-        se_player.play_if_stopped("slider");
-    }
-
-    if ui
-        .add(
-            egui::Slider::new(
-                &mut state.new_planet.difference_in_elevation,
-                npp.difference_in_elevation.min..=npp.difference_in_elevation.max,
-            )
-            .text(format!("{} [m]", t!("difference-in-elevation"))),
-        )
-        .changed()
-    {
-        se_player.play_if_stopped("slider");
-    }
-
-    if ui
-        .add(
-            egui::Slider::new(&mut state.new_planet.water, 0.0..=100.0)
-                .show_value(false)
-                .text(t!("water")),
-        )
-        .changed()
-    {
-        se_player.play_if_stopped("slider");
-    }
-
-    if ui
-        .add(
-            egui::Slider::new(&mut state.new_planet.nitrogen, 0.0..=100.0)
-                .show_value(false)
-                .text(t!("nitrogen")),
-        )
-        .changed()
-    {
-        se_player.play_if_stopped("slider");
-    }
-
-    if ui
-        .add(
-            egui::Slider::new(&mut state.new_planet.carbon_dioxide, 0.0..=100.0)
-                .show_value(false)
-                .text(t!("carbon-dioxide")),
-        )
-        .changed()
-    {
-        se_player.play_if_stopped("slider");
-    }
+pub(super) fn assets(app: &mut App) {
+    crate::assets::ron_resource::<CustomPlanetParams>(app, "params/default.custom_planet.ron");
 }

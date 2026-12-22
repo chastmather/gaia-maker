@@ -1,6 +1,5 @@
+use crate::reporting::report::{Report, ReportContent};
 use compact_str::format_compact;
-
-use crate::planet::{Report, ReportContent};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum WithUnitDisplay {

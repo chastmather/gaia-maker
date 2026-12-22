@@ -1,13 +1,14 @@
+use crate::ecology::animal::AnimalId;
 mod achievements;
 mod animals;
 mod control;
 mod cost;
 pub(super) use cost::CostList;
-mod debug_tools;
 mod dialogs;
 mod help;
 mod indicators;
 mod main_menu;
+pub(crate) use main_menu::MainMenuMode;
 mod map;
 mod misc;
 mod new_planet;
@@ -20,15 +21,22 @@ mod toolbar;
 mod tools_expander;
 mod tutorial;
 
-use crate::draw::*;
-
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy_egui::{
     EguiContexts, EguiPlugin, EguiPrimaryContextPass,
     egui::{self, FontData, FontDefinitions, FontFamily, load::SizedTexture},
 };
 use geom::Coords;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Reflect, Resource)]
+pub struct UiConfig {
+    pub scale_factor: f32,
+    pub font_scale: f32,
+    pub reports_in_list: usize,
+    pub min_sidebar_width: f32,
+}
 
 /// A button that displays an image at its natural size (replacement for the
 /// removed `egui::ImageButton`).
@@ -36,22 +44,14 @@ pub fn image_button(image: SizedTexture) -> egui::Button<'static> {
     egui::Button::new(egui::Image::from_texture(image))
 }
 
-use crate::{
-    GameState,
-    assets::UiAssets,
-    config::Config,
-    gz::GunzipBin,
-    manage_planet::SwitchPlanet,
-    planet::AnimalId,
-    screen::{CursorMode, OccupiedScreenSpace},
-};
+use crate::{GameState, gz::GunzipBin, screen::OccupiedScreenSpace};
 
 const HELP_TOOLTIP_WIDTH: f32 = 256.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct UiPlugin;
 
-#[derive(Clone, Debug, Resource)]
+#[derive(Clone, Debug, Default, Resource)]
 pub struct WindowsOpenState {
     pub space_building: bool,
     pub animals: bool,
@@ -65,41 +65,38 @@ pub struct WindowsOpenState {
     pub achievements: bool,
     pub preferences: bool,
     pub debug_tools: bool,
-    pub dialogs: Vec<Dialog>,
+    //  pub dialogs: Vec<Dialog>,
 }
 
-impl Default for WindowsOpenState {
-    fn default() -> Self {
-        Self {
-            space_building: false,
-            animals: false,
-            control: false,
-            map: true,
-            stat: false,
-            reports: true,
-            help: false,
-            save: false,
-            load: false,
-            achievements: false,
-            preferences: false,
-            debug_tools: false,
-            dialogs: Vec::new(),
+pub enum Dialog {
+    Civilize { p: Coords, id: AnimalId },
+    Other(Box<dyn std::fmt::Display + Send + Sync + 'static>),
+    Failure(Box<Self>),
+}
+
+impl std::fmt::Display for Dialog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Dialog::Civilize { p, id } => write!(f, "{id} civilized at {p}"),
+            Dialog::Other(display) => display.fmt(f),
+            Dialog::Failure(dialog) => dialog.fmt(f),
         }
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Dialog {
-    Civilize { p: Coords, id: AnimalId },
-}
-
 #[derive(Clone, Default, Resource)]
-pub struct UiTextures(HashMap<String, SizedTexture>);
+pub struct UiTextures {
+    pub(crate) font: Handle<GunzipBin>,
+    pub(crate) ui_imgs: HashMap<String, Handle<Image>>,
+    pub(crate) start_planet: HashMap<String, UntypedHandle>,
+    pub(crate) animal_imgs: HashMap<String, UntypedHandle>,
+    pub(crate) textures: HashMap<String, SizedTexture>,
+}
 
 impl UiTextures {
     pub(super) fn get(&self, path: impl AsRef<str>) -> SizedTexture {
         *self
-            .0
+            .textures
             .get(path.as_ref())
             .unwrap_or_else(|| panic!("cannot get ui texture {}", path.as_ref()))
     }
@@ -111,34 +108,19 @@ pub struct UiWindowsSystemSet;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SystemSet)]
 pub struct MainPanelsSystemSet;
 
-/// Inspectors keep displaying their last tile while the pointer is over UI.
-#[derive(Default, Resource)]
-struct InspectedTile(Option<Coords>);
-
-impl InspectedTile {
-    fn coords(&self) -> Coords {
-        self.0.unwrap_or(Coords(0, 0))
-    }
-}
-
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(EguiPlugin::default())
+        app.add_plugins((EguiPlugin::default(), new_planet::assets))
             .init_resource::<WindowsOpenState>()
-            .init_resource::<InspectedTile>()
-            .init_resource::<map::NeedUpdate>()
-            .init_resource::<saveload::SaveLoadWindowState>()
+            .init_resource::<map::MapLayer>()
+            .init_resource::<map::MapImage>()
             .add_systems(
                 OnExit(GameState::AssetLoading),
-                (setup_fonts, load_textures, setup_style).after(crate::assets::AssetsListSystemSet),
+                (setup_fonts, load_textures, setup_style),
             )
-            .add_systems(OnEnter(GameState::MainMenu), main_menu::set_main_menu_state)
-            .add_systems(OnEnter(GameState::InGame), map::update)
-            .add_systems(
-                EguiPrimaryContextPass,
-                main_menu::main_menu.run_if(in_state(GameState::MainMenu)),
-            )
-            .add_systems(OnExit(GameState::MainMenu), reset_ime)
+            .add_plugins(main_menu::MainMenuPlugin {
+                limit_save_dirs: crate::platform::SAVE_DIRS_LIMIT,
+            })
             .add_systems(
                 EguiPrimaryContextPass,
                 toolbar::toolbar
@@ -146,57 +128,51 @@ impl Plugin for UiPlugin {
                     .in_set(MainPanelsSystemSet)
                     .before(UiWindowsSystemSet),
             )
+            // .add_systems(
+            //     EguiPrimaryContextPass,
+            //     (
+            //         indicators::indicators,
+            //         tools_expander::tools_expander,
+            //         space_buildings::space_buildings_window,
+            //         animals::animals_window,
+            //         control::control_window,
+            //         stat::stat_window,
+            //         help::help_window,
+            //         saveload::load_window,
+            //         tutorial::tutorial_popup,
+            //         achievements::achievements_window,
+            //         dialogs::dialogs,
+            //         preferences::preferences_window,
+            //         debug_tools::debug_tools_window,
+            //     )
+            //         .run_if(in_state(GameState::InGame))
+            //         .in_set(UiWindowsSystemSet),
+            // )
             .add_systems(
                 EguiPrimaryContextPass,
                 (
-                    indicators::indicators,
-                    tools_expander::tools_expander,
-                    space_buildings::space_buildings_window,
-                    animals::animals_window,
-                    control::control_window,
-                    stat::stat_window,
-                    help::help_window,
-                    saveload::load_window,
-                    tutorial::tutorial_popup,
-                    achievements::achievements_window,
-                    dialogs::dialogs,
-                    preferences::preferences_window,
-                    debug_tools::debug_tools_window,
+                    map::update_map_image.before(map::map_window),
+                    map::map_window,
                 )
                     .run_if(in_state(GameState::InGame))
                     .in_set(UiWindowsSystemSet),
             )
-            .init_resource::<map::MapImage>()
-            .add_observer(map::map_window)
             .add_observer(reports::reports_window)
-            .add_observer(reset_on_switch)
-            .add_observer(dialogs::error_popup)
-            .add_systems(
-                EguiPrimaryContextPass,
-                check_windows_open_state.run_if(in_state(GameState::InGame)),
-            );
+            .add_observer(dialogs::error_popup);
     }
-}
-
-fn reset_ime(mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
-    windows.single_mut().unwrap().ime_enabled = false;
 }
 
 fn setup_fonts(
     mut egui_ctxs: EguiContexts,
-    conf: Res<Config>,
-    ui_assets: Res<UiAssets>,
+    conf: Res<UiConfig>,
+    ui_textures: Res<UiTextures>,
     gunzip_bin: Res<Assets<GunzipBin>>,
 ) {
-    egui_ctxs
-        .ctx_mut()
-        .unwrap()
-        .set_zoom_factor(conf.ui.scale_factor);
+    egui_ctxs.ctx_mut().unwrap().set_zoom_factor(conf.scale_factor);
 
-    let font_data = gunzip_bin.get(&ui_assets.font).unwrap().clone();
     let mut fonts = FontDefinitions::default();
-    let mut font_data = FontData::from_owned(font_data.0);
-    font_data.tweak.scale = conf.ui.font_scale;
+    let mut font_data = FontData::from_owned(gunzip_bin.get(&ui_textures.font).unwrap().0.clone());
+    font_data.tweak.scale = conf.font_scale;
     fonts.font_data.insert("m+_font".to_owned(), font_data.into());
     fonts
         .families
@@ -255,36 +231,37 @@ fn setup_style(mut egui_ctxs: EguiContexts) {
 }
 
 fn load_textures(
-    mut commands: Commands,
     mut egui_ctxs: EguiContexts,
     images: Res<Assets<Image>>,
-    ui_assets: Res<UiAssets>,
+    mut ui_textures: ResMut<UiTextures>,
     mut texture_handles: Local<Vec<egui::TextureHandle>>,
 ) {
     let ctx = egui_ctxs.ctx_mut().unwrap();
 
-    let ui = ui_assets
-        .ui_imgs
-        .iter()
-        .map(|(path, handle)| (path.clone(), handle.clone()));
-    let start_planets = ui_assets.start_planet.iter().filter_map(|(path, handle)| {
-        if let Ok(handle) = handle.clone().try_typed::<Image>() {
-            Some((path.clone(), handle))
-        } else {
-            None
-        }
-    });
-    let animal_imgs = ui_assets.animal_imgs.iter().filter_map(|(path, handle)| {
-        if let Ok(handle) = handle.clone().try_typed::<Image>() {
-            Some((path.clone(), handle))
-        } else {
-            None
-        }
-    });
-    let textures = ui.chain(start_planets).chain(animal_imgs);
+    let entries = {
+        let ui = ui_textures
+            .ui_imgs
+            .iter()
+            .map(|(path, handle)| (path.clone(), handle.clone()));
+        let start_planets = ui_textures.start_planet.iter().filter_map(|(path, handle)| {
+            if let Ok(handle) = handle.clone().try_typed::<Image>() {
+                Some((path.clone(), handle))
+            } else {
+                None
+            }
+        });
+        let animal_imgs = ui_textures.animal_imgs.iter().filter_map(|(path, handle)| {
+            if let Ok(handle) = handle.clone().try_typed::<Image>() {
+                Some((path.clone(), handle))
+            } else {
+                None
+            }
+        });
+        ui.chain(start_planets).chain(animal_imgs).collect::<Vec<_>>()
+    };
 
-    let mut egui_textures = HashMap::new();
-    for (path, handle) in textures {
+    let mut egui_textures = HashMap::default();
+    for (path, handle) in entries {
         let image = images.get(&handle).unwrap();
         let Some((path, _)) = path.split_once(".") else {
             continue;
@@ -301,7 +278,7 @@ fn load_textures(
         texture_handles.push(texture_handle);
     }
 
-    commands.insert_resource(UiTextures(egui_textures));
+    ui_textures.textures = egui_textures;
 }
 
 fn bevy_image_to_egui_texture(
@@ -345,58 +322,26 @@ fn bevy_image_to_egui_texture(
     )
 }
 
-fn reset_on_switch(
-    _: On<SwitchPlanet>,
-    mut wos: ResMut<WindowsOpenState>,
-    mut inspected: ResMut<InspectedTile>,
-) {
-    wos.dialogs.clear();
-    inspected.0 = None;
-}
+// fn check_windows_open_state(
+//     wos: Res<WindowsOpenState>,
+//     mut se_player: crate::audio::SoundEffectPlayer,
+// ) {
+//     for (current, prev) in wos.open_bools().into_iter().zip(prev_wos.open_bools()) {
+//         if !current && prev {
+//             closed = true;
+//         }
+//         if current && !prev {
+//             opened = true;
+//         }
+//     }
 
-fn check_windows_open_state(
-    wos: Res<WindowsOpenState>,
-    mut se_player: crate::audio::SoundEffectPlayer,
-    mut prev_wos: Local<WindowsOpenState>,
-) {
-    let mut opened = false;
-    let mut closed = false;
+//     if !se_player.is_playing() {
+//         if opened {
+//             se_player.play("window-open");
+//         } else if closed {
+//             se_player.play("window-close");
+//         }
+//     }
 
-    for (current, prev) in wos.open_bools().into_iter().zip(prev_wos.open_bools()) {
-        if !current && prev {
-            closed = true;
-        }
-        if current && !prev {
-            opened = true;
-        }
-    }
-
-    if !se_player.is_playing() {
-        if opened {
-            se_player.play("window-open");
-        } else if closed {
-            se_player.play("window-close");
-        }
-    }
-
-    *prev_wos = wos.clone();
-}
-
-impl WindowsOpenState {
-    fn open_bools(&self) -> [bool; 12] {
-        [
-            self.space_building,
-            self.animals,
-            self.control,
-            self.map,
-            self.stat,
-            self.reports,
-            self.help,
-            self.save,
-            self.load,
-            self.achievements,
-            self.preferences,
-            self.debug_tools,
-        ]
-    }
-}
+//     *prev_wos = wos.clone();
+// }

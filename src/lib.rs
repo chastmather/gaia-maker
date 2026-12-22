@@ -15,7 +15,6 @@ mod config;
 mod draw;
 mod gz;
 mod manage_planet;
-pub mod planet;
 mod platform;
 mod saveload;
 mod screen;
@@ -24,6 +23,17 @@ mod time;
 mod title_screen;
 mod tutorial;
 mod ui;
+
+pub mod buildings;
+pub mod civilization;
+pub mod climate;
+pub mod ecology;
+pub mod events;
+pub mod reporting;
+pub mod sim;
+mod support;
+pub mod terrain;
+pub mod world;
 
 use std::path::PathBuf;
 
@@ -61,6 +71,15 @@ pub fn run() {
     crate::platform::window_open();
 
     let config = config::Config::load();
+    let preferred = platform::PreferredWindowResolution::get(config.window.as_ref());
+    let config::Config {
+        text,
+        audio,
+        screen,
+        ui,
+        manage,
+        window: window_config,
+    } = config;
 
     let mut window = Window {
         title: APP_NAME.into(),
@@ -68,14 +87,18 @@ pub fn run() {
         canvas: Some("#game-screen".into()),
         ..default()
     };
-    let preferred = platform::PreferredWindowResolution::get(&config);
     window.resolution = WindowResolution::new(preferred.size.0 as u32, preferred.size.1 as u32);
     if preferred.maximized {
         window.set_maximized(true);
     }
 
     App::new()
-        .insert_resource(config)
+        .insert_resource(text)
+        .insert_resource(audio)
+        .insert_resource(screen)
+        .insert_resource(ui)
+        .insert_resource(manage)
+        .insert_resource(window_config.unwrap_or_else(|| preferred.into()))
         .add_plugins(AssetPlugin)
         .add_plugins(
             DefaultPlugins
@@ -105,12 +128,11 @@ pub fn run() {
         .add_plugins(audio::GameAudioPlugin)
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
-        .init_resource::<planet::Planet>()
-        .init_resource::<planet::CycleCache>()
-        .init_resource::<planet::Params>()
+        .init_resource::<world::Planet>()
+        .init_resource::<sim::sim::CycleCache>()
         .add_plugins(draw::TilePickingPlugin)
         .add_plugins(action::ActionPlugin)
-        .add_plugins(planet::SimulationPlugin)
+        .add_plugins(sim::simulation::SimulationPlugin)
         .add_plugins(manage_planet::ManagePlanetPlugin)
         .add_plugins(ui::UiPlugin)
         .add_plugins(achievement_save::AchievementPlugin)

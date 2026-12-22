@@ -1,34 +1,35 @@
 use bevy::prelude::*;
 
-use crate::GameState;
+use crate::{GameState, ui::MainMenuMode};
 
 #[derive(Clone, Copy, Debug)]
 pub struct TitleScreenPlugin;
 
 impl Plugin for TitleScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_title_screen);
-            // .add_systems(OnEnter(GameState::MainMenu), enter_title_screen);
+        app.add_systems(OnEnter(GameState::MainMenu), spawn_background)
+            .add_systems(OnEnter(MainMenuMode::Menu), spawn_logo);
+        // .add_systems(OnEnter(GameState::MainMenu), enter_title_screen);
         //      .add_systems(Update, on_resize.run_if(in_state(GameState::MainMenu)))
     }
 }
 
-#[derive(Component)]
-#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
+#[derive(Component, Default)]
+#[require(Visibility::Visible)]
 struct TitleScreen;
 
 #[derive(Component)]
-#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
+#[require(TitleScreen, DespawnOnExit::<MainMenuMode>(MainMenuMode::Menu))]
 pub struct TitleScreenLogo;
 
 #[derive(Component)]
-#[require(Visibility::Visible, DespawnOnExit::<GameState>(GameState::MainMenu))]
+#[require(TitleScreen, DespawnOnExit::<GameState>(GameState::MainMenu))]
 pub struct TitleScreenBackground;
 
 const LOGO_SIZE: (f32, f32) = (316.0, 250.0);
 const BACKGROUND_SIZE: (f32, f32) = (1920.0, 896.0);
 
-fn setup_title_screen(
+fn spawn_background(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
@@ -45,15 +46,15 @@ fn setup_title_screen(
         ..default()
     });
     let bg_mesh = meshes.add(Mesh::from(Rectangle::new(100000.0, 100000.0)));
-    commands
-        .spawn((
-            Mesh2d(bg_mesh),
-            MeshMaterial2d(bg_material),
-            Transform::from_xyz(0.0, 0.0, 990.0),
-        ))
-        .insert(TitleScreen)
-        .insert(TitleScreenBackground);
+    commands.spawn((
+        Mesh2d(bg_mesh),
+        MeshMaterial2d(bg_material),
+        Transform::from_xyz(0.0, 0.0, 990.0),
+        TitleScreenBackground,
+    ));
+}
 
+fn spawn_logo(mut commands: Commands) {
     commands.spawn((
         Text2d::new("GAIA MAKER"),
         TextFont {
@@ -61,7 +62,6 @@ fn setup_title_screen(
             ..default()
         },
         Transform::from_xyz(0.0, LOGO_SIZE.1 / 2.0, 992.0),
-        TitleScreen,
         TitleScreenLogo,
     ));
 }

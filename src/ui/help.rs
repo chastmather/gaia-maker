@@ -1,13 +1,17 @@
+use crate::buildings::structure::{
+    BuildingAttrs, BuildingEffect, SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap,
+};
+use crate::civilization::civ::Age;
+use crate::civilization::civ_energy::EnergySource;
+use crate::climate::atmosphere::GasKind;
+use crate::terrain::biome::Biome;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use strum::{AsRefStr, EnumDiscriminants, EnumIter, IntoEnumIterator};
 
 use super::{UiTextures, WindowsOpenState, misc::label_with_icon};
 use crate::audio::SoundEffectPlayer;
-use crate::planet::{
-    Age, Biome, BuildingAttrs, BuildingEffect, Cost, EnergySource, GasKind, Params, SpaceBuilding,
-    StructureKind, TileEventKind,
-};
+
 use crate::screen::OccupiedScreenSpace;
 use crate::text::WithUnitDisplay;
 
@@ -20,9 +24,8 @@ use std::sync::LazyLock;
 #[strum_discriminants(strum(serialize_all = "kebab-case"))]
 pub enum HelpItem {
     Basics(&'static str),
-    Facilities(StructureKind),
+    Facilities(Structure),
     SpaceBuildings(SpaceBuilding),
-    TileEvents(TileEventKind),
     Biomes(Biome),
     Atmosphere(GasKind),
     CivilizationAges(Age),
@@ -36,7 +39,6 @@ impl AsRef<str> for HelpItem {
             HelpItem::Basics(basic_items) => basic_items,
             HelpItem::Facilities(structure_kind) => structure_kind.as_ref(),
             HelpItem::SpaceBuildings(space_building_kind) => space_building_kind.as_ref(),
-            HelpItem::TileEvents(tile_event_kind) => tile_event_kind.as_ref(),
             HelpItem::Biomes(biome) => biome.as_ref(),
             HelpItem::Atmosphere(gas_kind) => gas_kind.as_ref(),
             HelpItem::CivilizationAges(age) => match age {
@@ -91,23 +93,11 @@ static ITEM_LIST: LazyLock<BTreeMap<ItemGroup, Vec<HelpItem>>> = LazyLock::new(|
     );
     map.insert(
         ItemGroup::Facilities,
-        StructureKind::iter()
-            .filter_map(|structure_kind| {
-                if matches!(structure_kind, StructureKind::Settlement) {
-                    None
-                } else {
-                    Some(HelpItem::Facilities(structure_kind))
-                }
-            })
-            .collect(),
+        Structure::iter().map(HelpItem::Facilities).collect(),
     );
     map.insert(
         ItemGroup::SpaceBuildings,
         SpaceBuilding::iter().map(HelpItem::SpaceBuildings).collect(),
-    );
-    map.insert(
-        ItemGroup::TileEvents,
-        TileEventKind::iter().map(HelpItem::TileEvents).collect(),
     );
     map.insert(
         ItemGroup::Biomes,
@@ -141,7 +131,8 @@ pub fn help_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     textures: Res<UiTextures>,
-    params: Res<Params>,
+    structures: Res<StructureAttrMap>,
+    space_buildings: Res<SpaceBuildingAttrMap>,
     mut se_player: SoundEffectPlayer,
     mut current_item: Local<HelpItem>,
 ) {
@@ -150,7 +141,10 @@ pub fn help_window(
     }
     let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new(t!("help"))
-        .constrain_to(super::misc::constrain_to_rect(ctx, &occupied_screen_space))
+        .constrain_to(super::misc::constrain_to_rect(
+            ctx,
+            occupied_screen_space.toolbar_height,
+        ))
         .open(&mut wos.help)
         .vscroll(false)
         .show(ctx, |ui| {
@@ -191,7 +185,7 @@ pub fn help_window(
                     ui.set_min_height(300.0);
                     ui.heading(t!(*current_item));
                     ui.separator();
-                    current_item.ui(ui, &textures, &params);
+                    current_item.ui(ui, &textures, &structures, &space_buildings);
                 });
             });
         })
@@ -202,30 +196,19 @@ pub fn help_window(
 }
 
 impl HelpItem {
-    pub fn ui(&self, ui: &mut egui::Ui, textures: &UiTextures, params: &Params) {
+    pub fn ui(
+        &self,
+        ui: &mut egui::Ui,
+        textures: &UiTextures,
+        structures: &StructureAttrMap,
+        space_buildings: &SpaceBuildingAttrMap,
+    ) {
         if let Some(building_attrs) = match self {
-            HelpItem::Facilities(kind) => Some(&params.structures[kind].building),
-            HelpItem::SpaceBuildings(kind) => Some(&params.space_buildings[kind]),
+            HelpItem::Facilities(kind) => Some(&structures[kind].building),
+            HelpItem::SpaceBuildings(kind) => Some(&space_buildings[kind]),
             _ => None,
         } {
             ui_building_attr(ui, textures, building_attrs);
-            ui.separator();
-        } else if let HelpItem::TileEvents(kind) = self
-            && let Some(cost) = &params.event.tile_event_costs.get(kind)
-        {
-            let (icon, s) = match **cost {
-                Cost::Material { min_cost: value } => (
-                    "ui/icon-material",
-                    WithUnitDisplay::Material(value).to_string(),
-                ),
-                Cost::GenePoint { min_cost: value } => (
-                    "ui/icon-gene",
-                    WithUnitDisplay::GenePoint(value).to_string(),
-                ),
-                _ => todo!(),
-            };
-            ui.label(egui::RichText::new(t!("cost")).strong());
-            label_with_icon(ui, textures, icon, s);
             ui.separator();
         }
         ui.label(t!("help", self));

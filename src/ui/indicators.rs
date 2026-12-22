@@ -1,28 +1,25 @@
+use crate::civilization::civ::Civs;
+use crate::sim::resources::Resources;
+use crate::world::Planet;
 use bevy::{diagnostic::DiagnosticsStore, ecs::system::SystemParam, prelude::*};
 use bevy_egui::{EguiContexts, egui};
 use geom::Coords;
 
+use super::*;
 use crate::{
     audio::SoundEffectPlayer,
-    config::Config,
-    draw::{DrawMapLayer, Overlay},
-    planet::{
-        Civs, Cost, EventsEnum, KELVIN_CELSIUS, Params, Planet, Population, Resources, Structure,
-        TileEventsView, Tiles,
-    },
-    screen::{CursorMode, OccupiedScreenSpace},
+    draw::{MapLayer, Overlay},
+    screen::{CursorMode, OccupiedScreenSpace, ScreenConfig},
     text::WithUnitDisplay,
     ui::misc::LabelWithIcon,
 };
-
-use super::*;
 
 pub const TILE_INFO_INDICATOR_WIDTH: f32 = 196.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OverlaySelection {
     Off,
-    Layer(DrawMapLayer),
+    Layer(MapLayer),
 }
 
 #[derive(SystemParam)]
@@ -31,33 +28,21 @@ pub struct IndicatorData<'w> {
     res: Res<'w, Resources>,
     civs: Res<'w, Civs>,
     textures: Res<'w, UiTextures>,
-    params: Res<'w, Params>,
-    conf: Res<'w, Config>,
+    conf: Res<'w, ScreenConfig>,
 }
 ///TODO: Urgent to split this up. Massive bottleneck, probably.
 pub fn indicators(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     overlay: Res<State<Overlay>>,
-    layer: Option<Res<State<DrawMapLayer>>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
-    mut next_layer: ResMut<NextState<DrawMapLayer>>,
-    inspected: Res<InspectedTile>,
     cursor_mode: Res<State<CursorMode>>,
     data: IndicatorData,
-    diagnostics_store: Res<DiagnosticsStore>,
     mut se_player: SoundEffectPlayer,
-    tiles: Tiles,
-    tile_events: TileEventsView,
+    inspected: Local<Option<Entity>>,
+    diagnostics_store: Res<DiagnosticsStore>,
 ) {
-    let IndicatorData {
-        planet,
-        res,
-        civs,
-        textures,
-        params,
-        conf,
-    } = data;
+    let IndicatorData { conf, .. } = data;
     let ctx = egui_ctxs.ctx_mut().unwrap();
     let visuals = &ctx.global_style().visuals;
     let frame = egui::Frame::default()
@@ -65,16 +50,8 @@ pub fn indicators(
         .stroke(visuals.window_stroke)
         .inner_margin(egui::Margin::same(4));
 
-    // Information about the hovered tile
     let mut y = occupied_screen_space.toolbar_height;
-    let p = inspected.coords();
-    let current_selection = match *overlay.get() {
-        Overlay::Off => OverlaySelection::Off,
-        Overlay::On => {
-            OverlaySelection::Layer(layer.as_ref().map(|layer| *layer.get()).unwrap_or_default())
-        }
-    };
-    let mut selected = current_selection;
+    // Information about the hovered tile
     let rect = egui::Window::new("hover-tile-indicator")
         .vscroll(false)
         .resizable(false)
@@ -83,35 +60,16 @@ pub fn indicators(
         .frame(frame)
         .anchor(egui::Align2::RIGHT_TOP, [0.0, y])
         .show(ctx, |ui| {
-            tile_info_indicators(
-                ui,
-                p,
-                &planet,
-                &tiles,
-                &tile_events,
-                &textures,
-                &mut selected,
-                &mut se_player,
-                &civs,
-            );
+            todo!("structure is now a Settlement component");
         })
         .unwrap()
         .response
         .rect;
-    if selected != current_selection {
-        match selected {
-            OverlaySelection::Off => next_overlay.set(Overlay::Off),
-            OverlaySelection::Layer(layer) => {
-                next_layer.set(layer);
-                next_overlay.set(Overlay::On);
-            }
-        }
-    }
-    occupied_screen_space.push_egui_window_rect(rect);
     y += rect.height();
+    occupied_screen_space.push_egui_window_rect(rect);
 
     // Information about selected tool
-    if !matches!(**cursor_mode, CursorMode::Normal) {
+    if *cursor_mode.get() != CursorMode::Normal {
         let rect = egui::Window::new("cursor-mode-indicator")
             .vscroll(false)
             .resizable(false)
@@ -155,10 +113,9 @@ fn cursor_mode_indicator(
     cursor_mode: &CursorMode,
     textures: &UiTextures,
     res: &Resources,
-    params: &Params,
     cost_list: super::CostList,
 ) {
-    // let cost_list = crate::action::cursor_action_cost(res, params, cursor_mode);
+    // let cost_list = crate::action::cursor_action_cost(res, cursor_mode);
 
     ui.label(egui::RichText::new(cursor_mode.to_string()).color(egui::Color32::WHITE));
 
@@ -201,40 +158,6 @@ fn cursor_mode_indicator(
 //         (texture, s)
 //     }
 // }
-
-impl std::fmt::Display for CursorMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
-        let text = match self {
-            CursorMode::Normal => "".into(),
-            CursorMode::Demolition => {
-                t!("demolition")
-            }
-            CursorMode::Civilize => {
-                t!("civilize")
-            }
-            CursorMode::Build(kind) => {
-                t!(kind)
-            }
-            CursorMode::TileEvent(kind) => {
-                t!(kind)
-            }
-            CursorMode::SpawnAnimal(animal_id) => {
-                format!("{} {}", t!("animal"), t!("animal", animal_id))
-            }
-            CursorMode::EditBiome(biome) => {
-                format!("biome editing: {}", biome.as_ref())
-            }
-            CursorMode::ChangeHeight(value) => {
-                format!("change height: {value}")
-            }
-            CursorMode::PlaceSettlement(id, age) => {
-                format!("settlement: {id} {age:?}")
-            }
-            CursorMode::CauseEvent(kind) => AsRef::<str>::as_ref(&kind).to_owned(),
-        };
-        f.write_str(&text)
-    }
-}
 
 pub fn power_indicator(ui: &mut egui::Ui, textures: &UiTextures, power: f32, used_power: f32) {
     ui.horizontal(|ui| {
@@ -286,164 +209,163 @@ pub fn tile_info_indicators(
     ui: &mut egui::Ui,
     p: Coords,
     planet: &Planet,
-    tiles: &Tiles,
-    tile_events: &TileEventsView,
     textures: &UiTextures,
     selection: &mut OverlaySelection,
     se_player: &mut SoundEffectPlayer,
     civs: &Civs,
 ) {
-    let tile = tiles.get(p);
-    ui.horizontal(|ui| {
-        if ui
-            .radio_value(selection, OverlaySelection::Off, "")
-            .on_hover_text(t!("coordinates"))
-            .clicked()
-        {
-            se_player.play("select-item");
-        }
-        ui.image(textures.get("ui/icon-coordinates"))
-            .on_hover_text(t!("coordinates"));
+    todo!("structure is now a Settlement component");
+    //     let tile = tiles.get(p);
+    //     ui.horizontal(|ui| {
+    //         if ui
+    //             .radio_value(selection, OverlaySelection::Off, "")
+    //             .on_hover_text(t!("coordinates"))
+    //             .clicked()
+    //         {
+    //             se_player.play("select-item");
+    //         }
+    //         ui.image(textures.get("ui/icon-coordinates"))
+    //             .on_hover_text(t!("coordinates"));
 
-        let (longitude, latitude) = planet.calc_longitude_latitude(p);
-        ui.label(format!(
-            "{:.0}°, {:.0}°",
-            longitude * 180.0 * std::f32::consts::FRAC_1_PI,
-            latitude * 180.0 * std::f32::consts::FRAC_1_PI,
-        ))
-        .on_hover_text(format!("{}, {}", t!("longitude"), t!("latitude")));
+    //         let (longitude, latitude) = planet.calc_longitude_latitude(p);
+    //         ui.label(format!(
+    //             "{:.0}°, {:.0}°",
+    //             longitude * 180.0 * std::f32::consts::FRAC_1_PI,
+    //             latitude * 180.0 * std::f32::consts::FRAC_1_PI,
+    //         ))
+    //         .on_hover_text(format!("{}, {}", t!("longitude"), t!("latitude")));
 
-        ui.label(egui::RichText::new(format!("[{}, {}]", p.0, p.1)).small())
-            .on_hover_text(t!("coordinates"));
-    });
+    //         ui.label(egui::RichText::new(format!("[{}, {}]", p.0, p.1)).small())
+    //             .on_hover_text(t!("coordinates"));
+    //     });
 
-    let buried_carbon = if tile.buried_carbon > 5000.0 {
-        format!("{:.1} Gt", tile.buried_carbon / 1000.0)
-    } else {
-        format!("{:.1} Mt", tile.buried_carbon)
-    };
+    //     let buried_carbon = if tile.buried_carbon > 5000.0 {
+    //         format!("{:.1} Gt", tile.buried_carbon / 1000.0)
+    //     } else {
+    //         format!("{:.1} Mt", tile.buried_carbon)
+    //     };
 
-    let items: &[(DrawMapLayer, &str, String, &str)] = &[
-        (
-            DrawMapLayer::Height,
-            "ui/icon-height",
-            format!("{:.0} m", planet.height_above_sea_level(tile)),
-            "height",
-        ),
-        (
-            DrawMapLayer::AirTemperature,
-            "ui/icon-air-temperature",
-            format!("{:.1} °C", tile.temp - KELVIN_CELSIUS),
-            "air-temperature",
-        ),
-        (
-            DrawMapLayer::Rainfall,
-            "ui/icon-rainfall",
-            format!("{:.0} mm", tile.rainfall),
-            "rainfall",
-        ),
-        (
-            DrawMapLayer::Fertility,
-            "ui/icon-fertility",
-            format!("{:.0} %", tile.fertility),
-            "fertility",
-        ),
-        (
-            DrawMapLayer::Biomass,
-            "ui/icon-biomass",
-            format!("{:.1} kg/m²", tile.biomass),
-            "biomass",
-        ),
-        (
-            DrawMapLayer::BuriedCarbon,
-            "ui/icon-carbon",
-            buried_carbon,
-            "buried-carbon",
-        ),
-    ];
+    //     let items: &[(DrawMapLayer, &str, String, &str)] = &[
+    //         (
+    //             DrawMapLayer::Height,
+    //             "ui/icon-height",
+    //             format!("{:.0} m", planet.height_above_sea_level(tile)),
+    //             "height",
+    //         ),
+    //         (
+    //             DrawMapLayer::AirTemperature,
+    //             "ui/icon-air-temperature",
+    //             format!("{:.1} °C", tile.temp - KELVIN_CELSIUS),
+    //             "air-temperature",
+    //         ),
+    //         (
+    //             DrawMapLayer::Rainfall,
+    //             "ui/icon-rainfall",
+    //             format!("{:.0} mm", tile.rainfall),
+    //             "rainfall",
+    //         ),
+    //         (
+    //             DrawMapLayer::Fertility,
+    //             "ui/icon-fertility",
+    //             format!("{:.0} %", tile.fertility),
+    //             "fertility",
+    //         ),
+    //         (
+    //             DrawMapLayer::Biomass,
+    //             "ui/icon-biomass",
+    //             format!("{:.1} kg/m²", tile.biomass),
+    //             "biomass",
+    //         ),
+    //         (
+    //             DrawMapLayer::BuriedCarbon,
+    //             "ui/icon-carbon",
+    //             buried_carbon,
+    //             "buried-carbon",
+    //         ),
+    //     ];
 
-    for (layer, icon, label, s) in items {
-        let s = t!(s);
-        ui.horizontal(|ui| {
-            if ui
-                .radio_value(selection, OverlaySelection::Layer(*layer), "")
-                .on_hover_text(&s)
-                .clicked()
-            {
-                se_player.play("select-item");
-            }
-            ui.image(textures.get(icon)).on_hover_text(&s);
-            ui.label(label).on_hover_text(s);
-        });
-    }
+    //     for (layer, icon, label, s) in items {
+    //         let s = t!(s);
+    //         ui.horizontal(|ui| {
+    //             if ui
+    //                 .radio_value(selection, OverlaySelection::Layer(*layer), "")
+    //                 .on_hover_text(&s)
+    //                 .clicked()
+    //             {
+    //                 se_player.play("select-item");
+    //             }
+    //             ui.image(textures.get(icon)).on_hover_text(&s);
+    //             ui.label(label).on_hover_text(s);
+    //         });
+    //     }
 
-    ui.separator();
+    //     ui.separator();
 
-    ui.label(t!(tile.biome));
+    //     ui.label(t!(tile.biome));
 
-    match &tile.structure {
-        Some(Structure::Settlement(settlement)) => {
-            let s = if settlement.pop >= Population::from(10.0) {
-                t!("city")
-            } else {
-                t!("settlement")
-            };
-            ui.label(format!("{} ({})", s, t!("age", settlement.age),));
-            ui.label(civs.name(settlement.id));
-            ui.label(format!("{}: {:.1}", t!("population"), settlement.pop));
-        }
-        Some(structure) => {
-            ui.label(t!(structure.kind().as_ref()));
-        }
-        None => (),
-    }
+    //     match &tile.structure {
+    //         Some(Structure::Settlement(settlement)) => {
+    //             let s = if settlement.pop >= Population::from(10.0) {
+    //                 t!("city")
+    //             } else {
+    //                 t!("settlement")
+    //             };
+    //             ui.label(format!("{} ({})", s, t!("age", settlement.age),));
+    //             ui.label(civs.name(settlement.id));
+    //             ui.label(format!("{}: {:.1}", t!("population"), settlement.pop));
+    //         }
+    //         Some(structure) => {
+    //             ui.label(t!(structure.kind().as_ref()));
+    //         }
+    //         None => (),
+    //     }
 
-    if let Some(animal) = tile.largest_animal() {
-        ui.label(format!("{}: {}", t!("animal"), t!("animal", animal.id)));
-    }
+    //     if let Some(animal) = tile.largest_animal() {
+    //         ui.label(format!("{}: {}", t!("animal"), t!("animal", animal.id)));
+    //     }
 
-    for tile_event in tile_events.events(tiles.entity(p)) {
-        match tile_event {
-            EventsEnum::Fire => {
-                ui.label(t!("fire"));
-            }
-            EventsEnum::BlackDust { .. } => {
-                ui.label(t!("black-dust"));
-            }
-            EventsEnum::AerosolInjection { .. } => {
-                ui.label(t!("aerosol-injection"));
-            }
-            EventsEnum::Plague { cured, .. } => {
-                if !cured {
-                    ui.label(t!("plague"));
-                }
-            }
-            EventsEnum::Vehicle { id, .. } => {
-                ui.label(format!("{} ({})", t!("vehicle"), civs.name(id)));
-            }
-            EventsEnum::Decadence { cured } => {
-                if !cured {
-                    ui.label(t!("decadence"));
-                }
-            }
-            EventsEnum::War { .. } => {
-                ui.label(t!("war"));
-            }
-            EventsEnum::NuclearExplosion { .. } => {
-                ui.label(t!("nuclear-explosion"));
-            }
-            EventsEnum::Troop { id, .. } => {
-                ui.label(format!("{} ({})", t!("troop"), civs.name(id)));
-            }
-            EventsEnum::Exodus { .. } => {
-                ui.label(t!("exodus"));
-            }
-            EventsEnum::VolcanicEruption { .. } => {
-                ui.label(t!("volcanic-eruption"));
-            }
-            EventsEnum::SolarRay { .. } => {
-                ui.label(t!("solar-ray"));
-            }
-        }
-    }
+    //     for tile_event in tile_events.events(tiles.entity(p)) {
+    //         match tile_event {
+    //             EventsEnum::Fire => {
+    //                 ui.label(t!("fire"));
+    //             }
+    //             EventsEnum::BlackDust { .. } => {
+    //                 ui.label(t!("black-dust"));
+    //             }
+    //             EventsEnum::AerosolInjection { .. } => {
+    //                 ui.label(t!("aerosol-injection"));
+    //             }
+    //             EventsEnum::Plague { cured, .. } => {
+    //                 if !cured {
+    //                     ui.label(t!("plague"));
+    //                 }
+    //             }
+    //             EventsEnum::Vehicle { id, .. } => {
+    //                 ui.label(format!("{} ({})", t!("vehicle"), civs.name(id)));
+    //             }
+    //             EventsEnum::Decadence { cured } => {
+    //                 if !cured {
+    //                     ui.label(t!("decadence"));
+    //                 }
+    //             }
+    //             EventsEnum::War { .. } => {
+    //                 ui.label(t!("war"));
+    //             }
+    //             EventsEnum::NuclearExplosion { .. } => {
+    //                 ui.label(t!("nuclear-explosion"));
+    //             }
+    //             EventsEnum::Troop { id, .. } => {
+    //                 ui.label(format!("{} ({})", t!("troop"), civs.name(id)));
+    //             }
+    //             EventsEnum::Exodus { .. } => {
+    //                 ui.label(t!("exodus"));
+    //             }
+    //             EventsEnum::VolcanicEruption { .. } => {
+    //                 ui.label(t!("volcanic-eruption"));
+    //             }
+    //             EventsEnum::SolarRay { .. } => {
+    //                 ui.label(t!("solar-ray"));
+    //             }
+    //         }
+    //     }
 }

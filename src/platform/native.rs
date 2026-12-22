@@ -6,10 +6,8 @@ use bevy::{
     window::{PrimaryWindow, WindowResized},
 };
 
-use crate::{
-    config::{Config, WindowConfig},
-    saveload::SavedTime,
-};
+use super::WindowConfig;
+use crate::saveload::SavedTime;
 
 static DATA_DIR: std::sync::LazyLock<Option<std::path::PathBuf>> =
     std::sync::LazyLock::new(find_data_dir);
@@ -179,10 +177,6 @@ pub fn save_sub_dir_files(dir_name: &str) -> Result<Vec<String>> {
     Ok(files)
 }
 
-pub fn modify_conf(conf: Config) -> Config {
-    conf
-}
-
 // pub fn init_rayon(num_threads: usize) {
 //     rayon::ThreadPoolBuilder::new()
 //         .num_threads(num_threads)
@@ -199,7 +193,7 @@ const WINDOW_CONFIG_SAVE_DELAY_SECS: f32 = 0.4;
 pub fn window_resize(
     mut er: MessageReader<WindowResized>,
     primary: Query<Entity, With<PrimaryWindow>>,
-    mut conf: ResMut<Config>,
+    mut conf: ResMut<WindowConfig>,
     mut pending: Local<Option<(Timer, WindowConfig)>>,
     time: Res<Time<Real>>,
 ) {
@@ -210,14 +204,17 @@ pub fn window_resize(
         && let Some(e) = er.read().filter(|e| e.window == primary).last()
     {
         let size = (e.width.round() as usize, e.height.round() as usize);
-        let mut window = conf.window.clone().unwrap_or(WindowConfig { size, maximized });
+        let mut window = WindowConfig {
+            size: conf.size,
+            maximized: conf.maximized,
+        };
         // Keep the last windowed size while maximized so unmaximizing restores it.
         if !maximized {
             window.size = size;
         }
         window.maximized = maximized;
 
-        if conf.window.as_ref() == Some(&window) {
+        if *conf == window {
             *pending = None;
         } else if let Some((timer, pending_window)) = pending.as_mut() {
             timer.reset();
@@ -233,14 +230,14 @@ pub fn window_resize(
     if let Some((timer, window)) = pending.as_mut()
         && timer.tick(time.delta()).just_finished()
     {
-        conf.window = Some(window.clone());
+        *conf = window.clone();
         *pending = None;
     }
 }
 
 impl super::PreferredWindowResolution {
-    pub fn get(conf: &Config) -> Self {
-        match &conf.window {
+    pub fn get(window: Option<&WindowConfig>) -> Self {
+        match window {
             Some(window) => Self {
                 size: (window.size.0.max(1), window.size.1.max(1)),
                 maximized: window.maximized,

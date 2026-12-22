@@ -1,3 +1,9 @@
+use crate::buildings::structure::{
+    BuildingAttrs, SpaceBuilding, SpaceBuildingAttrMap, StructureAttrMap,
+};
+use crate::sim::resources::{Cost, Resources};
+use crate::sim::simulation::PlanetRefresh;
+use crate::world::{BuildingControlValue, Planet};
 use bevy::prelude::*;
 use bevy_egui::{
     EguiContexts,
@@ -9,7 +15,7 @@ use strum::IntoEnumIterator;
 use super::{
     HELP_TOOLTIP_WIDTH, OccupiedScreenSpace, UiTextures, WindowsOpenState, help::HelpItem,
 };
-use crate::{audio::SoundEffectPlayer, planet::*};
+use crate::audio::SoundEffectPlayer;
 
 const BUILDING_BACKGROUND_SIZE: (usize, usize) = (336, 48);
 
@@ -25,13 +31,15 @@ pub fn space_buildings_window(
         bevy::prelude::With<bevy::window::PrimaryWindow>,
     >,
     textures: Res<UiTextures>,
-    params: Res<Params>,
+    structures: Res<StructureAttrMap>,
+    space_buildings: Res<SpaceBuildingAttrMap>,
     mut se_player: SoundEffectPlayer,
 ) {
     if !wos.space_building {
         return;
     }
     let window_width = window.single().unwrap().width();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
 
     let rect = egui::Window::new("space-buildings-window")
         .anchor(
@@ -43,7 +51,7 @@ pub fn space_buildings_window(
         )
         .title_bar(false)
         .resizable(egui::Vec2b::new(false, true))
-        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
+        .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.space_building = false;
@@ -65,7 +73,9 @@ pub fn space_buildings_window(
                             &res,
                             &mut commands,
                             &textures,
-                            (&params, params.building_attrs(kind)),
+                            &structures,
+                            &space_buildings,
+                            &space_buildings[&kind],
                             window_width,
                             &mut se_player,
                         );
@@ -86,7 +96,9 @@ pub fn buildng_row(
     res: &Resources,
     commands: &mut Commands,
     textures: &UiTextures,
-    (params, attrs): (&Params, &BuildingAttrs),
+    structures: &StructureAttrMap,
+    space_buildings: &SpaceBuildingAttrMap,
+    attrs: &BuildingAttrs,
     window_width: f32,
     se_player: &mut SoundEffectPlayer,
 ) {
@@ -118,7 +130,7 @@ pub fn buildng_row(
 
         super::misc::show_tooltip_at(&response.ctx, response.layer_id, response.id, pos, |ui| {
             ui.set_max_width(HELP_TOOLTIP_WIDTH);
-            help_item.ui(ui, textures, params);
+            help_item.ui(ui, textures, structures, space_buildings);
         });
     }
 
@@ -286,7 +298,10 @@ impl CannotBuildReason {
                 ui.horizontal_centered(|ui| {
                     ui.label(egui::RichText::new(t!("not-enough")).color(egui::Color32::RED));
                     let image = match cost {
-                        Cost::Power { min_cost: _, cycles: _ } => "ui/icon-power",
+                        Cost::Power {
+                            min_cost: _,
+                            cycles: _,
+                        } => "ui/icon-power",
                         Cost::Material { min_cost: _ } => "ui/icon-material",
                         Cost::GenePoint { min_cost: _ } => "ui/icon-gene",
                     };

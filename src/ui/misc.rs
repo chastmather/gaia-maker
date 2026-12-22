@@ -1,7 +1,5 @@
 use bevy_egui::egui::{self, epaint, load::SizedTexture};
 
-use crate::screen::OccupiedScreenSpace;
-
 use super::UiTextures;
 
 pub fn label_with_icon(
@@ -113,13 +111,10 @@ pub fn small_window_frame(ctx: &egui::Context) -> egui::Frame {
         .inner_margin(egui::Margin::same(4))
 }
 
-pub fn constrain_to_rect(
-    ctx: &egui::Context,
-    occupied_screen_space: &OccupiedScreenSpace,
-) -> egui::Rect {
+pub(super) fn constrain_to_rect(ctx: &egui::Context, toolbar_height: f32) -> egui::Rect {
     let rect = ctx.viewport_rect();
     egui::Rect::from_two_pos(
-        rect.left_top() + egui::vec2(0.0, occupied_screen_space.occupied_top),
+        rect.left_top() + egui::vec2(0.0, toolbar_height),
         rect.right_bottom(),
     )
 }

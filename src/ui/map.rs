@@ -1,23 +1,30 @@
-use derive_more::{From, Into};
+use crate::buildings::structure::Structure;
+use crate::civilization::civ::{Age, Civs, Settlement};
+use crate::civilization::civ_energy::CivEnergyParams;
+use crate::ecology::animal::AnimalAttrMap;
+use crate::sim::sim::TileDomain;
+use crate::terrain::biome::Biome;
+use crate::terrain::tiles::TileCoords;
+use crate::world::{AttrMap, Planet, Tile};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use strum::EnumCount;
 
 use bevy::prelude::*;
-use bevy_egui::egui::{ColorImage, ImageData, epaint};
-use bevy_egui::{EguiContext, EguiContexts, egui};
+use bevy_egui::egui::{ColorImage, epaint};
+use bevy_egui::{EguiContexts, egui};
 use geom::{Coords, RectIter};
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState};
-use crate::draw::{ColorMaterials, DrawMapLayer};
-use crate::manage_planet::SwitchPlanet;
-use crate::planet::*;
-use crate::screen::{Centering, InScreenTileRange};
+use crate::draw::{ColorMaterials, MapLayer as OverlayLayer, TILE_SIZE, TileWorld};
+
+use crate::screen::{Centering, visible_tile_bounds};
 
 pub const H_LEGEND_IMG: usize = 8;
+const MAP_SCALE: f32 = 3.0;
 
-#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq, Default, AsRefStr, EnumIter, States, Resource)]
+#[derive(Debug, Hash, Clone, Copy, PartialEq, Eq, Default, AsRefStr, EnumIter, Resource)]
 #[strum(serialize_all = "kebab-case")]
 pub enum MapLayer {
     #[default]
@@ -50,82 +57,92 @@ impl MapLayer {
     }
 }
 
-impl From<&MapLayer> for DrawMapLayer {
-    fn from(layer: &MapLayer) -> Self {
-        match layer {
-            MapLayer::Height => DrawMapLayer::Height,
-            MapLayer::AirTemperature => DrawMapLayer::AirTemperature,
-            MapLayer::Rainfall => DrawMapLayer::Rainfall,
-            MapLayer::Fertility => DrawMapLayer::Fertility,
-            MapLayer::Biomass => DrawMapLayer::Biomass,
-            MapLayer::BuriedCarbon => DrawMapLayer::BuriedCarbon,
-            MapLayer::Biome | MapLayer::Cities | MapLayer::Civilizations | MapLayer::Structures => {
-                unreachable!("this map layer has no planet overlay")
+#[derive(Resource, Default, PartialEq)]
+pub(super) struct MapImage(ColorImage);
+
+pub(super) fn update_map_image(
+    windows: Res<WindowsOpenState>,
+    planet: Res<Planet>,
+    layer: Res<MapLayer>,
+    biomes: Res<AttrMap<Biome>>,
+    animals: Res<AnimalAttrMap>,
+    colors: Res<ColorMaterials>,
+    energy: Res<CivEnergyParams>,
+    tiles: Query<(
+        &TileCoords,
+        &Tile,
+        &TileDomain,
+        Option<&Settlement>,
+        Option<&Structure>,
+    )>,
+    mut image: ResMut<MapImage>,
+) {
+    if !windows.map {
+        return;
+    }
+
+    let (w, h) = planet.sides();
+    let mut pixels = ColorImage::filled([w, h], egui::Color32::TRANSPARENT);
+    for (coords, tile, domain, settlement, structure) in &tiles {
+        let Coords(x, y) = coords.coords();
+        let terrain = || {
+            let biome = if tile.biome.is_land() {
+                Biome::Rock
+            } else {
+                tile.biome
+            };
+            biomes[&biome].color
+        };
+        let overlay = |kind| colors.get_rgb(tile, kind, energy.buried_carbon_energy_threshold);
+        let [r, g, b] = match *layer {
+            MapLayer::Biome => biomes[&tile.biome].color,
+            MapLayer::Cities => settlement
+                .map(|s| CITY_COLORS[s.age as usize])
+                .unwrap_or_else(terrain),
+            MapLayer::Civilizations => {
+                domain.0.map(|id| animals[&id].color).unwrap_or_else(terrain)
             }
-        }
+            MapLayer::Structures => structure
+                .and_then(|kind| STRUCTURE_COLORS.get(kind).copied())
+                .unwrap_or_else(terrain),
+            MapLayer::Height => overlay(OverlayLayer::Height),
+            MapLayer::AirTemperature => overlay(OverlayLayer::AirTemperature),
+            MapLayer::Rainfall => overlay(OverlayLayer::Rainfall),
+            MapLayer::Fertility => overlay(OverlayLayer::Fertility),
+            MapLayer::Biomass => overlay(OverlayLayer::Biomass),
+            MapLayer::BuriedCarbon => overlay(OverlayLayer::BuriedCarbon),
+        };
+        // Planet coordinates start in the southwest. Images start in the northwest.
+        pixels[(x as usize, h - 1 - y as usize)] = egui::Color32::from_rgb(r, g, b);
     }
+    image.set_if_neq(MapImage(pixels));
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Resource)]
-pub struct NeedUpdate(bool);
-
-#[derive(Resource, Deref, DerefMut)]
-struct MapTexture(egui::TextureHandle);
-
-// impl FromWorld for MapTexture {
-//     fn from_world(world: &mut World) -> Self {
-//         let ctx: &mut EguiContexts = world.query().single;
-//         let color_materials: &ColorMaterals = world.get_resource_or_init().0;
-//         let params: &Params = world.get_resource_or_init().0;
-
-//         Self(Legend::new(ctx, &color_materials, &params))
-//     }
-// }
-
-#[derive(Resource)]
-pub struct MapWindowTexture {
-    texture: egui::TextureHandle,
-}
-
-impl FromWorld for MapWindowTexture {
-    fn from_world(world: &mut World) -> Self {
-        let entity = world.spawn_empty().id();
-
-        let map_img = world.resource::<MapImage>().clone();
-        let mut q = world.get_mut::<EguiContext>(entity).unwrap();
-        let ctx = q.get_mut();
-        let texture = ctx.load_texture("map", map_img, egui::TextureOptions::NEAREST);
-
-        Self { texture }
-    }
-}
-
-pub fn map_window(
-    mut on: On<SwitchPlanet>,
+pub(super) fn map_window(
     mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
     mut wos: ResMut<WindowsOpenState>,
-    mut need_update: ResMut<NeedUpdate>,
-    (planet, cache, params): (Res<Planet>, Res<CycleCache>, Res<Params>),
+    planet: Res<Planet>,
+    biomes: Res<AttrMap<Biome>>,
+    animals: Res<AnimalAttrMap>,
     color_materials: Res<ColorMaterials>,
-    mut screen: (Res<InScreenTileRange>, ResMut<OccupiedScreenSpace>),
-    mut map_tex: Local<MapWindowTexture>,
+    mut screen: ResMut<OccupiedScreenSpace>,
+    camera: Query<(&Camera, &GlobalTransform)>,
+    mut map_tex: Local<Option<egui::TextureHandle>>,
     mut map_layer: ResMut<MapLayer>,
     (textures, civs): (Res<UiTextures>, Res<Civs>),
     mut se_player: crate::audio::SoundEffectPlayer,
-    legend: If<Res<Legend>>,
+    mut legend: Local<Option<Legend>>,
     map_img: Res<MapImage>,
 ) {
-    let m = 3.0;
+    let Ok(ctx) = egui_ctxs.ctx_mut() else { return };
     if !wos.map {
         let rect = egui::Window::new("reports-map")
             .anchor(egui::Align2::RIGHT_BOTTOM, [0.0, 0.0])
-            .frame(super::misc::small_window_frame(
-                egui_ctxs.ctx_mut().unwrap(),
-            ))
+            .frame(super::misc::small_window_frame(ctx))
             .resizable(false)
             .title_bar(false)
-            .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
+            .show(ctx, |ui| {
                 if ui
                     .add(super::image_button(textures.get("ui/icon-map")))
                     .on_hover_text(t!("map"))
@@ -137,14 +154,36 @@ pub fn map_window(
             .unwrap()
             .response
             .rect;
-        screen.1.push_egui_window_rect(rect);
+        screen.push_egui_window_rect(rect);
         return;
     }
 
-    let ctx = egui_ctxs.ctx_mut().unwrap();
-    let map_img: ImageData = map_img.into_inner().clone().0;
-
-    map_tex.texture.set(map_img, egui::TextureOptions::NEAREST);
+    if map_img.0.size.contains(&0) {
+        return;
+    }
+    let texture = match map_tex.as_mut() {
+        Some(texture) => {
+            if map_img.is_changed() {
+                texture.set(map_img.0.clone(), egui::TextureOptions::NEAREST);
+            }
+            texture
+        }
+        None => map_tex.insert(ctx.load_texture(
+            "map",
+            map_img.0.clone(),
+            egui::TextureOptions::NEAREST,
+        )),
+    };
+    let Ok((camera, camera_transform)) = camera.single() else {
+        return;
+    };
+    let Some((from, to)) = visible_tile_bounds(camera, camera_transform) else {
+        return;
+    };
+    let legend = legend.get_or_insert_with(|| {
+        let biome_colors = BIOME_ORDER.map(|biome| (biome, biomes[&biome].color));
+        Legend::new(ctx, color_materials.color_list(), biome_colors)
+    });
 
     let rect = egui::Window::new(t!("map"))
         .anchor(egui::Align2::RIGHT_BOTTOM, [0.0, 0.0])
@@ -174,41 +213,36 @@ pub fn map_window(
                     }
                 });
                 ui.separator();
-                let response = map_ui(ui, &map_tex.texture, &screen);
+                let response = map_ui(ui, texture, (from, to), screen.occupied_left);
                 if response.clicked() | response.dragged()
                     && let Some(pos) = response.interact_pointer_pos()
                 {
                     let pos = pos - response.rect.min;
-                    let pos = Vec2::new(
-                        pos.x / m as f32 * TILE_SIZE,
-                        (planet.sides().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
+                    let tile = Coords(
+                        (pos.x / MAP_SCALE) as i32,
+                        planet.sides().1 as i32 - (pos.y / MAP_SCALE) as i32 - 1,
                     );
-                    cmd.trigger(Centering::new(pos));
+                    cmd.trigger(Centering::new(tile.origin().translation.truncate()));
                 }
-                legend.ui(ui, *map_layer, &params, &civs);
+                let civilizations = civs.iter().map(|c| (animals[&c.id].color, civs.name(c.id)));
+                legend.ui(ui, *map_layer, civilizations);
             });
         })
         .unwrap()
         .response
         .rect;
-    screen.1.push_egui_window_rect(rect);
-}
-
-pub fn update(mut need_update: ResMut<NeedUpdate>) {
-    need_update.0 = true;
+    screen.push_egui_window_rect(rect);
 }
 
 fn map_ui(
     ui: &mut egui::Ui,
     map_tex_handle: &egui::TextureHandle,
-    (in_screen_tile_range, occupied_screen_space): &(
-        Res<InScreenTileRange>,
-        ResMut<OccupiedScreenSpace>,
-    ),
+    (from, to): (Coords, Coords),
+    occupied_left: f32,
 ) -> egui::Response {
-    let scale = 3.0;
-    let [w, h] = map_tex_handle.size();
-    let size = egui::vec2(w as _, h as _);
+    let scale = MAP_SCALE;
+    let [w, h] = map_tex_handle.size().map(|n| n as f32 * scale);
+    let size = egui::vec2(w, h);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click() | egui::Sense::drag());
 
     if !ui.is_rect_visible(rect) {
@@ -230,16 +264,12 @@ fn map_ui(
         width: 1.0,
         color: egui::Color32::WHITE,
     };
-    let hide_by_sidebar = (occupied_screen_space.occupied_left * occupied_screen_space.scale_factor
-        / TILE_SIZE) as i32;
+    let hide_by_sidebar = (occupied_left / TILE_SIZE) as i32;
     let r1 = egui::Rect::from_two_pos(
+        egui::pos2(to.0 as f32 * scale, h - from.1 as f32 * scale),
         egui::pos2(
-            in_screen_tile_range.to.0 as f32 * scale,
-            h as f32 - in_screen_tile_range.y_to_from_not_clamped.0 as f32 * scale,
-        ),
-        egui::pos2(
-            (in_screen_tile_range.from.0 + hide_by_sidebar) as f32 * scale,
-            h as f32 - in_screen_tile_range.y_to_from_not_clamped.1 as f32 * scale,
+            (from.0 + hide_by_sidebar) as f32 * scale,
+            h - to.1 as f32 * scale,
         ),
     )
     .translate(rect.left_top().to_vec2());
@@ -248,114 +278,51 @@ fn map_ui(
     let sk = egui::StrokeKind::Middle;
     painter.rect_stroke(r1, cr, stroke1, sk);
     painter.rect_stroke(r2, cr, stroke2, sk);
-    painter.rect_stroke(r1.translate(egui::vec2(w as f32, 0.0)), cr, stroke1, sk);
-    painter.rect_stroke(r2.translate(egui::vec2(w as f32, 0.0)), cr, stroke2, sk);
-    painter.rect_stroke(r1.translate(egui::vec2(-(w as f32), 0.0)), cr, stroke1, sk);
-    painter.rect_stroke(r2.translate(egui::vec2(-(w as f32), 0.0)), cr, stroke2, sk);
+    painter.rect_stroke(r1.translate(egui::vec2(w, 0.0)), cr, stroke1, sk);
+    painter.rect_stroke(r2.translate(egui::vec2(w, 0.0)), cr, stroke2, sk);
+    painter.rect_stroke(r1.translate(egui::vec2(-w, 0.0)), cr, stroke1, sk);
+    painter.rect_stroke(r2.translate(egui::vec2(-w, 0.0)), cr, stroke2, sk);
 
     response
 }
 
-fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
-    let biome = if tile.biome.is_land() {
-        Biome::Rock
-    } else {
-        Biome::Ocean
-    };
-    params.biomes[&biome].color
-}
+// Biome order in map legend
+const BIOME_ORDER: [Biome; 10] = [
+    Biome::Rock,
+    Biome::Ocean,
+    Biome::IceSheet,
+    Biome::SeaIce,
+    Biome::Desert,
+    Biome::Tundra,
+    Biome::Grassland,
+    Biome::BorealForest,
+    Biome::TemperateForest,
+    Biome::TropicalRainforest,
+];
 
-#[derive(Resource, From, TypePath, Clone, Deref, DerefMut, Into)]
-pub(super) struct MapImage(egui::ImageData);
-
-impl FromWorld for MapImage {
-    fn from_world(world: &mut World) -> Self {
-        let planet = world.resource::<Planet>();
-        let cache = world.resource::<CycleCache>();
-        let params = world.resource::<Params>();
-        let map_layer = world.resource::<MapLayer>();
-        let color_materials = world.resource::<ColorMaterials>();
-        let index = world.resource::<TileEntities>();
-        let m = 3;
-
-        let (w, h) = planet.sides();
-
-        let pixels = RectIter::new((0, 0), (w * m - 1, h * m - 1))
-            .map(|coords| {
-                let x = coords.0 / m as i32;
-                let y = h as i32 - 1 - coords.1 / m as i32;
-                let entity = index.entity(Coords(x, y)).expect("missing tile entity");
-                let tile = world.get::<Tile>(entity).expect("missing tile component");
-
-                let color = match *map_layer {
-                    MapLayer::Biome => params.biomes[&tile.biome].color,
-                    MapLayer::Cities => match &tile.structure {
-                        Some(Structure::Settlement(settlement)) => {
-                            CITY_COLORS[settlement.age as usize]
-                        }
-                        _ => terrain_color(tile, params),
-                    },
-                    MapLayer::Civilizations => match &cache.domain[(x, y)] {
-                        Some((id, _)) => params.animals[id].color,
-                        None => terrain_color(tile, params),
-                    },
-                    MapLayer::Structures => match tile.structure.map(StructureKind::from) {
-                        Some(kind) if kind != StructureKind::Settlement => STRUCTURE_COLORS[&kind],
-                        _ => terrain_color(tile, params),
-                    },
-                    MapLayer::Height
-                    | MapLayer::AirTemperature
-                    | MapLayer::Rainfall
-                    | MapLayer::Fertility
-                    | MapLayer::Biomass
-                    | MapLayer::BuriedCarbon => color_materials.get_rgb(
-                        tile,
-                        //                     planet.water.sea_level,
-                        map_layer.into(),
-                        params,
-                    ),
-                };
-                egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)
-            })
-            .collect();
-
-        Self(
-            egui::ColorImage {
-                size: [w * m, h * m],
-                source_size: egui::vec2((w * m) as f32, (h * m) as f32),
-                pixels,
-            }
-            .into(),
-        )
-    }
-}
-
-#[derive(Clone, Resource, FromWorld)]
-pub struct Legend {
+pub(super) struct Legend {
     gradation_images: Vec<(egui::TextureHandle, egui::load::SizedTexture)>,
     layout: egui::Layout,
-    biome_colors: Vec<(Biome, [u8; 3])>,
+    biome_colors: [(Biome, [u8; 3]); 10],
 }
 
 impl Legend {
-    fn new(ctx: &mut egui::Context, color_materials: &ColorMaterials, params: &Params) -> Self {
+    fn new(
+        ctx: &mut egui::Context,
+        gradients: Vec<Vec<[u8; 3]>>,
+        biome_colors: [(Biome, [u8; 3]); 10],
+    ) -> Self {
         let h = H_LEGEND_IMG;
 
-        let gradation_images = color_materials
-            .color_list()
+        let gradation_images = gradients
             .iter()
             .enumerate()
             .map(|(i, colors)| {
                 let w = colors.len();
-                let pixels = RectIter::new((0, 0), (w - 1, h - 1))
+                let pixels = RectIter::new(Coords(0, 0), Coords((w - 1) as i32, (h - 1) as i32))
                     .map(|coords| {
-                        let color = colors[coords.0 as usize].to_srgba();
-                        egui::Color32::from_rgba_unmultiplied(
-                            (color.red * 255.0) as u8,
-                            (color.green * 255.0) as u8,
-                            (color.blue * 255.0) as u8,
-                            255,
-                        )
+                        let color = colors[coords.0 as usize];
+                        egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)
                     })
                     .collect();
                 let image = egui::ColorImage {
@@ -379,24 +346,6 @@ impl Legend {
         )
         .with_main_wrap(true);
 
-        // Biome order in map legend
-        let biomes = [
-            Biome::Rock,
-            Biome::Ocean,
-            Biome::IceSheet,
-            Biome::SeaIce,
-            Biome::Desert,
-            Biome::Tundra,
-            Biome::Grassland,
-            Biome::BorealForest,
-            Biome::TemperateForest,
-            Biome::TropicalRainforest,
-        ];
-        let biome_colors: Vec<_> = biomes
-            .iter()
-            .map(|biome| (*biome, params.biomes[biome].color))
-            .collect();
-
         Self {
             gradation_images,
             layout,
@@ -404,7 +353,12 @@ impl Legend {
         }
     }
 
-    fn ui(&self, ui: &mut egui::Ui, map_layer: MapLayer, params: &Params, civs: &Civs) {
+    fn ui(
+        &self,
+        ui: &mut egui::Ui,
+        map_layer: MapLayer,
+        civilizations: impl Iterator<Item = ([u8; 3], String)>,
+    ) {
         ui.add_space(3.0);
         match map_layer {
             MapLayer::AirTemperature
@@ -430,8 +384,7 @@ impl Legend {
                 self.ui_color_legend(ui, legend_items);
             }
             MapLayer::Civilizations => {
-                let legend_items = civilization_color_legends(civs, params);
-                self.ui_color_legend(ui, legend_items.into_iter());
+                self.ui_color_legend(ui, civilizations);
             }
             MapLayer::Structures => {
                 let legend_items = STRUCTURE_COLORS.iter().map(|(kind, color)| (*color, t!(kind)));
@@ -470,22 +423,16 @@ const CITY_COLORS: [[u8; 3]; Age::COUNT] = [
     [190, 0, 255],
 ];
 
-static STRUCTURE_COLORS: LazyLock<BTreeMap<StructureKind, [u8; 3]>> = LazyLock::new(|| {
+static STRUCTURE_COLORS: LazyLock<BTreeMap<Structure, [u8; 3]>> = LazyLock::new(|| {
     let mut map = BTreeMap::new();
-    map.insert(StructureKind::OxygenGenerator, [0, 128, 255]);
-    map.insert(StructureKind::Rainmaker, [0, 255, 255]);
-    map.insert(StructureKind::FertilizationPlant, [255, 160, 0]);
-    map.insert(StructureKind::Heater, [255, 0, 0]);
-    map.insert(StructureKind::CarbonCapturer, [192, 192, 192]);
-    map.insert(StructureKind::GiftTower, [190, 0, 255]);
+    map.insert(Structure::OxygenGenerator, [0, 128, 255]);
+    map.insert(Structure::Rainmaker, [0, 255, 255]);
+    map.insert(Structure::FertilizationPlant, [255, 160, 0]);
+    map.insert(Structure::Heater, [255, 0, 0]);
+    map.insert(Structure::CarbonCapturer, [192, 192, 192]);
+    map.insert(Structure::GiftTower, [190, 0, 255]);
     map
 });
-
-fn civilization_color_legends(civs: &Civs, params: &Params) -> Vec<([u8; 3], String)> {
-    civs.iter()
-        .map(|c| (params.animals[&c.id].color, civs.name(c.id)))
-        .collect()
-}
 
 struct ColorLegend {
     color: egui::Color32,
@@ -547,5 +494,112 @@ impl egui::Widget for ColorLegend {
             ));
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::load_planet_assets;
+    use crate::terrain::tiles::spawn_tiles;
+    use crate::world::PlanetMap;
+    use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
+
+    struct MapTest;
+
+    impl Plugin for MapTest {
+        fn build(&self, app: &mut App) {
+            app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+                .init_asset::<ColorMaterial>()
+                .init_asset::<TextureAtlasLayout>()
+                .add_plugins(crate::draw::DrawPlugin)
+                .init_resource::<MapImage>()
+                .init_resource::<MapLayer>()
+                .init_resource::<WindowsOpenState>()
+                .init_resource::<Planet>()
+                .add_systems(Startup, setup)
+                .add_systems(Update, update_map_image)
+                .add_systems(PostUpdate, check_layer);
+            let mut assets = load_planet_assets();
+            app.insert_resource(assets.world_mut().remove_resource::<AttrMap<Biome>>().unwrap())
+                .insert_resource(assets.world_mut().remove_resource::<AnimalAttrMap>().unwrap())
+                .insert_resource(assets.world_mut().remove_resource::<CivEnergyParams>().unwrap());
+        }
+    }
+
+    fn setup(world: &mut World) {
+        world.resource_mut::<Planet>().size = (2, 2);
+        let mut map = PlanetMap::from(geom::Array2d::new(2, 2, Tile::default()));
+        map[Coords(0, 1)].biome = Biome::Grassland;
+        world.run_system_cached_with(spawn_tiles, map).unwrap();
+
+        let entities: BTreeMap<Coords, Entity> = {
+            let mut tiles = world.query::<(Entity, &TileCoords)>();
+            tiles
+                .iter(world)
+                .map(|(entity, tile)| (tile.coords(), entity))
+                .collect()
+        };
+
+        let id = "ant".parse().unwrap();
+        world
+            .entity_mut(entities[&Coords(1, 0)])
+            .insert(Structure::Heater);
+        world.entity_mut(entities[&Coords(0, 1)]).insert((
+            Settlement::new(id, Age::Stone, 1.0.into()),
+            TileDomain(Some(id)),
+        ));
+    }
+
+    fn check_layer(
+        mut windows: ResMut<WindowsOpenState>,
+        mut layer: ResMut<MapLayer>,
+        image: Res<MapImage>,
+        biomes: Res<AttrMap<Biome>>,
+        animals: Res<AnimalAttrMap>,
+        mut city: Single<&mut Settlement>,
+    ) {
+        if !windows.map {
+            assert!(image.0.pixels.is_empty());
+            windows.map = true;
+            return;
+        }
+        assert_eq!(image.0.size, [2, 2]);
+        let northwest = image.0[(0, 0)].to_array();
+        match *layer {
+            MapLayer::Biome => {
+                assert_eq!(northwest[..3], biomes[&Biome::Grassland].color);
+                *layer = MapLayer::Cities;
+            }
+            MapLayer::Cities if city.age == Age::Stone => {
+                assert_eq!(northwest[..3], CITY_COLORS[Age::Stone as usize]);
+                city.age = Age::Iron;
+            }
+            MapLayer::Cities => {
+                assert_eq!(northwest[..3], CITY_COLORS[Age::Iron as usize]);
+                *layer = MapLayer::Civilizations;
+            }
+            MapLayer::Civilizations => {
+                assert_eq!(northwest[..3], animals[&city.id].color);
+                *layer = MapLayer::Structures;
+            }
+            MapLayer::Structures => {
+                assert_eq!(northwest[..3], biomes[&Biome::Rock].color);
+                assert_eq!(
+                    image.0[(1, 1)].to_array()[..3],
+                    STRUCTURE_COLORS[&Structure::Heater]
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn map_shows_current_components_at_their_geographic_positions() {
+        let mut app = App::new();
+        app.add_plugins(MapTest);
+        for _ in 0..6 {
+            app.update();
+        }
     }
 }

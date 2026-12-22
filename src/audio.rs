@@ -1,294 +1,172 @@
-use std::{collections::HashSet, time::Duration};
+use crate::civilization::civ::{Age, Civs};
+use std::time::Duration;
 
-use bevy::{asset::LoadState, ecs::system::SystemParam, prelude::*};
+use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_kira_audio::prelude::*;
-use serde::Deserialize;
+use rand::seq::IteratorRandom;
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    GameState, assets::SoundEffectSources, config::Config, manage_planet::ManagePlanetSystemSet,
-    planet::Civs,
-};
+use crate::{GameState, assets::SoundEffectSources};
 
-const N_RETRY_CHOOSE_MUSIC: usize = 4;
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
+pub struct AudioConfig {
+    pub sound_effect_volume: u8,
+    pub bgm_volume: u8,
+}
+
+const TRANSITION_FADE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug)]
 pub struct GameAudioPlugin;
-
-#[derive(Clone, Copy, Debug, Resource)]
-pub struct SEChannel;
-
-pub type AudioChannelSE = AudioChannel<SEChannel>;
-
-#[derive(Default, Debug, Resource)]
-struct BgmState {
-    instance: Option<Handle<AudioInstance>>,
-    stop_timer_fadeout: Option<(Timer, f64)>,
-    kind: Option<MusicKind>,
-    path: String,
-}
-
-#[derive(Default, Resource)]
-pub struct SoundEffectState {
-    latest: Option<Handle<AudioInstance>>,
-    high_priority: Option<Handle<AudioInstance>>,
-}
-
-#[derive(SystemParam)]
-pub struct SoundEffectPlayer<'w> {
-    sources: Res<'w, SoundEffectSources>,
-    channel_se: Res<'w, AudioChannelSE>,
-    state: ResMut<'w, SoundEffectState>,
-}
-
-impl SoundEffectPlayer<'_> {
-    pub fn play(&mut self, s: &str) {
-        self.play_with_priority(s, false);
-    }
-
-    pub fn play_with_priority(&mut self, s: &str, high_priority: bool) {
-        if !high_priority
-            && let Some(handle) = self.state.high_priority.as_ref()
-            && matches!(
-                self.channel_se.state(handle),
-                PlaybackState::Queued | PlaybackState::Playing { .. }
-            )
-        {
-            return;
-        }
-
-        let path = compact_str::format_compact!("se/{}.ogg", s);
-        let Some(audio_source) = self.sources.sound_effects.get(path.as_str()) else {
-            log::warn!("unknown sound effect {}", path);
-            return;
-        };
-        self.channel_se.stop();
-        let instance = self.channel_se.play(audio_source.clone()).handle();
-        if high_priority {
-            self.state.high_priority = Some(instance.clone());
-        }
-        self.state.latest = Some(instance);
-    }
-
-    pub fn play_if_stopped(&mut self, s: &str) {
-        if self.channel_se.is_playing_sound() {
-            return;
-        }
-        self.play(s)
-    }
-
-    pub fn is_playing(&self) -> bool {
-        if self.channel_se.is_playing_sound() {
-            return true;
-        }
-
-        if let Some(handle) = self.state.latest.as_ref() {
-            matches!(self.channel_se.state(handle), PlaybackState::Queued)
-        } else {
-            false
-        }
-    }
-}
 
 impl Plugin for GameAudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(AudioPlugin)
             .add_audio_channel::<SEChannel>()
-            .init_resource::<BgmState>()
             .init_resource::<SoundEffectState>()
-            .add_systems(OnEnter(GameState::InGame), stop_main_menu_bgm)
-            .add_systems(OnExit(GameState::AssetLoading), init_volume)
-            .add_systems(Update, on_conf_change.run_if(resource_changed::<Config>))
+            .add_systems(OnExit(GameState::AssetLoading), apply_volume)
             .add_systems(
                 Update,
-                check_main_menu_bgm.run_if(in_state(GameState::MainMenu)),
-            )
-            .add_systems(Update, check_planet_bgm.run_if(in_state(GameState::InGame)))
-            .add_systems(
-                Update,
-                stop_before_manage_planet.before(ManagePlanetSystemSet),
+                (
+                    apply_volume.run_if(resource_changed::<AudioConfig>),
+                    update_bgm,
+                ),
             );
+
+        #[cfg(target_arch = "wasm32")]
+        app.add_observer(stop_music_on_new_planet);
     }
 }
 
-fn stop_main_menu_bgm(mut bgm_state: ResMut<BgmState>, channel: Res<AudioChannel<MainTrack>>) {
-    channel.stop().fade_out(AudioTween::new(
-        Duration::from_secs_f64(3.0),
-        AudioEasing::InPowi(3),
-    ));
-    bgm_state.kind = None;
+fn apply_volume(conf: Res<AudioConfig>, music: Res<Audio>, effects: Res<AudioChannelSE>) {
+    music.set_volume(conf.bgm_volume as f32 / 100.0);
+    effects.set_volume(conf.sound_effect_volume as f32 / 100.0);
 }
 
-fn check_main_menu_bgm(
-    mut bgm_state: ResMut<BgmState>,
-    list: Res<MusicList>,
-    channel: Res<AudioChannel<MainTrack>>,
+struct CurrentTrack {
+    source: AssetId<AudioSource>,
+    instance: Handle<AudioInstance>,
+    fade: Option<ScheduledFade>,
+}
+
+struct ScheduledFade {
+    timer: Timer,
+    duration: Duration,
+}
+
+fn update_bgm(
+    mut current: Local<Option<CurrentTrack>>,
+    state: Res<State<GameState>>,
+    music: Res<Audio>,
+    list: If<Res<MusicList>>,
     server: Res<AssetServer>,
-) {
-    if bgm_state
-        .instance
-        .as_ref()
-        .is_none_or(|instance| matches!(channel.state(instance), PlaybackState::Stopped))
-        && let Some(item) = &list.main_menu
-        && matches!(
-            server.get_load_state(item.handle.id()),
-            Some(LoadState::Loaded)
-        )
-    {
-        let handle = channel.play(item.handle.clone()).looped().handle();
-        bgm_state.instance = Some(handle);
-        bgm_state.path = item.path.clone();
-        bgm_state.kind = Some(item.kind);
-    }
-
-    if bgm_state.kind.is_some_and(|kind| kind != MusicKind::MainMenu) {
-        channel.stop().fade_out(AudioTween::new(
-            Duration::from_secs_f64(3.0),
-            AudioEasing::InPowi(3),
-        ));
-        bgm_state.stop_timer_fadeout = None;
-        bgm_state.kind = None;
-    }
-}
-
-fn check_planet_bgm(
-    mut bgm_state: ResMut<BgmState>,
     time: Res<Time<Real>>,
-    list: Res<MusicList>,
-    channel: Res<AudioChannel<MainTrack>>,
     civs: Res<Civs>,
 ) {
-    if bgm_state
-        .instance
-        .as_ref()
-        .is_none_or(|instance| matches!(channel.state(instance), PlaybackState::Stopped))
-    {
-        for i in 0..N_RETRY_CHOOSE_MUSIC {
-            if let Some(item) = list.choose(&civs) {
-                if item.path == bgm_state.path && i < N_RETRY_CHOOSE_MUSIC - 1 {
-                    continue;
-                }
-                play_bgm(&mut bgm_state, item, &channel);
+    if let Some(track) = current.as_mut() {
+        match music.state(&track.instance) {
+            PlaybackState::Stopped => {}
+            PlaybackState::Stopping { .. } => return,
+            _ if state.is_changed() => {
+                track.fade = None;
+                fade_out(&music, TRANSITION_FADE);
+                return;
             }
-            break;
+            _ => {
+                if let Some(fade) = &mut track.fade
+                    && fade.timer.tick(time.delta()).just_finished()
+                {
+                    fade_out(&music, fade.duration);
+                }
+                return;
+            }
         }
-        return;
     }
 
-    if let Some((timer, fade_out)) = &mut bgm_state.stop_timer_fadeout {
-        timer.tick(time.delta());
-        if timer.is_finished() {
-            channel.stop().fade_out(AudioTween::new(
-                Duration::from_secs_f64(*fade_out),
-                AudioEasing::InPowi(3),
-            ));
-            bgm_state.stop_timer_fadeout = None;
+    match state.get() {
+        GameState::AssetLoading => {}
+        GameState::MainMenu => {
+            if let Some(source) = &list.main_menu
+                && server.is_loaded(source.id())
+            {
+                *current = Some(CurrentTrack {
+                    source: source.id(),
+                    instance: music.play(source.clone()).looped().handle(),
+                    fade: None,
+                });
+            }
+        }
+        GameState::InGame => {
+            let previous = current.as_ref().map(|track| track.source);
+            if let Some(track) = list.choose(&civs, previous) {
+                *current = Some(track.play(&music));
+            }
         }
     }
 }
 
-fn play_bgm(bgm_state: &mut BgmState, item: &MusicItem, channel: &AudioChannel<MainTrack>) {
-    channel.stop();
-    let handle = item.handle.clone();
-    let mut c = channel.play(handle);
-
-    let n_loop = item.n_loop.unwrap_or(1);
-    if n_loop > 1 {
-        let mut l = item.length.unwrap_or_default();
-        c.looped();
-        if let Some(loop_from) = item.loop_from {
-            c.loop_from(loop_from);
-            l -= loop_from;
-        }
-        if let Some(loop_until) = item.loop_until {
-            c.loop_from(loop_until);
-            l -= item.length.unwrap_or_default() - loop_until;
-        }
-        let length = l * item.n_loop.unwrap_or(1) as f64
-            + item.loop_from.unwrap_or_default()
-            + item.loop_until.unwrap_or_default();
-        let fade_out = item.fade_out.unwrap_or_default();
-        let timer = Timer::new(Duration::from_secs_f64(length - fade_out), TimerMode::Once);
-        bgm_state.stop_timer_fadeout = Some((timer, fade_out));
-    }
-    bgm_state.instance = Some(c.handle());
-    bgm_state.path = item.path.clone();
-    bgm_state.kind = Some(item.kind);
+fn fade_out(music: &Audio, duration: Duration) {
+    music
+        .stop()
+        .fade_out(AudioTween::new(duration, AudioEasing::InPowi(3)));
 }
 
-pub fn set_music_list(
-    mut commands: Commands,
-    music_list_assets: Res<Assets<MusicListAsset>>,
-    asset_server: Res<AssetServer>,
-) {
-    let mut list = MusicList::default();
-
-    for item in music_list_assets.iter().flat_map(|list| &list.1.0) {
-        let item = MusicItem {
-            kind: item.kind,
-            path: item.path.clone(),
-            handle: asset_server.load(format!("music/{}", item.path)),
-            length: item.length,
-            n_loop: item.n_loop,
-            fade_out: item.fade_out,
-            loop_from: item.loop_from,
-            loop_until: item.loop_until,
-        };
-        if matches!(item.kind, MusicKind::MainMenu) {
-            list.main_menu = Some(item);
-        } else {
-            list.random_planet.push(item);
-        }
-    }
-
-    commands.insert_resource(list);
-}
-
-#[derive(Clone, Default, Debug, Resource)]
+#[derive(Default, Resource)]
 struct MusicList {
-    main_menu: Option<MusicItem>,
-    random_planet: Vec<MusicItem>,
+    main_menu: Option<Handle<AudioSource>>,
+    planet: Vec<PlanetTrack>,
 }
 
-#[derive(Clone, Debug)]
-struct MusicItem {
+struct PlanetTrack {
+    source: Handle<AudioSource>,
     kind: MusicKind,
-    path: String,
-    handle: Handle<AudioSource>,
-    n_loop: Option<usize>,
-    length: Option<f64>,
-    fade_out: Option<f64>,
-    loop_from: Option<f64>,
-    loop_until: Option<f64>,
+    looping: Option<MusicLoop>,
 }
 
-#[derive(Clone, Debug, Deserialize, Asset, TypePath)]
-#[serde(transparent)]
-pub struct MusicListAsset(Vec<MusicListAssetItem>);
-
-/// An item in `assets/music/list.music.ron`.
-///
-/// Optional fields use `unwrap_or_skip`, so RON files contain bare values.
-/// Durations are seconds and `f64` to match `Duration::from_secs_f64`; RON does
-/// not encode the width, so this is not an asset-format constraint.
-#[derive(Clone, Debug, Deserialize)]
-struct MusicListAssetItem {
-    kind: MusicKind,
-    path: String,
-    #[allow(unused)]
-    author: String,
-    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    n_loop: Option<usize>,
-    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    length: Option<f64>,
-    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    fade_out: Option<f64>,
-    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    loop_from: Option<f64>,
-    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
-    loop_until: Option<f64>,
+struct MusicLoop {
+    from: f64,
+    until: Option<f64>,
+    play_for: Duration,
+    fade_out: Duration,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
+impl PlanetTrack {
+    fn play(&self, music: &Audio) -> CurrentTrack {
+        music.stop();
+        let mut play = music.play(self.source.clone());
+        let fade = self.looping.as_ref().map(|settings| {
+            play.loop_from(settings.from);
+            if let Some(until) = settings.until {
+                play.loop_until(until);
+            }
+            ScheduledFade {
+                timer: Timer::new(settings.play_for, TimerMode::Once),
+                duration: settings.fade_out,
+            }
+        });
+        CurrentTrack {
+            source: self.source.id(),
+            instance: play.handle(),
+            fade,
+        }
+    }
+}
+
+impl MusicList {
+    fn choose(&self, civs: &Civs, previous: Option<AssetId<AudioSource>>) -> Option<&PlanetTrack> {
+        let mut eligible = self
+            .planet
+            .iter()
+            .filter(|track| track.kind.is_eligible_for(civs));
+        eligible
+            .clone()
+            .filter(|track| Some(track.source.id()) != previous)
+            .choose(&mut rand::rng())
+            .or_else(|| eligible.next())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 enum MusicKind {
     MainMenu,
     RandomPlanet,
@@ -297,77 +175,151 @@ enum MusicKind {
     Industrial,
 }
 
-fn init_volume(
-    conf: Res<Config>,
-    channel_music: Res<AudioChannel<MainTrack>>,
-    channel_se: Res<AudioChannelSE>,
-) {
-    channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
-    channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
+impl MusicKind {
+    fn is_eligible_for(self, civs: &Civs) -> bool {
+        match self {
+            Self::MainMenu => false,
+            Self::RandomPlanet => true,
+            Self::Uncivilized => !civs.iter().any(|civ| civ.total_pop > 0),
+            Self::Civilization => civs.iter().any(|civ| civ.total_pop > 1_000),
+            Self::Industrial => civs
+                .iter()
+                .any(|civ| civ.most_advanced_age >= Age::Industrial && civ.total_pop > 10_000),
+        }
+    }
 }
 
-fn on_conf_change(
-    conf: Res<Config>,
-    channel_music: Res<AudioChannel<MainTrack>>,
-    channel_se: Res<AudioChannelSE>,
+pub fn set_music_list(
+    mut commands: Commands,
+    music_list_assets: Res<Assets<MusicListAsset>>,
+    asset_server: Res<AssetServer>,
 ) {
-    channel_music.set_volume(conf.bgm_volume as f32 / 100.0);
-    channel_se.set_volume(conf.sound_effect_volume as f32 / 100.0);
+    let mut list = MusicList::default();
+    for item in music_list_assets.iter().flat_map(|(_, list)| &list.0) {
+        let source = asset_server.load(format!("music/{}", item.path));
+        if item.kind == MusicKind::MainMenu {
+            list.main_menu = Some(source);
+        } else {
+            list.planet.push(PlanetTrack {
+                source,
+                kind: item.kind,
+                looping: item.loop_settings(),
+            });
+        }
+    }
+    commands.insert_resource(list);
 }
 
-impl MusicList {
-    fn choose(&self, civs: &Civs) -> Option<&MusicItem> {
-        use rand::distr::Distribution;
-        let kind_set = music_kind_set_by_planet_state(civs);
+#[derive(Clone, Debug, Deserialize, Asset, TypePath)]
+#[serde(transparent)]
+pub struct MusicListAsset(Vec<MusicListAssetItem>);
 
-        let w = self.random_planet.iter().map(|item| {
-            if kind_set.contains(&item.kind) {
-                1.0
-            } else {
-                0.0
+/// An item in `assets/music/list.music.ron`. Times are in seconds.
+#[derive(Clone, Debug, Deserialize)]
+struct MusicListAssetItem {
+    kind: MusicKind,
+    path: String,
+    #[allow(unused)]
+    author: String,
+    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
+    n_loop: Option<usize>,
+    #[serde(default)]
+    length: f64,
+    #[serde(default)]
+    fade_out: f64,
+    #[serde(default)]
+    loop_from: f64,
+    #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
+    loop_until: Option<f64>,
+}
+
+impl MusicListAssetItem {
+    fn loop_settings(&self) -> Option<MusicLoop> {
+        let count = self.n_loop.filter(|&count| count > 1)?;
+        let end = self.loop_until.unwrap_or(self.length);
+        let repeated = (end - self.loop_from).max(0.0);
+        let tail = (self.length - end).max(0.0);
+        let total = self.loop_from + repeated * count as f64 + tail;
+        Some(MusicLoop {
+            from: self.loop_from,
+            until: self.loop_until,
+            play_for: Duration::from_secs_f64(total - self.fade_out),
+            fade_out: Duration::from_secs_f64(self.fade_out),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Resource)]
+pub struct SEChannel;
+
+pub type AudioChannelSE = AudioChannel<SEChannel>;
+
+#[derive(Default, Resource)]
+pub enum SoundEffectState {
+    #[default]
+    Idle,
+    Normal(Handle<AudioInstance>),
+    HighPriority(Handle<AudioInstance>),
+}
+
+#[derive(SystemParam)]
+pub struct SoundEffectPlayer<'w> {
+    sources: Res<'w, SoundEffectSources>,
+    channel: Res<'w, AudioChannelSE>,
+    state: ResMut<'w, SoundEffectState>,
+}
+
+impl SoundEffectPlayer<'_> {
+    pub fn play(&mut self, name: &str) {
+        self.play_with_priority(name, false);
+    }
+
+    pub fn play_with_priority(&mut self, name: &str, high_priority: bool) {
+        if !high_priority
+            && let SoundEffectState::HighPriority(handle) = &*self.state
+            && matches!(
+                self.channel.state(handle),
+                PlaybackState::Queued | PlaybackState::Playing { .. }
+            )
+        {
+            return;
+        }
+
+        let path = compact_str::format_compact!("se/{name}.ogg");
+        let Some(source) = self.sources.sound_effects.get(path.as_str()) else {
+            log::warn!("unknown sound effect {path}");
+            return;
+        };
+        self.channel.stop();
+        let instance = self.channel.play(source.clone()).handle();
+        *self.state = if high_priority {
+            SoundEffectState::HighPriority(instance)
+        } else {
+            SoundEffectState::Normal(instance)
+        };
+    }
+
+    pub fn play_if_stopped(&mut self, name: &str) {
+        if !self.channel.is_playing_sound() {
+            self.play(name);
+        }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.channel.is_playing_sound()
+            || match &*self.state {
+                SoundEffectState::Idle => false,
+                SoundEffectState::Normal(handle) | SoundEffectState::HighPriority(handle) => {
+                    matches!(self.channel.state(handle), PlaybackState::Queued)
+                }
             }
-        });
-        let w = rand::distr::weighted::WeightedIndex::new(w).ok()?;
-        self.random_planet.get(w.sample(&mut rand::rng()))
     }
 }
-
-fn music_kind_set_by_planet_state(civs: &Civs) -> HashSet<MusicKind> {
-    use crate::planet::*;
-
-    let mut kind_list = HashSet::default();
-    kind_list.insert(MusicKind::RandomPlanet);
-    kind_list.insert(MusicKind::Uncivilized);
-
-    for civ in civs.iter() {
-        if civ.total_pop > 0.0 {
-            kind_list.remove(&MusicKind::Uncivilized);
-        }
-        if civ.total_pop > 1000.0 {
-            kind_list.insert(MusicKind::Civilization);
-        }
-        if civ.most_advanced_age >= Age::Industrial && civ.total_pop > 10000.0 {
-            kind_list.insert(MusicKind::Industrial);
-        }
-    }
-
-    kind_list
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn stop_before_manage_planet() {}
 
 /// Workaround for noise in wasm
 #[cfg(target_arch = "wasm32")]
-fn stop_before_manage_planet(
-    mut er_manage_planet: MessageReader<crate::manage_planet::ManagePlanet>,
-    channel_music: Res<AudioChannel<MainTrack>>,
-) {
-    use crate::manage_planet::ManagePlanet;
-
-    for manage_planet in er_manage_planet.read() {
-        if matches!(manage_planet, ManagePlanet::New(_)) {
-            channel_music.stop();
-        }
+fn stop_music_on_new_planet(on: On<crate::manage_planet::ManagePlanet>, music: Res<Audio>) {
+    if matches!(on.event(), crate::manage_planet::ManagePlanet::New(_)) {
+        music.stop();
     }
 }

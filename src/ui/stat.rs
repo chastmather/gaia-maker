@@ -1,3 +1,10 @@
+use crate::civilization::civ::{Age, Civs};
+use crate::civilization::civ_energy::EnergySource;
+use crate::climate::atmosphere::GasKind;
+use crate::climate::heat_transfer::{HeatTransferParams, SolarPower};
+use crate::ecology::animal::AnimalId;
+use crate::reporting::stat::{HistoryParams, PlanetStats, Record};
+use crate::world::{KELVIN_CELSIUS, Planet};
 use std::ops::RangeInclusive;
 
 use bevy::prelude::*;
@@ -6,7 +13,7 @@ use egui_plot as plot;
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
 
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState, help::HelpItem};
-use crate::{audio::SoundEffectPlayer, manage_planet::SaveState, planet::*};
+use crate::{audio::SoundEffectPlayer, manage_planet::SaveState};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, AsRefStr, EnumIter)]
 #[strum(serialize_all = "kebab-case")]
@@ -23,7 +30,10 @@ pub fn stat_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     planet: Res<Planet>,
-    params: Res<Params>,
+    stat: Res<PlanetStats>,
+    solar: Res<SolarPower>,
+    heat_transfer: Res<HeatTransferParams>,
+    history: Res<HistoryParams>,
     save_state: Res<SaveState>,
     textures: Res<UiTextures>,
     mut se_player: SoundEffectPlayer,
@@ -92,10 +102,12 @@ pub fn stat_window(
                     ui,
                     &textures,
                     &planet,
+                    &stat,
+                    &solar,
                     save_state.save_file_metadata.debug_mode_enabled,
                     &civs,
                 ),
-                Panel::Atmosphere => atmo_stat(ui, &textures, &planet, &params),
+                Panel::Atmosphere => atmo_stat(ui, &textures, &planet, &stat, &heat_transfer),
                 Panel::Civilization => {
                     civ_stat(ui, &textures, &mut current_civ_id, &mut se_player, &civs)
                 }
@@ -103,8 +115,8 @@ pub fn stat_window(
                     ui,
                     &textures,
                     &mut current_graph_item,
-                    &planet,
-                    &params,
+                    &stat,
+                    &history,
                     &mut se_player,
                 ),
             }
@@ -120,6 +132,8 @@ fn planet_stat(
     ui: &mut egui::Ui,
     textures: &UiTextures,
     planet: &Planet,
+    stat: &PlanetStats,
+    solar: &SolarPower,
     debug_mode_enabled: bool,
     civs: &Civs,
 ) {
@@ -161,7 +175,7 @@ fn planet_stat(
         ui.label(format!(
             "{:.0} W/m² ({:+.0}%)",
             planet.basics.solar_constant,
-            (planet.multiplier() - 1.0) * 100.0
+            (solar.multiplier() - 1.0) * 100.0
         ))
         .on_hover_text(&hover_text);
         ui.end_row();
@@ -170,17 +184,16 @@ fn planet_stat(
         ui.image(textures.get("ui/icon-biomass"))
             .on_hover_text(&hover_text);
         ui.label(t!("biomass")).on_hover_text(&hover_text);
-        ui.label(format!("{:.1} Gt", planet.stat.sum_biomass * 1e-3))
+        ui.label(format!("{:.1} Gt", stat.sum_biomass * 1e-3))
             .on_hover_text(&hover_text);
         ui.end_row();
 
-        let sum_pop: f32 = civs.iter().map(|civ| civ.total_pop).sum();
+        let sum_pop: usize = civs.iter().map(|civ| civ.total_pop).sum();
         let hover_text = t!("stat_item", "population");
         ui.image(textures.get("ui/icon-population"))
             .on_hover_text(&hover_text);
         ui.label(t!("population")).on_hover_text(&hover_text);
-        ui.label(format!("{:.0}", sum_pop.abs()))
-            .on_hover_text(&hover_text);
+        ui.label(sum_pop.to_string()).on_hover_text(&hover_text);
     });
 
     if debug_mode_enabled {
@@ -191,22 +204,30 @@ fn planet_stat(
     }
 }
 
-fn atmo_stat(ui: &mut egui::Ui, textures: &UiTextures, planet: &Planet, params: &Params) {
+fn atmo_stat(
+    ui: &mut egui::Ui,
+    textures: &UiTextures,
+    planet: &Planet,
+    stat: &PlanetStats,
+    params: &HeatTransferParams,
+) {
     ui.label(format!(
         "{}: {:.1} °C",
         t!("average-air-temperature"),
-        planet.stat.average_air_temp - KELVIN_CELSIUS
+        stat.average_air_temp - KELVIN_CELSIUS
     ));
     ui.label(format!(
         "{}: {:.0} mm",
         t!("average-rainfall"),
-        planet.stat.average_rainfall
+        stat.average_rainfall
     ));
     ui.separator();
+    let atmo = planet.atmo();
+    let total_atm = atmo.atm();
     ui.label(format!(
         "{}: {:.2} atm",
         t!("atmosphere-pressure"),
-        planet.atmo.atm()
+        total_atm
     ));
     ui.separator();
 
@@ -219,11 +240,16 @@ fn atmo_stat(ui: &mut egui::Ui, textures: &UiTextures, planet: &Planet, params: 
                 let hover_text = t!("help", help_item);
                 ui.image(textures.get(format!("ui/icon-{}", gas_kind.as_ref())))
                     .on_hover_text(&hover_text);
-                ui.label(format!("{:.2}%", planet.atmo.mole_ratio[&gas_kind] * 100.0))
+                let mole_fraction = if total_atm > 0.0 {
+                    atmo.partial_pressure(gas_kind) / total_atm
+                } else {
+                    0.0
+                };
+                ui.label(format!("{:.2}%", mole_fraction * 100.0))
                     .on_hover_text(&hover_text);
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(format!("{:.4} atm", planet.atmo.partial_pressure(gas_kind)))
+                    ui.label(format!("{:.4} atm", atmo.partial_pressure(gas_kind)))
                         .on_hover_text(&hover_text);
                 });
                 ui.end_row();
@@ -295,7 +321,7 @@ fn civ_stat(
                 ui.image(textures.get(format!("ui/icon-age-{}", age.as_ref())))
                     .on_hover_text(&hover_text);
                 ui.label(t!("age", age)).on_hover_text(&hover_text);
-                ui.label(format!("{}", c.total_settlement[age as usize]))
+                ui.label(format!("{}", c.settlement_count[age]))
                     .on_hover_text(&hover_text);
                 ui.end_row();
             }
@@ -304,20 +330,14 @@ fn civ_stat(
 
     ui.label(t!("energy-consumption"));
     egui::Grid::new("table_civ").min_col_width(16.0).show(ui, |ui| {
-        let max = c
-            .total_energy_consumption
-            .iter()
-            .map(|e| ordered_float::OrderedFloat::from(*e))
-            .max()
-            .unwrap()
-            .into_inner();
+        let max = c.total_energy_consumption.into_iter().fold(0.0, f32::max);
         for src in EnergySource::iter() {
             let help_item = HelpItem::EnergySources(src);
             let hover_text = t!("help", help_item);
             ui.image(textures.get(format!("ui/icon-energy-source-{}", src.as_ref())))
                 .on_hover_text(&hover_text);
             ui.label(t!("energy_source", src)).on_hover_text(&hover_text);
-            let e = c.total_energy_consumption[src as usize];
+            let e = c.total_energy_consumption[src];
             let s = if max < 1000.0 {
                 format!("{} GJ", crate::text::format_float_1000(e, 0))
             } else {
@@ -333,14 +353,15 @@ fn history_stat(
     ui: &mut egui::Ui,
     textures: &UiTextures,
     item: &mut GraphItem,
-    planet: &Planet,
-    params: &Params,
+    stat: &PlanetStats,
+    params: &HistoryParams,
     se_player: &mut SoundEffectPlayer,
 ) {
     let layout = egui::Layout::left_to_right(egui::Align::Min);
     ui.with_layout(layout, |ui| {
         for g in GraphItem::iter() {
-            let button = egui::Button::image(textures.get(g.icon())).selected(g == *item);
+            let button = egui::Button::image(textures.get(g.icon())).selected(&g == item);
+
             if ui.add(button).on_hover_text(t!(g)).clicked() {
                 *item = g;
                 se_player.play("select-item");
@@ -351,8 +372,8 @@ fn history_stat(
 
     let mut min = f64::MAX;
     let mut max = f64::MIN;
-    let history = planet.stat.history();
-    let line: plot::PlotPoints = (0..params.history.max_record)
+    let history = stat.history();
+    let line: plot::PlotPoints = (0..params.max_record)
         .map(|i| {
             let value = item.record_to_value(history.get(i));
             if value < min {
@@ -362,7 +383,7 @@ fn history_stat(
                 max = value;
             }
             [
-                (params.history.max_record - i - 1) as f64 * params.history.interval_cycles as f64,
+                (params.max_record - i - 1) as f64 * params.interval_cycles as f64,
                 value,
             ]
         })
@@ -400,7 +421,7 @@ fn history_stat(
             plot_ui.set_plot_bounds(plot::PlotBounds::from_min_max(
                 [0.0, min - bound_margin],
                 [
-                    (params.history.max_record - 1) as f64 * params.history.interval_cycles as f64,
+                    (params.max_record - 1) as f64 * params.interval_cycles as f64,
                     max + bound_margin,
                 ],
             ));

@@ -1,5 +1,7 @@
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState, misc::label_with_icon};
-use crate::{audio::SoundEffectPlayer, planet::*, screen::CursorMode, text::WithUnitDisplay};
+use crate::ecology::animal::{AnimalAttrMap, AnimalHabitat, AnimalId};
+use crate::world::{KELVIN_CELSIUS, Planet};
+use crate::{audio::SoundEffectPlayer, screen::CursorMode, text::WithUnitDisplay};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use compact_str::format_compact;
@@ -18,7 +20,7 @@ pub(super) fn animals_window(
     mut wos: ResMut<WindowsOpenState>,
     mut cursor_mode: ResMut<NextState<CursorMode>>,
     planet: Res<Planet>,
-    params: Res<Params>,
+    animals: Res<AnimalAttrMap>,
     textures: Res<UiTextures>,
     mut state: Local<Option<State>>,
     mut se_player: SoundEffectPlayer,
@@ -27,9 +29,10 @@ pub(super) fn animals_window(
         return;
     }
     if state.is_none() {
-        *state = Some(State::new(&params));
+        *state = Some(State::new(&animals));
     }
     let state = state.as_mut().unwrap();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
 
     let rect = egui::Window::new("animal-window")
         .anchor(
@@ -40,7 +43,7 @@ pub(super) fn animals_window(
             ],
         )
         .title_bar(false)
-        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
+        .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.animals = false;
@@ -57,7 +60,7 @@ pub(super) fn animals_window(
                         ui,
                         state,
                         &planet,
-                        &params,
+                        &animals,
                         &textures,
                         cursor_mode,
                         &mut se_player,
@@ -75,7 +78,7 @@ fn contents(
     ui: &mut egui::Ui,
     state: &mut State,
     _planet: &Planet,
-    params: &Params,
+    animals: &AnimalAttrMap,
     textures: &UiTextures,
     mut cursor_mode: ResMut<NextState<CursorMode>>,
     se_player: &mut SoundEffectPlayer,
@@ -87,7 +90,7 @@ fn contents(
         ui.heading(t!("animal", state.current));
     });
 
-    let attr = params.animals.get(&state.current).unwrap();
+    let attr = animals.get(&state.current).unwrap();
 
     egui::Grid::new("table_atmo").striped(true).show(ui, |ui| {
         ui.label(t!("size"));
@@ -167,8 +170,8 @@ fn select_panel(ui: &mut egui::Ui, state: &mut State, se_player: &mut SoundEffec
 }
 
 impl State {
-    fn new(params: &Params) -> Self {
-        let mut ids: Vec<_> = params.animals.keys().cloned().collect();
+    fn new(animals: &AnimalAttrMap) -> Self {
+        let mut ids: Vec<_> = animals.keys().cloned().collect();
         ids.sort_unstable();
         let current = ids[0];
         Self {

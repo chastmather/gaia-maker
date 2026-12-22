@@ -1,10 +1,10 @@
+use crate::buildings::structure::StructureAttrMap;
+use crate::ecology::animal::AnimalAttrMap;
+use crate::events::EventParams;
+use crate::sim::resources::{Cost, Resources};
 use bevy_egui::egui::{self, Color32, load::SizedTexture};
 
-use crate::{
-    planet::{Cost, Params, Resources},
-    screen::CursorMode,
-    text::WithUnitDisplay,
-};
+use crate::{screen::CursorMode, text::WithUnitDisplay};
 
 use super::*;
 
@@ -21,7 +21,13 @@ pub struct CostEntry {
 pub struct CostList(Vec<CostEntry>);
 
 impl CostList {
-    pub fn for_mode(res: &Resources, params: &Params, mode: &CursorMode) -> Self {
+    pub fn for_mode(
+        res: &Resources,
+        structures: &StructureAttrMap,
+        animals: &AnimalAttrMap,
+        events: &EventParams,
+        mode: &CursorMode,
+    ) -> Self {
         let mut entries = Vec::new();
         let mut push = |cost: Cost| {
             entries.push(CostEntry {
@@ -33,7 +39,7 @@ impl CostList {
 
         match mode {
             CursorMode::Build(kind) => {
-                let Some(building) = params.structures.get(kind).map(|a| &a.building) else {
+                let Some(building) = structures.get(kind).map(|a| &a.building) else {
                     return Self::default();
                 };
                 // These are independent: every buildable structure has both
@@ -51,15 +57,11 @@ impl CostList {
                 }
             }
             CursorMode::SpawnAnimal(id) => push(Cost::GenePoint {
-                min_cost: params.animals[id].cost,
+                min_cost: animals[id].cost,
             }),
-            CursorMode::TileEvent(kind) => {
-                if let Some(&cost) = params.event.tile_event_costs.get(kind) {
-                    push(cost);
-                }
-            }
+            CursorMode::CauseEvent => {}
             CursorMode::Civilize => push(Cost::GenePoint {
-                min_cost: params.event.civilize_cost,
+                min_cost: events.civilize_cost,
             }),
             _ => {}
         }

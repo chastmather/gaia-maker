@@ -1,10 +1,11 @@
+use crate::terrain::biome::Biome;
+use crate::world::Tile;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{MaterialExtension2d, SpriteMaterialPlugin};
 
-use super::{DrawMapLayer, Overlay};
-use crate::planet::{Biome, Params, Tile};
+use super::MapLayer;
 
 #[derive(Clone, Copy, Debug)]
 pub struct OverlayPlugin;
@@ -14,9 +15,10 @@ impl Plugin for OverlayPlugin {
         app.add_plugins(SpriteMaterialPlugin::<DesaturationMaterial>::default())
             .add_systems(
                 Startup,
-                (prepare_color_materials, init_desaturation_material),
+                prepare_color_materials,
             )
-            .add_systems(Update, sync_desaturation.run_if(state_changed::<Overlay>));
+            // .add_systems(Update, sync_desaturation.run_if(state_changed::<Overlay>))
+        ;
     }
 }
 
@@ -32,65 +34,56 @@ impl MaterialExtension2d for DesaturationMaterial {
     }
 }
 
-#[derive(Resource)]
-pub(super) struct DesaturationMaterialHandle(pub(super) Handle<DesaturationMaterial>);
-
-fn init_desaturation_material(
-    mut commands: Commands,
-    mut materials: ResMut<Assets<DesaturationMaterial>>,
-) {
-    commands.insert_resource(DesaturationMaterialHandle(
-        materials.add(DesaturationMaterial::default()),
-    ));
-}
-
-fn sync_desaturation(
-    overlay: Res<State<Overlay>>,
-    handle: Res<DesaturationMaterialHandle>,
-    mut materials: ResMut<Assets<DesaturationMaterial>>,
-) {
-    let amount = if *overlay.get() == Overlay::On {
-        1.0
-    } else {
-        0.0
-    };
-    if let Some(mut material) = materials.get_mut(&handle.0)
-        && material.amount.x != amount
-    {
-        material.amount.x = amount;
-    }
-}
+// fn sync_desaturation(
+//     overlay: Res<State<Overlay>>,
+//     mut materials: ResMut<Assets<DesaturationMaterial>>,
+// ) {
+//     let amount = if *overlay.get() == Overlay::On {
+//         1.0
+//     } else {
+//         0.0
+//     };
+//     if let Some(mut material) = materials.get_mut(&handle.0)
+//         && material.amount.x != amount
+//     {
+//         material.amount.x = amount;
+//     }
+// }
 
 pub const N_POINTS: usize = 64;
 
+struct ColorEntry {
+    handle: Handle<ColorMaterial>,
+    rgb: [u8; 3],
+}
+
 #[derive(Resource)]
 pub struct ColorMaterials {
-    pub white_yellow_red: Vec<(Color, Handle<ColorMaterial>)>,
-    pub brown_white: Vec<(Color, Handle<ColorMaterial>)>,
-    pub blue_dark_blue: Vec<(Color, Handle<ColorMaterial>)>,
+    white_yellow_red: Vec<ColorEntry>,
+    brown_white: Vec<ColorEntry>,
+    blue_dark_blue: Vec<ColorEntry>,
 }
 
 impl ColorMaterials {
-    pub fn get(
+    fn get(
         &self,
         tile: &Tile,
         //       sea_level: f32,
-        kind: DrawMapLayer,
-        params: &Params,
-    ) -> &(Color, Handle<ColorMaterial>) {
+        kind: MapLayer,
+        carbon_threshold: f32,
+    ) -> &ColorEntry {
         match kind {
-            DrawMapLayer::AirTemperature => self.air_temp_color(tile),
-            DrawMapLayer::Rainfall => self.rainfall_color(tile),
-            DrawMapLayer::Height => self.height_color(tile),
-            DrawMapLayer::Fertility => self.fertility_color(tile),
-            DrawMapLayer::Biomass => self.biomass_color(tile),
-            DrawMapLayer::BuriedCarbon => self.carbon_color(tile, params),
-            _ => unreachable!("need to clean up those duplicate uses of layer enums"),
+            MapLayer::AirTemperature => self.air_temp_color(tile),
+            MapLayer::Rainfall => self.rainfall_color(tile),
+            MapLayer::Height => self.height_color(tile),
+            MapLayer::Fertility => self.fertility_color(tile),
+            MapLayer::Biomass => self.biomass_color(tile),
+            MapLayer::BuriedCarbon => self.carbon_color(tile, carbon_threshold),
         }
     }
 
-    fn carbon_color(&self, tile: &Tile, params: &Params) -> &(Color, Handle<ColorMaterial>) {
-        let x = tile.buried_carbon / params.sim.buried_carbon_energy_threshold;
+    fn carbon_color(&self, tile: &Tile, carbon_threshold: f32) -> &ColorEntry {
+        let x = tile.buried_carbon / carbon_threshold;
         let y = if x < 1.0 {
             0.5 * x
         } else {
@@ -101,12 +94,12 @@ impl ColorMaterials {
         &self.white_yellow_red[i]
     }
 
-    fn biomass_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+    fn biomass_color(&self, tile: &Tile) -> &ColorEntry {
         let i = (tile.biomass / 12.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
         &self.white_yellow_red[i]
     }
 
-    fn fertility_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+    fn fertility_color(&self, tile: &Tile) -> &ColorEntry {
         let i =
             (tile.fertility / 100.0 * N_POINTS as f32).clamp(0.0, N_POINTS as f32 - 1.0) as usize;
         &self.white_yellow_red[i]
@@ -116,21 +109,21 @@ impl ColorMaterials {
         &self,
         tile: &Tile,
         //      sea_level: f32
-    ) -> &(Color, Handle<ColorMaterial>) {
+    ) -> &ColorEntry {
         let h = tile.height
             //- sea_level
             ;
 
-        let i = (h.abs() as usize / 3000 * 64).clamp(0, N_POINTS - 1);
+        let i = (h.unsigned_abs() / 3000 * 64).clamp(0, N_POINTS as u32 - 1);
 
         if h.is_positive() {
-            &self.brown_white[i]
+            &self.brown_white[i as usize]
         } else {
-            &self.blue_dark_blue[i]
+            &self.blue_dark_blue[i as usize]
         }
     }
 
-    fn rainfall_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+    fn rainfall_color(&self, tile: &Tile) -> &ColorEntry {
         if tile.biome == Biome::Ocean {
             &self.blue_dark_blue[32]
         } else {
@@ -145,7 +138,7 @@ impl ColorMaterials {
         }
     }
 
-    fn air_temp_color(&self, tile: &Tile) -> &(Color, Handle<ColorMaterial>) {
+    fn air_temp_color(&self, tile: &Tile) -> &ColorEntry {
         let temp = tile.temp;
 
         let i = if temp < 263.15 {
@@ -161,14 +154,15 @@ impl ColorMaterials {
         &self,
         tile: &Tile,
         //       sea_level: f32,
-        kind: DrawMapLayer,
-        params: &Params,
+        kind: MapLayer,
+        carbon_threshold: f32,
     ) -> Handle<ColorMaterial> {
         self.get(
             tile, //        sea_level,
-            kind, params,
+            kind,
+            carbon_threshold,
         )
-        .1
+        .handle
         .clone()
     }
 
@@ -176,50 +170,56 @@ impl ColorMaterials {
         &self,
         tile: &Tile,
         //      sea_level: f32,
-        kind: DrawMapLayer,
-        params: &Params,
+        kind: MapLayer,
+        carbon_threshold: f32,
     ) -> [u8; 3] {
-        let color: Srgba = self
-            .get(
-                tile, //      sea_level,
-                kind, params,
-            )
-            .0
-            .into();
-
-        [
-            (color.red * 255.0) as u8,
-            (color.green * 255.0) as u8,
-            (color.blue * 255.0) as u8,
-        ]
+        self.get(
+            tile, //      sea_level,
+            kind,
+            carbon_threshold,
+        )
+        .rgb
     }
 
-    pub fn color_list(&self) -> Vec<Vec<Color>> {
-        let high_low = self.white_yellow_red.iter().map(|(color, _)| *color).collect();
+    pub fn color_list(&self) -> Vec<Vec<[u8; 3]>> {
+        let high_low = self.white_yellow_red.iter().map(|entry| entry.rgb).collect();
 
         let depth_height = self
             .blue_dark_blue
             .iter()
             .rev()
             .chain(&self.brown_white)
-            .map(|(color, _)| *color)
+            .map(|entry| entry.rgb)
             .collect();
 
         vec![high_low, depth_height]
     }
 }
 
+fn srgb_to_rgb(srgb: Srgba) -> [u8; 3] {
+    [
+        (srgb.red.clamp(0.0, 1.0) * 255.0) as u8,
+        (srgb.green.clamp(0.0, 1.0) * 255.0) as u8,
+        (srgb.blue.clamp(0.0, 1.0) * 255.0) as u8,
+    ]
+}
+
+fn color_entry(materials: &mut Assets<ColorMaterial>, srgb: Srgba, rgb: [u8; 3]) -> ColorEntry {
+    let color: Color = srgb.into();
+    let handle = materials.add(ColorMaterial::from_color(color));
+    ColorEntry { handle, rgb }
+}
+
 fn prepare_color_materials(mut commands: Commands, mut materials: ResMut<Assets<ColorMaterial>>) {
     let white_yellow_red = (0..N_POINTS)
         .map(|i| {
-            let color = if i < N_POINTS / 2 {
+            let srgb = if i < N_POINTS / 2 {
                 Srgba {
                     red: 1.0,
                     green: 1.0,
                     blue: 1.0 - (i as f32 / (N_POINTS / 2) as f32),
                     alpha: 0.4,
                 }
-                .into()
             } else {
                 Srgba {
                     red: 1.0,
@@ -227,41 +227,34 @@ fn prepare_color_materials(mut commands: Commands, mut materials: ResMut<Assets<
                     blue: 0.0,
                     alpha: 0.4,
                 }
-                .into()
             };
-
-            let handle = materials.add(ColorMaterial::from_color(color));
-            (color, handle)
+            color_entry(&mut materials, srgb, srgb_to_rgb(srgb))
         })
         .collect::<Vec<_>>();
 
     let brown_white = GRAD_BROWN_WHITE
         .into_iter()
-        .map(|[r, g, b]| {
-            let color = Srgba {
-                red: r as f32 / 256.0,
-                green: g as f32 / 256.0,
-                blue: b as f32 / 256.0,
+        .map(|rgb @ [r, g, b]| {
+            let srgb = Srgba {
+                red: r as f32 / 255.0,
+                green: g as f32 / 255.0,
+                blue: b as f32 / 255.0,
                 alpha: 0.4,
-            }
-            .into();
-            let handle = materials.add(ColorMaterial::from_color(color));
-            (color, handle)
+            };
+            color_entry(&mut materials, srgb, rgb)
         })
         .collect::<Vec<_>>();
 
     let blue_dark_blue = BLUE_DARK_BLUE
         .into_iter()
-        .map(|[r, g, b]| {
-            let color = Srgba {
-                red: r as f32 / 256.0,
-                green: g as f32 / 256.0,
-                blue: b as f32 / 256.0,
+        .map(|rgb @ [r, g, b]| {
+            let srgb = Srgba {
+                red: r as f32 / 255.0,
+                green: g as f32 / 255.0,
+                blue: b as f32 / 255.0,
                 alpha: 0.4,
-            }
-            .into();
-            let handle = materials.add(ColorMaterial::from_color(color));
-            (color, handle)
+            };
+            color_entry(&mut materials, srgb, rgb)
         })
         .collect::<Vec<_>>();
 

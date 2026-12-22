@@ -1,9 +1,9 @@
+use crate::world::Planet;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::{
-    manage_planet::SwitchPlanet,
-    planet::{Planet, TILE_SIZE},
+    draw::TileWorld,
     screen::{Centering, OccupiedScreenSpace},
 };
 
@@ -13,7 +13,7 @@ const DEFAULT_WINDOW_WIDTH: f32 = 220.0;
 const DEFAULT_WINDOW_HEIGHT: f32 = 105.0;
 
 pub fn reports_window(
-    _: On<SwitchPlanet>,
+    _: On<Add<Planet>>,
     cmd: Commands,
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
@@ -91,10 +91,7 @@ pub fn report_list(ui: &mut egui::Ui, planet: &Planet, mut cmd: Commands) {
             ui.label(style.icon());
             if let Some(pos) = report.content.pos() {
                 if ui.link(text).clicked() {
-                    cmd.trigger(Centering::new(Vec2::new(
-                        pos.0 as f32 * TILE_SIZE,
-                        pos.1 as f32 * TILE_SIZE,
-                    )));
+                    cmd.trigger(Centering::new(pos.origin().translation.truncate()));
                 }
             } else {
                 ui.label(text);

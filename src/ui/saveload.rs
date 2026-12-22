@@ -1,15 +1,16 @@
+use crate::manage_planet::{ManagePlanet, SaveState};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
-use super::{OccupiedScreenSpace, WindowsOpenState};
+use super::{MainMenuMode, OccupiedScreenSpace, WindowsOpenState};
 use crate::{
     audio::SoundEffectPlayer,
-    manage_planet::{ManagePlanet, SaveState},
     saveload::{SaveSubDirItem, SavedTime},
 };
 
 #[derive(Default, Debug)]
-struct WindowState {
+pub(super) struct WindowState {
+    need_init: NeedInit,
     planet_name: String,
     current_sub_dir: String,
     dirs: Vec<(SavedTime, String)>,
@@ -35,66 +36,51 @@ enum NeedInit {
     All,
 }
 
-#[derive(Default, Debug, Resource)]
-pub(super) struct SaveLoadWindowState {
-    window: WindowState,
-    need_init: NeedInit,
-}
-
 pub(super) fn load_window(
     mut egui_ctxs: EguiContexts,
     mut cmd: Commands,
-    mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    mut wos: ResMut<WindowsOpenState>,
-    mut save_load_state: ResMut<SaveLoadWindowState>,
+    mut ws: Local<WindowState>,
     save_state: Res<SaveState>,
     mut se_player: SoundEffectPlayer,
-) {
-    debug_assert!(!(wos.save && wos.load));
-
-    if !wos.load {
-        return;
-    }
-
-    let mut open_state = true;
-    show_load_window(
-        &mut cmd,
-        egui_ctxs.ctx_mut().unwrap(),
-        &mut open_state,
-        &save_state.current_save_sub_dir,
-        &mut se_player,
-        &mut save_load_state,
-    );
-
-    if open_state {
+    mut next: ResMut<NextState<MainMenuMode>>,
+    game: Res<State<crate::GameState>>,
+    mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
+    mut wos: ResMut<WindowsOpenState>,
+) -> Result {
+    let in_game = *game == crate::GameState::InGame;
+    if in_game {
+        debug_assert!(!(wos.save && wos.load));
+        if !wos.load {
+            return Ok(());
+        }
         occupied_screen_space.opening_modal = true;
-    } else {
-        wos.load = false;
-    }
-}
-
-pub(super) fn show_load_window(
-    cmd: &mut Commands,
-    ctx: &mut egui::Context,
-    open_state: &mut bool,
-    playing_name: &str,
-    se_player: &mut SoundEffectPlayer,
-    state: &mut SaveLoadWindowState,
-) {
-    let SaveLoadWindowState {
-        window: ws,
-        need_init,
-    } = state;
-
-    if let Some(delete_modal) = &ws.delete_modal
-        && delete_modal.show(cmd, ctx, se_player, need_init)
-    {
-        ws.delete_modal = None;
-        return;
     }
 
-    if *need_init != NeedInit::None {
-        if *need_init == NeedInit::All {
+    let ctx = egui_ctxs.ctx_mut()?;
+    let playing_name = save_state.current_save_sub_dir.as_str();
+    if let Some(delete) = ws.delete_modal.as_ref() {
+        if let Some(confirmed) = delete.show(ctx) {
+            if confirmed {
+                cmd.trigger(ManagePlanet::Delete {
+                    sub_dir_name: delete.sub_dir_name.clone(),
+                    all: delete.all,
+                    auto: delete.auto,
+                    n: delete.n,
+                });
+                ws.need_init = if delete.all {
+                    NeedInit::All
+                } else {
+                    NeedInit::Files
+                };
+            }
+            ws.delete_modal = None;
+            se_player.play("select-item");
+        }
+        return Ok(());
+    }
+
+    if ws.need_init != NeedInit::None {
+        if ws.need_init == NeedInit::All {
             ws.current_sub_dir = playing_name.to_owned();
             ws.dirs = crate::platform::save_sub_dirs()
                 .map_err(|e| {
@@ -110,12 +96,12 @@ pub(super) fn show_load_window(
             ws.planet_name = planet_name;
             ws.file_list = list;
         }
-        *need_init = NeedInit::None;
+        ws.need_init = NeedInit::None;
     }
 
     let mut selected = None;
-    let mut latest_selected = false;
-    let mut canceled = false;
+    let mut delete_all = false;
+    let mut close = false;
     let load_or_delete = if ws.delete { t!("delete") } else { t!("load") };
 
     egui::Modal::new("load".into()).show(ctx, |ui| {
@@ -126,18 +112,21 @@ pub(super) fn show_load_window(
                     ui.vertical(|ui| {
                         ui.set_min_width(150.0);
                         ui.set_min_height(300.0);
+                        let mut choice = None;
                         for (_, sub_dir) in &ws.dirs {
                             if ui
-                                .selectable_value(&mut ws.current_sub_dir, sub_dir.clone(), sub_dir)
+                                .selectable_label(*sub_dir == ws.current_sub_dir, sub_dir)
                                 .clicked()
                             {
-                                ws.current_sub_dir = sub_dir.clone();
-                                let (list, planet_name) =
-                                    crate::saveload::read_save_sub_dir(sub_dir);
-                                ws.planet_name = planet_name;
-                                ws.file_list = list;
-                                se_player.play("select-item");
+                                choice = Some(sub_dir.clone());
                             }
+                        }
+                        if let Some(sub_dir) = choice {
+                            let (list, planet_name) = crate::saveload::read_save_sub_dir(&sub_dir);
+                            ws.current_sub_dir = sub_dir;
+                            ws.planet_name = planet_name;
+                            ws.file_list = list;
+                            se_player.play("select-item");
                         }
                     });
                 });
@@ -153,13 +142,17 @@ pub(super) fn show_load_window(
                 let enabled = if ws.delete {
                     ws.current_sub_dir != playing_name
                 } else {
-                    true
+                    !ws.file_list.is_empty()
                 };
                 if ui
                     .add_enabled(enabled, egui::Button::new(load_or_delete.clone()))
                     .clicked()
                 {
-                    latest_selected = true;
+                    if ws.delete {
+                        delete_all = true;
+                    } else {
+                        selected = ws.file_list.first().cloned();
+                    }
                 }
                 ui.add_space(2.0);
 
@@ -184,7 +177,7 @@ pub(super) fn show_load_window(
                         header.col(|_ui| {});
                     })
                     .body(|mut body| {
-                        for (i, item) in ws.file_list.iter().enumerate() {
+                        for item in &ws.file_list {
                             body.row(row_height, |mut row| {
                                 row.col(|ui| {
                                     if item.auto {
@@ -209,7 +202,7 @@ pub(super) fn show_load_window(
                                         )
                                         .clicked()
                                     {
-                                        selected = Some(i);
+                                        selected = Some(item.clone());
                                     }
                                 });
                             });
@@ -221,7 +214,7 @@ pub(super) fn show_load_window(
         ui.vertical_centered(|ui| {
             let response = ui.button(t!("cancel"));
             if response.clicked() {
-                canceled = true;
+                close = true;
                 se_player.play("window-close");
             }
             let rect =
@@ -235,62 +228,48 @@ pub(super) fn show_load_window(
         });
     });
 
-    if canceled {
-        *open_state = false;
-    }
     if let Some(selected) = selected {
         if ws.delete {
             ws.delete_modal = Some(DeleteModal {
                 sub_dir_name: ws.current_sub_dir.clone(),
-                auto: ws.file_list[selected].auto,
-                n: ws.file_list[selected].n,
+                auto: selected.auto,
+                n: selected.n,
                 all: ws.file_list.len() == 1,
-                time: Some(ws.file_list[selected].time.clone()),
+                time: Some(selected.time),
             });
         } else {
             cmd.trigger(ManagePlanet::Load {
                 sub_dir_name: ws.current_sub_dir.clone(),
-                auto: ws.file_list[selected].auto,
-                n: ws.file_list[selected].n,
+                auto: selected.auto,
+                n: selected.n,
             });
-            *open_state = false;
+            close = true;
         }
         se_player.play("select-item");
     }
-    if latest_selected {
-        if ws.delete {
-            ws.delete_modal = Some(DeleteModal {
-                sub_dir_name: ws.current_sub_dir.clone(),
-                all: true,
-                ..Default::default()
-            });
-        } else {
-            cmd.trigger(ManagePlanet::Load {
-                sub_dir_name: ws.current_sub_dir.clone(),
-                auto: ws.file_list[0].auto,
-                n: ws.file_list[0].n,
-            });
-            *open_state = false;
-        }
+    if delete_all {
+        ws.delete_modal = Some(DeleteModal {
+            sub_dir_name: ws.current_sub_dir.clone(),
+            all: true,
+            ..Default::default()
+        });
         se_player.play("select-item");
     }
-    if !*open_state {
+    if close {
         ws.delete = false;
-        *need_init = NeedInit::All;
+        ws.need_init = NeedInit::All;
+        if in_game {
+            wos.load = false;
+        } else {
+            next.set(MainMenuMode::Menu);
+        }
     }
+    Ok(())
 }
 
 impl DeleteModal {
-    /// Return true if closed
-    fn show(
-        &self,
-        cmd: &mut Commands,
-        ctx: &mut egui::Context,
-        se_player: &mut SoundEffectPlayer,
-        need_init: &mut NeedInit,
-    ) -> bool {
-        let mut close = false;
-
+    fn show(&self, ctx: &egui::Context) -> Option<bool> {
+        let mut confirmed = None;
         egui::Modal::new("delete-save".into()).show(ctx, |ui| {
             ui.label(t!("msg", "delete-save-data"));
             ui.add_space(5.0);
@@ -303,46 +282,28 @@ impl DeleteModal {
             ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if ui.button(t!("delete")).clicked() {
-                    cmd.trigger(ManagePlanet::Delete {
-                        sub_dir_name: self.sub_dir_name.clone(),
-                        all: self.all,
-                        auto: self.auto,
-                        n: self.n,
-                    });
-                    close = true;
-
-                    *need_init = if self.all {
-                        NeedInit::All
-                    } else {
-                        NeedInit::Files
-                    };
-                    se_player.play("select-item");
+                    confirmed = Some(true);
                 }
                 if ui.button(t!("cancel")).clicked() {
-                    close = true;
-                    se_player.play("window-close");
+                    confirmed = Some(false);
                 }
             });
         });
 
-        close
+        confirmed
     }
 }
 
-pub fn check_save_limit(
-    ctx: &mut egui::Context,
-    cmd: &mut Commands,
-    save_state: &SaveState,
-) -> Option<bool> {
-    if !crate::platform::SAVE_DIRS_LIMIT {
-        return None;
-    }
-    if save_state.dirs.is_empty() {
-        return None;
-    }
-    let mut canceled = false;
-    let name = save_state.dirs[0].1.clone();
-
+pub(super) fn check_save_limit(
+    mut contexts: EguiContexts,
+    mut cmd: Commands,
+    saves: Res<SaveState>,
+    mut next: ResMut<NextState<MainMenuMode>>,
+) -> Result {
+    let Some((_, name)) = saves.dirs.front() else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?;
     egui::Modal::new("check-save-limit".into()).show(ctx, |ui| {
         ui.label(t!("msg", "save-limit"));
         ui.strong(t!("msg", "save-limit-strong"));
@@ -354,17 +315,17 @@ pub fn check_save_limit(
         ui.horizontal(|ui| {
             if ui.button(t!("delete")).clicked() {
                 cmd.trigger(ManagePlanet::Delete {
-                    sub_dir_name: name,
+                    sub_dir_name: name.clone(),
                     all: true,
                     auto: false,
                     n: 0,
                 });
             }
             if ui.button(t!("cancel")).clicked() {
-                canceled = true;
+                next.set(MainMenuMode::Menu);
             }
         });
     });
 
-    Some(canceled)
+    Ok(())
 }

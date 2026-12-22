@@ -151,12 +151,6 @@ fn get_web_storage() -> Result<web_sys::Storage> {
     Ok(storage)
 }
 
-pub fn modify_conf(mut conf: Config) -> Config {
-    conf.autosave_max_files = 1;
-    conf.manual_max_files = 1;
-    conf
-}
-
 pub fn init_rayon(_num_threads: usize) {}
 
 pub fn window_open() {
@@ -204,30 +198,21 @@ pub fn window_resize(
         return;
     };
 
-    let Some(width) = w
-        .inner_width()
-        .ok()
-        .and_then(|width| width.as_f64())
-        .map(|width| width as usize)
-    else {
+    let Some(width) = w.inner_width().ok().and_then(|width| width.as_f64()) else {
         return;
     };
-    let Some(height) = w
-        .inner_height()
-        .ok()
-        .and_then(|height| height.as_f64())
-        .map(|height| height as usize)
-    else {
+    let Some(height) = w.inner_height().ok().and_then(|height| height.as_f64()) else {
         return;
     };
+    let (width, height) = (width as f32, height as f32);
 
-    if window.width() as usize != width || window.height() as usize != height {
-        window.resolution.set(width as f32, height as f32);
+    if window.width() != width || window.height() != height {
+        window.resolution.set(width, height);
     }
 }
 
 impl super::PreferredWindowResolution {
-    pub fn get(_conf: &Config) -> Self {
+    pub fn get(_window: Option<&super::WindowConfig>) -> Self {
         let Some(w) = web_sys::window() else {
             return Self::default();
         };

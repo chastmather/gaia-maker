@@ -35,9 +35,9 @@ impl Shape {
                 if radius == 0 {
                     return vec![center];
                 }
-                let radius = radius as i32;
                 let r = radius as f32 + 0.5;
                 let r2 = r * r;
+                let radius = radius as i32;
                 super::RectIter::new(
                     center - Coords::new(radius, radius),
                     center + Coords::new(radius, radius),

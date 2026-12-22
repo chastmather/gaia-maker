@@ -1,14 +1,38 @@
-use crate::config::Config;
+use crate::buildings::structure::Structure;
+use crate::civilization::civ::Age;
+use crate::draw::TileWorld;
+use crate::ecology::animal::AnimalId;
+use crate::terrain::biome::Biome;
 use crate::ui::WindowsOpenState;
-use crate::{GameSpeed, GameState, GameSystemSet, planet::*};
-use bevy::window::{PrimaryWindow, WindowResized};
+use crate::world::Planet;
+use crate::{GameSpeed, GameState, GameSystemSet};
+use bevy::window::WindowResized;
 use bevy::{
     math::{Rect, Vec3Swizzles},
     prelude::*,
 };
+
 use derive_more::{Constructor, From};
 use geom::Coords;
+use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, EnumIter};
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
+pub struct ScreenConfig {
+    pub camera_move_speed: f32,
+    pub screen_refresh_rate: HighLow3,
+    pub show_fps: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Serialize, Deserialize, AsRefStr, EnumIter)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "kebab-case")]
+pub enum HighLow3 {
+    Low,
+    Medium,
+    High,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScreenPlugin;
@@ -16,19 +40,19 @@ pub struct ScreenPlugin;
 #[derive(Clone, Copy, Debug, Event, From, Constructor)]
 pub struct Centering(Vec2);
 
-#[derive(Clone, Default, Debug, States, PartialEq, Eq, Hash)]
+#[derive(States, Clone, Default, Debug, PartialEq, Eq, Hash, strum::Display)]
+#[strum(serialize_all = "kebab-case")]
 pub enum CursorMode {
     #[default]
     Normal,
     Demolition,
     Civilize,
-    Build(StructureKind),
-    TileEvent(TileEventKind),
+    Build(Structure),
+    CauseEvent,
     SpawnAnimal(AnimalId),
     EditBiome(Biome),
     ChangeHeight(isize),
     PlaceSettlement(AnimalId, Age),
-    CauseEvent(CauseEventKind),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Hash, EnumIter, AsRefStr)]
@@ -43,7 +67,6 @@ impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
             .init_resource::<OccupiedScreenSpace>()
-            .init_resource::<InScreenTileRange>()
             .init_resource::<crate::draw::ZoomLevel>()
             .init_state::<CursorMode>()
             .add_systems(Startup, set_window_icon)
@@ -64,32 +87,15 @@ impl Plugin for ScreenPlugin {
     }
 }
 
-#[derive(Clone, Debug, Resource)]
-pub struct InScreenTileRange {
-    pub from: Coords,
-    pub to: Coords,
-    pub y_to_from_not_clamped: (i32, i32),
-}
-
-impl Default for InScreenTileRange {
-    fn default() -> Self {
-        Self {
-            from: Coords(0, 0),
-            to: Coords(0, 0),
-            y_to_from_not_clamped: (0, 0),
-        }
-    }
-}
-
 pub fn setup(mut commands: Commands) {
     commands.spawn((Camera2d, SpritePickingCamera));
 }
 
 fn set_scale_factor_to_occupied_screen_space(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
-    conf: Res<Config>,
+    conf: Res<crate::ui::UiConfig>,
 ) {
-    occupied_screen_space.scale_factor = conf.ui.scale_factor;
+    occupied_screen_space.scale_factor = conf.scale_factor;
 }
 
 // fn mouse_event(
@@ -137,12 +143,28 @@ fn set_scale_factor_to_occupied_screen_space(
 //     }
 // }
 
+pub fn visible_tile_bounds(
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+) -> Option<(Coords, Coords)> {
+    let viewport = camera.logical_viewport_rect()?;
+    let corner = camera
+        .viewport_to_world_2d(camera_transform, viewport.min)
+        .ok()?;
+    let opposite = camera
+        .viewport_to_world_2d(camera_transform, viewport.max)
+        .ok()?;
+    let margin = Coords(1, 1);
+    Some((
+        <Coords as TileWorld>::from_world(corner.min(opposite)) - margin,
+        <Coords as TileWorld>::from_world(corner.max(opposite)) + margin,
+    ))
+}
+
 pub(crate) fn on_recenter(
     on: On<Centering>,
     zoom: Res<crate::draw::ZoomLevel>,
     screen: Res<OccupiedScreenSpace>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    mut in_screen_tile_range: ResMut<InScreenTileRange>,
     planet: Res<Planet>,
     mut camera_query: Single<(&mut Projection, &mut Transform)>,
 ) {
@@ -153,53 +175,44 @@ pub(crate) fn on_recenter(
         ortho.scale = camera_scale;
     }
 
-    let width = TILE_SIZE * planet.sides().0 as f32;
-    trans.translation.x = center.x.rem_euclid(width);
-    trans.translation.y = center
-        .y
-        .clamp(-TILE_SIZE, (planet.sides().1 + 1) as f32 * TILE_SIZE);
+    let wrap_width = Coords(planet.sides().0 as i32, 0).origin().translation.x;
+    trans.translation.x = center.x.rem_euclid(wrap_width);
+    trans.translation.y = center.y.clamp(
+        Coords(0, -1).origin().translation.y,
+        Coords(0, planet.sides().1 as i32 + 1).origin().translation.y,
+    );
 
     let space_adjust = Vec2::new(
-        (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-        (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+        screen.occupied_left - screen.occupied_right,
+        screen.occupied_buttom - screen.occupied_top(),
     ) / 2.0;
     trans.translation.x -= space_adjust.x;
     trans.translation.y -= space_adjust.y;
-
-    let tile_size = TILE_SIZE / camera_scale;
-    let x = trans.translation.x / camera_scale;
-    let y = trans.translation.y / camera_scale;
-    let x0 = ((x - window.width() / 2.0) / tile_size) as i32 - 1;
-    let y0 = ((y - window.height() / 2.0) / tile_size) as i32 - 1;
-    let x1 = ((x + window.width() / 2.0) / tile_size) as i32 + 1;
-    let y1 = ((y + window.height() / 2.0) / tile_size) as i32 + 1;
-    in_screen_tile_range.y_to_from_not_clamped = (y0, y1);
-    let y0 = y0.clamp(0, planet.sides().1 as i32 - 1);
-    let y1 = y1.clamp(0, planet.sides().1 as i32 - 1);
-    in_screen_tile_range.from = Coords(x0, y0);
-    in_screen_tile_range.to = Coords(x1, y1);
 }
 
 #[derive(Clone, Default, Debug, Resource)]
 pub struct OccupiedScreenSpace {
-    pub occupied_top: f32,
+    pub toolbar_height: f32,
     pub occupied_buttom: f32,
     pub occupied_left: f32,
     pub occupied_right: f32,
     pub window_rects: Vec<Rect>,
     pub opening_modal: bool,
     pub stat_width: f32,
-    pub toolbar_height: f32,
     pub tools_expander_width: f32,
     pub scale_factor: f32,
 }
 
 impl OccupiedScreenSpace {
+    pub fn occupied_top(&self) -> f32 {
+        self.toolbar_height * self.scale_factor
+    }
+
     /// Test top-left logical window coordinates, matching Bevy and scaled egui rects.
     pub fn check(&self, w: f32, h: f32, p: Vec2) -> bool {
         let available = Rect::new(
             self.occupied_left,
-            self.occupied_top,
+            self.occupied_top(),
             w - self.occupied_right,
             h - self.occupied_buttom,
         );
@@ -239,8 +252,8 @@ fn on_resize(
         let mut translation = transform.translation.xy();
 
         let d = Vec2::new(
-            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+            screen.occupied_left - screen.occupied_right,
+            screen.occupied_buttom - screen.occupied_top(),
         ) / 2.0;
         translation += d;
         cmd.trigger(Centering::new(translation));
@@ -254,13 +267,9 @@ fn keyboard_input(
     mut speed: ResMut<GameSpeed>,
     camera_query: Query<(&Projection, &mut Transform)>,
     screen: Res<OccupiedScreenSpace>,
-    conf: Res<Config>,
+    conf: Res<ScreenConfig>,
     mut old_gamespeed: Local<GameSpeed>,
 ) {
-    if !wos.dialogs.is_empty() {
-        return;
-    }
-
     // Shortcut keys
 
     // Pause by space
@@ -325,8 +334,8 @@ fn keyboard_input(
         let camera_pos = camera_query.single().unwrap().1.translation.xy();
 
         let space_adjust = Vec2::new(
-            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
+            screen.occupied_left - screen.occupied_right,
+            screen.occupied_buttom - screen.occupied_top(),
         ) / 2.0;
         let new_center = camera_pos + space_adjust + Vec2::new(dx, dy) * conf.camera_move_speed;
         cmd.trigger(Centering::new(new_center));

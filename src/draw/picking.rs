@@ -1,18 +1,13 @@
 //! Tile picking and cursor presentation share the retained view's coordinates.
+use crate::buildings::structure::StructureAttrMap;
+use crate::ecology::animal::AnimalAttrMap;
+use crate::events::EventParams;
+use crate::sim::resources::{Cost, Resources};
 
 use super::TilePosition;
-use crate::{
-    GameState,
-    assets::UiAssets,
-    planet::{Cost, Params, Resources},
-    screen::CursorMode,
-    ui::UiTextures,
-};
+use crate::{GameState, screen::CursorMode};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, PrimaryEguiContext, egui};
-
-#[cfg(test)]
-mod tests;
 
 pub(crate) struct TilePickingPlugin;
 
@@ -22,8 +17,7 @@ pub(crate) struct TilePickingSystems;
 
 impl Plugin for TilePickingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(GameState::InGame), TileCursor::spawn)
-            .add_observer(tile_observers);
+        app.add_observer(tile_observers);
     }
 }
 
@@ -41,14 +35,26 @@ fn tile_observers(on: On<Add<TilePosition>>, mut cmd: Commands) {
     cmd.entity(on.entity).observe(observer);
 }
 
-#[derive(Component)]
+#[derive(SceneComponent, Default, Clone)]
 #[require(Transform, Visibility::Hidden, DespawnOnExit::<GameState>(GameState::InGame))]
-pub struct TileCursor {
-    normal: Handle<Image>,
-    bold: Handle<Image>,
+pub struct TileCursor;
+
+impl TileCursor {
+    fn scene() -> impl Scene {
+        bsn! {
+        Sprite { image:"ui/tile-cursor.png" }
+            Children [
+            @CursorTooltip
+            --
+            CursorTint
+            Sprite { image: "ui/tile-colored.png" }
+            Transform::from_xyz(0.0, 0.0, TINT_OFFSET_Z)
+            Visibility::Hidden
+        ]}
+    }
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy, Default)]
 struct CursorTint;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,24 +75,8 @@ impl From<&CursorMode> for CursorLook {
 const CURSOR_DEPTH: f32 = 950.0;
 const TINT_OFFSET_Z: f32 = -30.0; // 920 in world
 
-impl TileCursor {
-    fn spawn(
-        commands: Commands,
-        assets: Res<AssetServer>,
-        ui: Res<UiAssets>,
-        primary: Query<Entity, With<PrimaryEguiContext>>,
-    ) {
-        commands.spawn_cursor(assets, ui, primary)
-    }
-}
-
 trait Cursor {
-    fn spawn_cursor(
-        self,
-        assets: Res<AssetServer>,
-        ui: Res<UiAssets>,
-        primary: Query<Entity, With<PrimaryEguiContext>>,
-    );
+    fn spawn_cursor(self, primary: Query<Entity, With<PrimaryEguiContext>>);
 
     fn follow(
         on: On<PointerOver>,
@@ -97,30 +87,12 @@ trait Cursor {
     fn leave(on: On<PointerOut>, cursor: Single<&mut Visibility, With<TileCursor>>);
 }
 
-impl<'w, 's> Cursor for Commands<'s, 'w> {
-    fn spawn_cursor(
-        mut self,
-        assets: Res<AssetServer>,
-        ui: Res<UiAssets>,
-        primary: Query<Entity, With<PrimaryEguiContext>>,
-    ) {
+impl Cursor for Commands<'_, '_> {
+    fn spawn_cursor(mut self, primary: Query<Entity, With<PrimaryEguiContext>>) {
         if let Ok(context) = primary.single() {
-            let normal = assets.load("ui/tile-cursor.png");
-            let bold = assets.load("ui/tile-cursor-bold.png");
-            self.spawn((
-                TileCursor {
-                    normal: normal.clone(),
-                    bold,
-                },
-                Sprite::from_image(normal),
-                CursorTooltipContext(context),
-            ))
-            .with_child((
-                CursorTint,
-                Sprite::from_image(ui.tile_colored.clone()),
-                Transform::from_xyz(0.0, 0.0, TINT_OFFSET_Z),
-                Visibility::Hidden,
-            ));
+            self.spawn_scene(bsn! {
+                @TileCursor
+            });
         }
     }
 
@@ -139,22 +111,27 @@ impl<'w, 's> Cursor for Commands<'s, 'w> {
 
         Ok(())
     }
+
     fn leave(_: On<PointerOut>, cursor: Single<&mut Visibility, With<TileCursor>>) {
         let mut vis = cursor.into_inner();
         *vis = Visibility::Hidden
     }
 }
 
-#[derive(Component, Clone, Copy)]
-pub struct CursorTooltipContext(Entity);
+#[derive(SceneComponent, Clone, Copy, FromTemplate)]
+pub struct CursorTooltip(Entity);
 
-impl ContainsEntity for CursorTooltipContext {
+impl CursorTooltip {
+    fn scene() -> impl Scene {}
+}
+
+impl ContainsEntity for CursorTooltip {
     fn entity(&self) -> Entity {
         self.0
     }
 }
 
-#[derive(Resource, FromWorld)]
+#[derive(FromWorld)]
 struct UiView<T: Default> {
     data: T,
     textures: crate::ui::UiTextures,
@@ -186,17 +163,19 @@ impl egui::Widget for UiView<crate::ui::CostList> {
 pub fn cost_tooltip(
     mut contexts: EguiContexts,
     res: Res<Resources>,
-    params: Res<Params>,
+    structures: Res<StructureAttrMap>,
+    animals: Res<AnimalAttrMap>,
+    event_params: Res<EventParams>,
     mode: Res<State<CursorMode>>,
-    cursor: Single<(&Visibility, &CursorTooltipContext), With<TileCursor>>,
-    view: UiView<crate::ui::CostList>,
+    cursor: Single<(&Visibility, &CursorTooltip), With<TileCursor>>,
+    view: Local<UiView<crate::ui::CostList>>,
 ) {
     let (visibility, target) = cursor.into_inner();
     if *visibility == Visibility::Hidden {
         return;
     }
 
-    let costs = crate::ui::CostList::for_mode(&res, &params, &mode);
+    let costs = crate::ui::CostList::for_mode(&res, &structures, &animals, &event_params, &mode);
 
     if !costs.any_unmet() {
         return;

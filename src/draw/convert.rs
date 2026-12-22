@@ -7,9 +7,12 @@
 //!
 //! REVIEW: new in the uncommitted ECS render-bridge migration. Check the depth
 //! constants and icon placement against the previous draw.rs.
+use crate::buildings::structure::StructureAttrs;
+use crate::civilization::civ::Settlement;
+use crate::terrain::biome::{Biome, BiomeAttrs};
 
 use super::terrain::Corner;
-use crate::{assets::LoadedTexture, planet::*};
+
 use bevy::prelude::*;
 use geom::Coords;
 
@@ -41,70 +44,27 @@ impl Corner {
     }
 }
 
-pub(super) trait TileWorld {
+pub(crate) trait TileWorld {
+    fn from_world(world: Vec2) -> Self;
     fn origin(self) -> Transform;
+    fn sort_depth(self) -> f32;
     fn center(self, depth: f32) -> Transform;
     fn biome_corner(self, attrs: &BiomeAttrs) -> Transform;
 }
 
-impl TileWorld for Coords {
-    fn origin(self) -> Transform {
-        Transform::from_translation(
-            (Vec2::new(self.0 as f32, self.1 as f32) * TILE_SIZE).extend(0.0),
-        )
-    }
-
-    fn center(self, depth: f32) -> Transform {
-        let origin = self.origin().translation.truncate();
-        Transform::from_translation((origin + Vec2::splat(TILE_SIZE / 2.0)).extend(depth))
-    }
-
-    fn biome_corner(self, attrs: &BiomeAttrs) -> Transform {
-        let offset = Vec2::new(((self.0 + 1) / 2) as f32, ((self.1 + 1) / 2) as f32);
-        Transform::from_translation(
-            ((offset + Vec2::splat(0.5)) * PIECE_SIZE).extend(attrs.z / 10.0),
-        )
-    }
-}
-
 pub(super) trait StructureVisuals {
-    fn placement(&self, row: i32) -> Transform;
+    fn placement(&self) -> Transform;
     fn frame(&self, settlement: Option<&Settlement>, biome: Biome) -> usize;
 }
 
 impl StructureVisuals for StructureAttrs {
-    fn placement(&self, row: i32) -> Transform {
+    fn placement(&self) -> Transform {
         Transform::from_translation(
-            (Vec2::new(self.width as f32, self.height as f32) / 2.0)
-                .extend(300.0 - row as f32 / 256.0),
+            (Vec2::new(self.width as f32, self.height as f32) / 2.0).extend(300.0),
         )
     }
 
     fn frame(&self, settlement: Option<&Settlement>, biome: Biome) -> usize {
         settlement.map_or(0, |s| s.age as usize + if biome.is_sea() { 6 } else { 0 })
-    }
-}
-
-pub(super) trait TextureVisuals {
-    fn sprite(&self, index: usize) -> Sprite;
-    fn icon_placement(&self, parent_depth: f32) -> Transform;
-}
-
-impl TextureVisuals for LoadedTexture {
-    fn sprite(&self, index: usize) -> Sprite {
-        Sprite::from_atlas_image(
-            self.image.clone(),
-            TextureAtlas {
-                index,
-                layout: self.layout.clone(),
-            },
-        )
-    }
-
-    fn icon_placement(&self, parent_depth: f32) -> Transform {
-        Transform::from_translation(
-            ((Vec2::new(self.width as f32, self.height as f32) - Vec2::splat(TILE_SIZE)) / 2.0)
-                .extend(410.0 - parent_depth),
-        )
     }
 }

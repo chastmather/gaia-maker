@@ -10,6 +10,22 @@ platform implementations share the game and simulation code.
 
 - Tests MUST be implemented via cfg-gated additions to the relevant plugin. As rule, a test should simply load the relevant plugins and then run a series of systems, NOT be functions that exercise basic data handling.
 
+- A function must be either a Bevy system or a plain function; do not mix system parameters with regular function parameters. System parameters (`Res`, `ResMut`, `Query`, `Commands`, `On`, `Single`, `Local`, `SystemParam` structs, and similar ECS access types) belong only to systems, and systems should take only system parameters. Plain functions take only ordinary values and references. Decide which kind a function is and follow that pattern consistently: if shared logic is needed, extract values in the system and pass ordinary values to the plain function instead of passing ECS parameters through.
+
+- Never turn an ECS resource into a plain reference, whether at the top of a system or at a call site: no `let x = &*x;` or `let x = &mut *x;` for `Res`/`ResMut` (or `&mut **x`, `Res::into_inner`, or similar). This is an enormous anti-pattern. Keep `Res`/`ResMut` as the access point. `&mut *x` on a `ResMut` calls `DerefMut`, which marks the resource changed before any work happens, and hiding the wrapper behind `&T`/`&mut T` erases the resource from helper signatures, so the system's resource access is no longer visible from the functions it calls. Pass only the specific values or narrow slices a helper needs, and split the work into separate systems when a loop needs many mutable resources.
+
+- Do not write a system that only forwards its system parameters to a series of plain functions or methods. Split the actions into separate systems and register them as a tuple so Bevy can schedule them. Do not add `.chain()` just because systems look related or touch the same state: source inspection is not confirmation of a scheduling dependency. Run a test that demonstrates order-dependent behavior, cite it, and obtain permission before adding `.chain()`.
+
+- Do not query for entity IDs. Entities are bookkeeping, which means that if you are tracking them you are doing unnecessary bookkeeping.
+- 
+How you loop over a query affects both CPU cache performance and multi-threading:
+• Prefer .iter() / .iter_mut() over .get() in loops: Calling query.get(entity) inside a loop forces Bevy to perform an EntityLocation indirection lookup and archetype bounds check on every single iteration. Whenever possible, filter at the query level (With<T>, Without<T>, Changed<T>) and iterate linearly over contiguous BlobVec slices.
+• Use .par_iter() / .par_iter_mut() for heavy per-entity math: Bevy’s Query::par_iter splits matched tables into chunks across its compute task pool. Only reach for it when each entity does meaningful work (e.g., complex physics, pathfinding, or procedural generation); for simple additions or flag checks, thread-synchronization overhead outweighs the speedup.
+• Use .iter_many() / .iter_many_mut() when you already have an Entity list: If you have a Vec<Entity> or HashSet<Entity> (such as targets in an explosion radius), query.iter_many(&entities) avoids redundant query validation compared to calling .get() repeatedly.
+• Use .single() / .single_mut() for unique entities: When querying a singleton entity like a primary camera or player (Query<&Transform, With<Player>>), .single() expresses intent clearly and avoids loop boilerplate.
+
+- Prefer the plain declarative over speech-polarized constructions that edited prose rarely uses, such as 'what X does is Y' and 'Y is what X does' (wh- and inverted pseudoclefts); they are at home in speech and rare in written replies.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
@@ -240,6 +256,11 @@ execute sequentially.
   `MainMenuState::error` are unreachable; save/load failures only reach the log.
 - `planet::misc::apply_control_value` carries an `XXX: Dubious, assess` marker;
   its sign and threshold behavior is unverified.
+- `Tiles::to_map` in `src/planet/tiles.rs` exists only to lend canonical tile
+  components as `PlanetMap<&Tile>` for the legacy MessagePack save layout. Save
+  and load are currently commented out and `src/planet/manage_planet.rs` is not
+  compiled, so it has no live callers. Remove it when the legacy map save format
+  is retired instead of maintaining it.
 
 ## Gotchas & Tips
 

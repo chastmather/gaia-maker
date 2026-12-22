@@ -8,12 +8,10 @@ static TX_REQUEST: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
-    Start {},
+    Start,
     // Historical wire name, kept for launcher compatibility.
     #[serde(rename = "UnlockAchivement")]
-    UnlockAchievement {
-        name: String,
-    },
+    UnlockAchievement(crate::reporting::achievement::Achievement),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
