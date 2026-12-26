@@ -86,7 +86,17 @@ impl Plugin for AssetsPlugin {
             .add_systems(OnEnter(GameState::AssetLoading), load_asset_handles)
             .add_systems(
                 Update,
-                finish_loading.run_if(in_state(GameState::AssetLoading)),
+                (
+                    install_ui_textures,
+                    install_translation_texts,
+                    install_sound_effects,
+                    enter_main_menu,
+                )
+                    .run_if(
+                        in_state(GameState::AssetLoading)
+                            .and_then(planet_assets_ready)
+                            .and_then(all_ready),
+                    ),
             )
             .add_systems(
                 OnExit(GameState::AssetLoading),
@@ -110,115 +120,111 @@ fn load_asset_handles(mut commands: Commands, server: Res<AssetServer>) {
     });
 }
 
-pub(crate) fn planet_assets_ready(world: &World) -> bool {
-    let server = world.resource::<AssetServer>();
-    let folders = world.resource::<PlanetFolders>();
+fn planet_assets_ready(
+    server: Res<AssetServer>,
+    folders: Res<PlanetFolders>,
+    loading: Res<LoadingAssets>,
+) -> bool {
     server.is_loaded_with_dependencies(folders.start_planets.id())
         && server.is_loaded_with_dependencies(folders.animals.id())
-        && world
-            .resource::<LoadingAssets>()
+        && loading
             .0
             .iter()
             .all(|handle| server.is_loaded_with_dependencies(handle.id()))
 }
 
-fn finish_loading(world: &mut World) {
-    let handles = world.resource::<AssetHandles>();
-    let folder_ids = [
+fn all_ready(server: Res<AssetServer>, handles: Res<AssetHandles>) -> bool {
+    [
+        handles.credits.id().untyped(),
+        handles.music.id().untyped(),
+        handles.font.id().untyped(),
         handles.ui.id().untyped(),
         handles.se.id().untyped(),
         handles.text_en.id().untyped(),
         handles.text_ja.id().untyped(),
-    ];
-    let asset_ids = [
-        handles.credits.id().untyped(),
-        handles.music.id().untyped(),
-        handles.font.id().untyped(),
-    ];
-    let ready = {
-        let server = world.resource::<AssetServer>();
-        asset_ids.iter().all(|&id| {
-            server.is_loaded(id) && server.recursive_dependency_load_state(id).is_loaded()
-        }) && folder_ids.iter().all(|&id| {
-            server
-                .get_recursive_dependency_load_state(id)
-                .is_some_and(|state| state.is_loaded())
-        })
-    };
-    if !ready || !planet_assets_ready(world) {
-        return;
-    }
-
-    let folders = world.resource::<PlanetFolders>();
-    let start_planets_handle = folders.start_planets.clone();
-    let animals_handle = folders.animals.clone();
-    let ui_handle = handles.ui.clone();
-    let se_handle = handles.se.clone();
-    let text_en_handle = handles.text_en.clone();
-    let text_ja_handle = handles.text_ja.clone();
-    let font_handle = handles.font.clone();
-
-    let ui_handles = folder_handles(world, &ui_handle);
-    let mut ui_imgs = HashMap::new();
-    let mut start_planet_imgs = HashMap::new();
-    for handle in folder_handles(world, &start_planets_handle) {
-        if let Some(path) = handle.path() {
-            start_planet_imgs.insert(path.to_string(), handle);
-        }
-    }
-    let mut animal_imgs = HashMap::new();
-    for handle in folder_handles(world, &animals_handle) {
-        if let Some(path) = handle.path() {
-            animal_imgs.insert(path.to_string(), handle);
-        }
-    }
-    for handle in ui_handles {
-        if let Ok(typed) = handle.clone().try_typed::<Image>()
-            && let Some(path) = handle.path()
-        {
-            ui_imgs.insert(path.to_string(), typed);
-        }
-    }
-    world.insert_resource(crate::ui::UiTextures {
-        font: font_handle,
-        ui_imgs,
-        start_planet: start_planet_imgs,
-        animal_imgs,
-        textures: HashMap::default(),
-    });
-
-    world.insert_resource(crate::text_assets::TranslationTexts {
-        en: folder_handles(world, &text_en_handle),
-        ja: folder_handles(world, &text_ja_handle),
-    });
-
-    let mut sound_effects = HashMap::new();
-    for handle in folder_handles(world, &se_handle) {
-        if let Ok(typed) = handle.clone().try_typed::<AudioSource>()
-            && let Some(path) = handle.path()
-        {
-            sound_effects.insert(path.to_string(), typed);
-        }
-    }
-    world.insert_resource(SoundEffectSources { sound_effects });
-
-    world
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::MainMenu);
+    ]
+    .into_iter()
+    .all(|id| server.is_loaded_with_dependencies(id))
 }
 
-fn folder_handles(world: &World, handle: &Handle<LoadedFolder>) -> Vec<UntypedHandle> {
-    world
-        .resource::<Assets<LoadedFolder>>()
+fn install_ui_textures(
+    mut commands: Commands,
+    handles: Res<AssetHandles>,
+    planet_folders: Res<PlanetFolders>,
+    folders: Res<Assets<LoadedFolder>>,
+) {
+    commands.insert_resource(crate::ui::UiTextures {
+        font: handles.font.clone(),
+        ui_imgs: typed_handles_by_path::<Image>(&folders, &handles.ui),
+        start_planet: handles_by_path(&folders, &planet_folders.start_planets),
+        animal_imgs: handles_by_path(&folders, &planet_folders.animals),
+        textures: HashMap::default(),
+    });
+}
+
+fn install_translation_texts(
+    mut commands: Commands,
+    handles: Res<AssetHandles>,
+    folders: Res<Assets<LoadedFolder>>,
+) {
+    commands.insert_resource(crate::text_assets::TranslationTexts {
+        en: folder_handles(&folders, &handles.text_en).to_vec(),
+        ja: folder_handles(&folders, &handles.text_ja).to_vec(),
+    });
+}
+
+fn install_sound_effects(
+    mut commands: Commands,
+    handles: Res<AssetHandles>,
+    folders: Res<Assets<LoadedFolder>>,
+) {
+    commands.insert_resource(SoundEffectSources {
+        sound_effects: typed_handles_by_path::<AudioSource>(&folders, &handles.se),
+    });
+}
+
+fn enter_main_menu(mut next_state: ResMut<NextState<GameState>>) {
+    next_state.set(GameState::MainMenu);
+}
+
+fn folder_handles<'a>(
+    folders: &'a Assets<LoadedFolder>,
+    handle: &Handle<LoadedFolder>,
+) -> &'a [UntypedHandle] {
+    folders
         .get(handle)
-        .map(|folder| folder.handles.clone())
+        .map(|folder| folder.handles.as_slice())
         .unwrap_or_default()
+}
+
+fn handles_by_path(
+    folders: &Assets<LoadedFolder>,
+    handle: &Handle<LoadedFolder>,
+) -> HashMap<String, UntypedHandle> {
+    folder_handles(folders, handle)
+        .iter()
+        .filter_map(|handle| Some((handle.path()?.to_string(), handle.clone())))
+        .collect()
+}
+
+fn typed_handles_by_path<T: Asset>(
+    folders: &Assets<LoadedFolder>,
+    handle: &Handle<LoadedFolder>,
+) -> HashMap<String, Handle<T>> {
+    folder_handles(folders, handle)
+        .iter()
+        .filter_map(|handle| {
+            let path = handle.path()?.to_string();
+            let typed = handle.clone().try_typed::<T>().ok()?;
+            Some((path, typed))
+        })
+        .collect()
 }
 
 pub(crate) struct PlanetAssetsPlugin;
 
 #[derive(Resource)]
-pub(crate) struct PlanetFolders {
+pub(super) struct PlanetFolders {
     pub start_planets: Handle<LoadedFolder>,
     pub animals: Handle<LoadedFolder>,
 }
@@ -273,24 +279,21 @@ pub fn load_planet_assets() -> App {
     ))
     .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
     .init_state::<GameState>()
-    .add_plugins(PlanetAssetsPlugin);
+    .add_plugins(PlanetAssetsPlugin)
+    .add_systems(
+        Update,
+        enter_main_menu.run_if(in_state(GameState::AssetLoading).and_then(planet_assets_ready)),
+    );
     app.finish();
     app.cleanup();
     let start = std::time::Instant::now();
-    loop {
+    while app.world().resource::<State<GameState>>().get() != &GameState::MainMenu {
         app.update();
-        if crate::assets::planet_assets_ready(app.world()) {
-            break;
-        }
         assert!(
             start.elapsed().as_secs() < 3,
             "timed out loading planet assets"
         );
         std::thread::yield_now();
     }
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::MainMenu);
-    app.update();
     app
 }
