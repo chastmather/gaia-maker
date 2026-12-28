@@ -304,14 +304,27 @@ uses `DespawnOnExit::<GameState>(GameState::InGame)` (e.g. `TileCursor` in
 
 ## How to review
 
+Review agent changes through a topic branch and pull request, not `git blame`.
+Blame attributes lines to a commit; the PR diff shows what changed and supports
+inline comments.
+
+For commits on top of a base commit:
+
 ```sh
-git status
-git diff -- .github/workflows/ci.yml Cargo.lock src/civilization/war.rs src/events/tile.rs src/events/tile/plague.rs
+git switch -c review/tile-scenes 05b3fad
+git push -u origin review/tile-scenes
+git push origin 8f4ff64:refs/heads/refactor
+gh pr create --base refactor --head review/tile-scenes \
+  --title "Review: tile scenes" --assignee chastmather
 ```
 
-`git status` is required for untracked `docs/`, `.zed/`, and `.tmp_expr.rs`, and
-for the unstaged deletions at the repository root. `git diff` does not show
-untracked `docs/REVIEW.md`.
+Only initialize the remote base branch (`git push origin <base>:refs/heads/refactor`)
+when `origin/refactor` does not already contain the base commit. For local
+inspection use:
+
+```sh
+git diff 8f4ff64..05b3fad
+```
 
 ## Stubbed items to restore
 
