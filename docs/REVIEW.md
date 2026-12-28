@@ -304,26 +304,29 @@ uses `DespawnOnExit::<GameState>(GameState::InGame)` (e.g. `TileCursor` in
 
 ## How to review
 
-Review agent changes through a topic branch and pull request, not `git blame`.
-Blame attributes lines to a commit; the PR diff shows what changed and supports
-inline comments.
+Treat `refactor` as the integration branch. Keep local `refactor` tracking
+`origin/refactor`; do not commit directly to it. Work happens on one topic
+branch created from `origin/refactor`, pushed as the same branch, with a PR into
+`refactor`. Do not create a separate review copy branch or temporary diff files.
 
-For commits on top of a base commit:
+Review through the GitHub PR diff (`Files changed` or commit-by-commit under
+`Commits`) and use Zed for viewing and editing files. For local inspection,
+compare branches by name after aligning `refactor`:
 
 ```sh
-git switch -c review/tile-scenes 05b3fad
-git push -u origin review/tile-scenes
-git push origin 8f4ff64:refs/heads/refactor
-gh pr create --base refactor --head review/tile-scenes \
-  --title "Review: tile scenes" --assignee chastmather
+git fetch origin
+git branch -f refactor origin/refactor
+git diff refactor...<topic-branch>
 ```
 
-Only initialize the remote base branch (`git push origin <base>:refs/heads/refactor`)
-when `origin/refactor` does not already contain the base commit. For local
-inspection use:
+This is a solo repository, so GitHub does not allow approving your own PR. Leave
+a Comment review and merge; do not enable required PR approvals on `refactor`.
 
 ```sh
-git diff 8f4ff64..05b3fad
+gh pr merge <number> --merge --delete-branch
+git switch refactor
+git pull --ff-only
+git branch -d <topic-branch>
 ```
 
 ## Stubbed items to restore
