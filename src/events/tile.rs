@@ -13,7 +13,8 @@ pub mod war;
 pub use decadence::Decadence;
 pub use exodus::TileExodus;
 pub use nuclear_explosion::TileNuclearExplosion;
-pub use plague::{Plague, TilePlague};
+
+pub use plague::TilePlague;
 pub use solar_ray::SolarRay;
 pub use troop::TileTroop;
 pub use vehicle::{Vehicle, VehicleKind, observe_vehicle};

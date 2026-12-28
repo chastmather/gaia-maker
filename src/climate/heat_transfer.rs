@@ -1,12 +1,12 @@
 use crate::buildings::structure::BuildingEffect;
 use crate::climate::atmosphere::GasKind;
 use crate::reporting::stat::PlanetStats;
-use crate::sim::new::StartParams;
+use crate::sim::new::StartDefaults;
 use crate::sim::params::PLCurve;
-use crate::sim::sim::Sim;
+use crate::sim::Sim;
 use crate::sim::simulation::{PlanetSimulation, PlanetStage};
 use crate::terrain::biome::Biome;
-use crate::terrain::tiles::{TileCoords, TileNeighbors};
+use crate::terrain::{TileCoords, TileNeighbors};
 use crate::world::{AttrMap, KELVIN_CELSIUS, Planet, Tile};
 use bevy::prelude::*;
 use bevy::{
@@ -234,7 +234,7 @@ fn calc_insolation(
     mut memo: Local<f32>,
     mut tiles: Query<(&TileCoords, &mut ClimateState)>,
 ) {
-    let solar_power = planet.basics.solar_constant * solar.multiplier();
+    let solar_power = planet.identity.solar_constant * solar.multiplier();
     if memo.distance(solar_power) < 1.0e-3 {
         return;
     }
@@ -300,7 +300,7 @@ fn accumulate_atmosphere_radiation(
     planet: Res<Planet>,
     sim: Res<Sim>,
     params: Res<HeatTransferParams>,
-    defaults: Res<StartParams>,
+    defaults: Res<StartDefaults>,
     mut tiles: Query<(&Tile, &Albedo, &ClimateState, &mut AtmosphereHeat)>,
 ) {
     let greenhouse = GreenhouseEffect::new(
@@ -315,7 +315,8 @@ fn accumulate_atmosphere_radiation(
     );
     let radiation = AtmosphereRadiation::new(
         sim.tile_area,
-        defaults.basics.geothermal_power / (defaults.size.0 * defaults.size.1) as f32,
+        defaults.identity.geothermal_power
+            / (defaults.geometry.size.0 * defaults.geometry.size.1) as f32,
         params.secs_per_cycle,
         params.n_loop_atmo_heat_calc,
     );

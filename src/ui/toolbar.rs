@@ -1,6 +1,6 @@
 use crate::buildings::structure::{SpaceBuildingAttrMap, Structure, StructureAttrMap};
 use crate::events::EventParams;
-use crate::manage_planet::ManagePlanet;
+use crate::manage_planet::SavePlanetRequested;
 use crate::sim::resources::Resources;
 use crate::world::Planet;
 use bevy::{app::AppExit, prelude::*};
@@ -271,7 +271,7 @@ fn toolbar_ui(
         ui.separator();
         ui.horizontal(|ui| {
             ui.set_max_width(240.0);
-            ui.add(egui::Label::new(&planet.basics.name).truncate())
+            ui.add(egui::Label::new(&planet.identity.name).truncate())
                 .on_hover_text(t!("stat_item", "planet-name"));
         });
     });
@@ -363,9 +363,9 @@ fn game_menu(
     se_player: &mut SoundEffectPlayer,
 ) {
     if ui.button(t!("save")).clicked() {
-        cmd.trigger(ManagePlanet::Save {
+        cmd.trigger(SavePlanetRequested {
             auto: false,
-            _new_name: None,
+            new_name: None,
         });
         ui.close();
         se_player.play("select-item");

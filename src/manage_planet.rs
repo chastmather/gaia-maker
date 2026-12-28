@@ -4,7 +4,7 @@ use crate::reporting::stat::PlanetStats;
 use crate::sim::new::StartParams;
 use crate::sim::resources::Resources;
 use crate::sim::simulation::PlanetSimulation;
-use crate::world::Planet;
+use crate::world::{Planet, PlanetMap, Tile};
 use std::time::Duration;
 
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -53,24 +53,44 @@ pub struct GlobalData {
 }
 
 #[derive(Clone, Debug, Event)]
-pub enum ManagePlanet {
-    New(StartParams),
-    Save {
-        auto: bool,
-        _new_name: Option<String>,
-    },
-    Load {
-        sub_dir_name: String,
-        auto: bool,
-        n: usize,
-    },
-    Delete {
-        sub_dir_name: String,
-        all: bool,
-        auto: bool,
-        n: usize,
-    },
+pub struct NewPlanetRequested {
+    pub start: StartParams,
 }
+
+#[derive(Clone, Debug, Event)]
+pub struct LoadPlanetRequested {
+    pub sub_dir_name: String,
+    pub auto: bool,
+    pub n: usize,
+}
+
+#[derive(Clone, Debug, Event)]
+pub struct SavePlanetRequested {
+    pub auto: bool,
+    pub new_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Event)]
+pub struct DeleteSaveRequested {
+    pub sub_dir_name: String,
+    pub all: bool,
+    pub auto: bool,
+    pub n: usize,
+}
+
+#[derive(Clone, Debug, Default, Event)]
+pub struct InstallPlanet;
+
+#[derive(Clone, Debug)]
+pub struct PlanetInstall {
+    pub planet: Planet,
+    pub map: PlanetMap<Tile>,
+    pub resources: Resources,
+    pub civs: Civs,
+}
+
+#[derive(Default, Resource)]
+pub struct PendingPlanetInstall(pub Option<PlanetInstall>);
 
 #[derive(Clone, Default, Debug, Event)]
 pub struct GlobalDataChanged {
@@ -84,6 +104,12 @@ pub struct ManagePlanetSystemSet;
 impl Plugin for ManagePlanetPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(pause_on_switch)
+            .add_observer(on_new_planet)
+            .add_observer(on_load_planet)
+            .add_observer(on_save_planet)
+            .add_observer(on_delete_save)
+            .add_observer(install_planet)
+            .init_resource::<PendingPlanetInstall>()
             .init_resource::<SaveState>()
             .add_systems(
                 OnExit(GameState::AssetLoading),
@@ -235,9 +261,9 @@ fn finish_simulation(
     }
     planet.monitor(&stats, &monitoring, config.report_lifespan);
     if config.autosave_enabled && planet.cycles % config.autosave_cycle_duration == 0 {
-        cmd.trigger(ManagePlanet::Save {
+        cmd.trigger(SavePlanetRequested {
             auto: true,
-            _new_name: None,
+            new_name: None,
         });
     }
 }
@@ -261,6 +287,51 @@ struct ManagementResources<'w> {
     global_data: ResMut<'w, GlobalData>,
 }
 
+fn on_new_planet(
+    _on: On<NewPlanetRequested>,
+    _cmd: Commands,
+    _pending: ResMut<PendingPlanetInstall>,
+    _save_state: ResMut<SaveState>,
+    _global_data: ResMut<GlobalData>,
+) {
+    todo!("generate the planet, register its save directory, then trigger InstallPlanet")
+}
+
+fn on_load_planet(
+    _on: On<LoadPlanetRequested>,
+    _cmd: Commands,
+    _pending: ResMut<PendingPlanetInstall>,
+    _save_state: ResMut<SaveState>,
+) {
+    todo!("load into PendingPlanetInstall, or emit ManagePlanetError and revert SaveState")
+}
+
+fn on_save_planet(
+    _on: On<SavePlanetRequested>,
+    _cmd: Commands,
+    _planet: Res<Planet>,
+    _resources: Res<Resources>,
+    _civs: Res<Civs>,
+    _save_state: ResMut<SaveState>,
+    _global_data: ResMut<GlobalData>,
+    _config: Res<ManageConfig>,
+) {
+    todo!("snapshot planet data, write the save, and update SaveState and GlobalData")
+}
+
+fn on_delete_save(_on: On<DeleteSaveRequested>, _cmd: Commands, _save_state: ResMut<SaveState>) {
+    todo!("delete the save file or subdirectory and update SaveState")
+}
+
+fn install_planet(
+    _on: On<InstallPlanet>,
+    _cmd: Commands,
+    _pending: ResMut<PendingPlanetInstall>,
+    _next_state: ResMut<NextState<GameState>>,
+) {
+    todo!("replace tiles and planet resources, center the camera, and enter GameState::InGame")
+}
+
 // fn manage_planet(
 //     on: On<ManagePlanet>,
 //     mut cmd: Commands,
@@ -269,6 +340,36 @@ struct ManagementResources<'w> {
 //     initialized: If<ManagementResources>,
 //     tiles: Tiles,
 // ) {
+//     // Concerns of the origin/main `manage_planet` handler that must be restored here:
+//     // - Handler gating: require the needed resources and read one ManagePlanet event
+//     //   per frame.
+//     // - `ManagePlanet::New`:
+//     //   - generate and warm up the planet from StartParams;
+//     //   - sanitize and deduplicate the save-directory name from the planet name;
+//     //   - prepend the directory to SaveState and make it current;
+//     //   - initialize tutorial state and bonus material for TUTORIAL_PLANET;
+//     //   - write the initial autosave and update GlobalData.latest_save_dir_file;
+//     //   - emit GlobalDataChanged.
+//     // - `ManagePlanet::Save`:
+//     //   - require a loaded planet, then serialize planet, resources, civs, events,
+//     //     and the tile map;
+//     //   - update latest_save_dir_file, enforce save-file limits, emit
+//     //     GlobalDataChanged, and log failures.
+//     // - `ManagePlanet::Load`:
+//     //   - switch SaveState to the requested directory, load the save and its
+//     //     metadata, and revert the current directory on failure;
+//     //   - report failures as ManagePlanetError::Decode vs Other and log them.
+//     // - `ManagePlanet::Delete`:
+//     //   - delete either a whole save subdirectory (clearing auto/manual file
+//     //     lists) or one save file;
+//     //   - update current-directory lists, prune an emptied directory, and log.
+//     // - Install the New/Load result:
+//     //   - center the camera on the planet;
+//     //   - construct/insert Sim and replace/insert Planet and the other save
+//     //     resources, clear stale tile entities and derived caches, and refresh
+//     //     derived state;
+//     //   - emit SwitchPlanet and enter GameState::InGame (origin/main used
+//     //     GameState::Running).
 //     let ManagementResources {
 //         params,
 //         conf,

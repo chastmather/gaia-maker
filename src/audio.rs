@@ -327,8 +327,6 @@ impl SoundEffectPlayer<'_> {
 
 /// Workaround for noise in wasm
 #[cfg(target_arch = "wasm32")]
-fn stop_music_on_new_planet(on: On<crate::manage_planet::ManagePlanet>, music: Res<Audio>) {
-    if matches!(on.event(), crate::manage_planet::ManagePlanet::New(_)) {
-        music.stop();
-    }
+fn stop_music_on_new_planet(_: On<crate::manage_planet::NewPlanetRequested>, music: Res<Audio>) {
+    music.stop();
 }

@@ -1,4 +1,4 @@
-use crate::manage_planet::{ManagePlanet, SaveState};
+use crate::manage_planet::{DeleteSaveRequested, LoadPlanetRequested, SaveState};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -61,7 +61,7 @@ pub(super) fn load_window(
     if let Some(delete) = ws.delete_modal.as_ref() {
         if let Some(confirmed) = delete.show(ctx) {
             if confirmed {
-                cmd.trigger(ManagePlanet::Delete {
+                cmd.trigger(DeleteSaveRequested {
                     sub_dir_name: delete.sub_dir_name.clone(),
                     all: delete.all,
                     auto: delete.auto,
@@ -238,7 +238,7 @@ pub(super) fn load_window(
                 time: Some(selected.time),
             });
         } else {
-            cmd.trigger(ManagePlanet::Load {
+            cmd.trigger(LoadPlanetRequested {
                 sub_dir_name: ws.current_sub_dir.clone(),
                 auto: selected.auto,
                 n: selected.n,
@@ -314,7 +314,7 @@ pub(super) fn check_save_limit(
 
         ui.horizontal(|ui| {
             if ui.button(t!("delete")).clicked() {
-                cmd.trigger(ManagePlanet::Delete {
+                cmd.trigger(DeleteSaveRequested {
                     sub_dir_name: name.clone(),
                     all: true,
                     auto: false,

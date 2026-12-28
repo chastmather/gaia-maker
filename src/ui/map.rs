@@ -2,9 +2,9 @@ use crate::buildings::structure::Structure;
 use crate::civilization::civ::{Age, Civs, Settlement};
 use crate::civilization::civ_energy::CivEnergyParams;
 use crate::ecology::animal::AnimalAttrMap;
-use crate::sim::sim::TileDomain;
+use crate::sim::TileDomain;
+use crate::terrain::TileCoords;
 use crate::terrain::biome::Biome;
-use crate::terrain::tiles::TileCoords;
 use crate::world::{AttrMap, Planet, Tile};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -501,25 +501,30 @@ impl egui::Widget for ColorLegend {
 mod tests {
     use super::*;
     use crate::assets::load_planet_assets;
-    use crate::terrain::tiles::spawn_tiles;
+    use crate::terrain::tile_scenes;
     use crate::world::PlanetMap;
-    use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
+    use bevy::{asset::AssetPlugin, scene::ScenePlugin, state::app::StatesPlugin};
 
     struct MapTest;
 
     impl Plugin for MapTest {
         fn build(&self, app: &mut App) {
-            app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-                .init_asset::<ColorMaterial>()
-                .init_asset::<TextureAtlasLayout>()
-                .add_plugins(crate::draw::DrawPlugin)
-                .init_resource::<MapImage>()
-                .init_resource::<MapLayer>()
-                .init_resource::<WindowsOpenState>()
-                .init_resource::<Planet>()
-                .add_systems(Startup, setup)
-                .add_systems(Update, update_map_image)
-                .add_systems(PostUpdate, check_layer);
+            app.add_plugins((
+                MinimalPlugins,
+                AssetPlugin::default(),
+                StatesPlugin,
+                ScenePlugin,
+            ))
+            .init_asset::<ColorMaterial>()
+            .init_asset::<TextureAtlasLayout>()
+            .add_plugins(crate::draw::DrawPlugin)
+            .init_resource::<MapImage>()
+            .init_resource::<MapLayer>()
+            .init_resource::<WindowsOpenState>()
+            .init_resource::<Planet>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, update_map_image)
+            .add_systems(PostUpdate, check_layer);
             let mut assets = load_planet_assets();
             app.insert_resource(assets.world_mut().remove_resource::<AttrMap<Biome>>().unwrap())
                 .insert_resource(assets.world_mut().remove_resource::<AnimalAttrMap>().unwrap())
@@ -531,7 +536,8 @@ mod tests {
         world.resource_mut::<Planet>().size = (2, 2);
         let mut map = PlanetMap::from(geom::Array2d::new(2, 2, Tile::default()));
         map[Coords(0, 1)].biome = Biome::Grassland;
-        world.run_system_cached_with(spawn_tiles, map).unwrap();
+        let scenes = tile_scenes(map, world.resource::<Planet>());
+        world.spawn_scene_list(scenes).unwrap();
 
         let entities: BTreeMap<Coords, Entity> = {
             let mut tiles = world.query::<(Entity, &TileCoords)>();

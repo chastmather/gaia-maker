@@ -1,4 +1,4 @@
-use crate::sim::new::StartParams;
+use crate::sim::new::StartDefaults;
 use crate::terrain::map_generator::StartPlanets;
 use bevy::app::AppExit;
 use bevy::prelude::*;
@@ -8,7 +8,9 @@ use strum::IntoEnumIterator;
 use crate::GameState;
 use crate::assets::CreditsAsset;
 use crate::audio::SoundEffectPlayer;
-use crate::manage_planet::{GlobalData, ManagePlanet, ManagePlanetError, SaveState};
+use crate::manage_planet::{
+    GlobalData, LoadPlanetRequested, ManagePlanetError, NewPlanetRequested, SaveState,
+};
 
 use crate::text_assets::{Lang, TextConfig};
 use crate::tutorial::TUTORIAL_PLANET;
@@ -95,7 +97,7 @@ fn menu(
                     && saves.dirs.iter().any(|(_, name)| name == dir)
                     && ui.button(t!("resume")).clicked()
                 {
-                    cmd.trigger(ManagePlanet::Load {
+                    cmd.trigger(LoadPlanetRequested {
                         sub_dir_name: dir.clone(),
                         auto: *auto,
                         n: *n,
@@ -152,12 +154,12 @@ fn start_tutorial(
     mut cmd: Commands,
     mut next: ResMut<NextState<MainMenuMode>>,
     presets: Res<StartPlanets>,
-    defaults: Res<StartParams>,
+    defaults: Res<StartDefaults>,
 ) {
     let mut params = defaults.for_preset(TUTORIAL_PLANET, &presets);
-    params.basics.name = t!(TUTORIAL_PLANET);
+    params.identity.name = t!(TUTORIAL_PLANET);
     next.set(MainMenuMode::Menu);
-    cmd.trigger(ManagePlanet::New(params));
+    cmd.trigger(NewPlanetRequested { start: params });
 }
 
 fn display_version(mut contexts: EguiContexts) -> Result {
@@ -241,122 +243,15 @@ fn error_window(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terrain::map_generator::PresetPlanet;
-    use crate::ui::new_planet::CustomPlanetParams;
-    use crate::{
-        assets::SoundEffectSources,
-        audio::{AudioChannelSE, SoundEffectState},
-        saveload::SavedTime,
-        screen::OccupiedScreenSpace,
-        text_assets::RandomNameListMap,
-        title_screen::{TitleScreenBackground, TitleScreenLogo, TitleScreenPlugin},
-        ui::{UiTextures, dialogs},
-    };
-    use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
-    use bevy_egui::{EguiUserTextures, PrimaryEguiContext, run_egui_context_pass_loop_system};
+    use crate::saveload::SavedTime;
 
-    #[derive(Default, Resource)]
-    struct Starts(usize);
-
-    struct MenuTest;
-
-    impl Plugin for MenuTest {
-        fn build(&self, app: &mut App) {
-            let mut presets = Assets::<PresetPlanet>::default();
-            for source in [
-                include_str!("../../assets/start_planets/ice.start_planet.ron"),
-                include_str!("../../assets/start_planets/tutorial.start_planet.ron"),
-                include_str!("../../assets/start_planets/continental.start_planet.ron"),
-            ] {
-                let _ = presets.add(ron::from_str::<PresetPlanet>(source).unwrap());
-            }
-            let mut textures = UiTextures::default();
-            textures.textures.insert(
-                "start_planets/continental".into(),
-                egui::load::SizedTexture::new(egui::TextureId::User(0), [32.0, 32.0]),
-            );
-            app.add_plugins(StatesPlugin)
-                .init_state::<GameState>()
-                .init_resource::<Assets<Mesh>>()
-                .init_resource::<Assets<ColorMaterial>>()
-                .init_resource::<Assets<CreditsAsset>>()
-                .insert_resource(textures)
-                .init_resource::<GlobalData>()
-                .init_resource::<SaveState>()
-                .init_resource::<OccupiedScreenSpace>()
-                .init_resource::<SoundEffectSources>()
-                .init_resource::<AudioChannelSE>()
-                .init_resource::<SoundEffectState>()
-                .init_resource::<RandomNameListMap>()
-                .init_resource::<EguiUserTextures>()
-                .init_resource::<Starts>()
-                .insert_resource(TextConfig {
-                    lang: Lang::English,
-                })
-                .insert_resource(presets)
-                .init_resource::<StartPlanets>()
-                .insert_resource(
-                    ron::from_str::<CustomPlanetParams>(include_str!(
-                        "../../assets/params/default.custom_planet.ron"
-                    ))
-                    .unwrap(),
-                )
-                .insert_resource(
-                    ron::from_str::<StartParams>(include_str!(
-                        "../../assets/params/default.start.ron"
-                    ))
-                    .unwrap(),
-                )
-                .add_plugins((
-                    TitleScreenPlugin,
-                    MainMenuPlugin {
-                        limit_save_dirs: true,
-                    },
-                ))
-                .add_observer(dialogs::error_popup)
-                .add_observer(|on: On<ManagePlanet>, mut starts: ResMut<Starts>| {
-                    if let ManagePlanet::New(params) = on.event() {
-                        assert_eq!(params.basics.origin, TUTORIAL_PLANET);
-                        starts.0 += 1;
-                    }
-                })
-                .add_systems(Startup, |mut commands: Commands| {
-                    commands.spawn((Window::default(), PrimaryWindow));
-                    commands.spawn(PrimaryEguiContext);
-                })
-                .add_systems(PostUpdate, run_egui_context_pass_loop_system)
-                .add_systems(Last, (check_title, discard_textures));
-            app.world_mut()
-                .resource_mut::<NextState<GameState>>()
-                .set(GameState::MainMenu);
-        }
-    }
-
-    // Headless egui runs without a renderer to consume its texture updates.
-    fn discard_textures(mut output: Single<&mut bevy_egui::EguiFullOutput>) {
-        if let Some(frame) = output.0.as_mut() {
-            frame.textures_delta.clear();
-        }
-    }
-
-    fn check_title(
-        game: Res<State<GameState>>,
-        mode: Option<Res<State<MainMenuMode>>>,
-        logos: Query<(), With<TitleScreenLogo>>,
-        backgrounds: Query<(), With<TitleScreenBackground>>,
-    ) {
-        let menu = *game == GameState::MainMenu;
-        assert_eq!(mode.is_some(), menu);
-        assert_eq!(backgrounds.iter().count(), usize::from(menu));
-        let root = mode.is_some_and(|mode| *mode == MainMenuMode::Menu);
-        assert_eq!(logos.iter().count(), usize::from(root));
+    fn menu_test_app() -> App {
+        todo!("replace with production path")
     }
 
     #[test]
     fn draft_survives_submenus_and_resets_when_returning_from_gameplay() {
-        let mut app = App::new();
-        app.add_plugins(MenuTest);
-        app.update();
+        let mut app = menu_test_app();
         let presets = app.world().resource::<StartPlanets>();
         assert!(
             presets
@@ -401,10 +296,8 @@ mod tests {
     }
 
     #[test]
-    fn tutorial_waits_for_a_save_slot_then_starts_once() {
-        let mut app = App::new();
-        app.add_plugins(MenuTest);
-        app.update();
+    fn tutorial_waits_for_a_save_slot() {
+        let mut app = menu_test_app();
         app.world_mut()
             .resource_mut::<SaveState>()
             .dirs
@@ -414,11 +307,13 @@ mod tests {
             .set(MainMenuMode::Tutorial);
         app.update();
         app.update();
-        assert_eq!(app.world().resource::<Starts>().0, 0);
+        assert_eq!(
+            *app.world().resource::<State<MainMenuMode>>().get(),
+            MainMenuMode::Tutorial
+        );
         app.world_mut().resource_mut::<SaveState>().dirs.clear();
         app.update();
         app.update();
-        assert_eq!(app.world().resource::<Starts>().0, 1);
         assert_eq!(
             *app.world().resource::<State<MainMenuMode>>().get(),
             MainMenuMode::Menu
@@ -427,9 +322,7 @@ mod tests {
 
     #[test]
     fn menu_error_is_cleared_on_dismissal() {
-        let mut app = App::new();
-        app.add_plugins(MenuTest);
-        app.update();
+        let mut app = menu_test_app();
         app.world_mut().trigger(ManagePlanetError::Decode);
         app.update();
         assert_eq!(

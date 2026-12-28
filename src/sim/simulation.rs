@@ -10,12 +10,14 @@ use crate::events::tile::troop::TileTroop;
 use crate::events::tile::vehicle::Vehicle;
 use crate::events::tile::war::TileWar;
 use crate::reporting::stat::{HistoryParams, PlanetStats};
-use crate::sim::new::StartParams;
+use crate::sim::new::StartDefaults;
 use crate::sim::resources::{ResourceParams, Resources};
 use crate::terrain::biome::{Biome, Forestation};
 use crate::world::{AttrMap, Planet};
+use bevy::asset::AssetPlugin;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
+use bevy::scene::ScenePlugin;
 
 /// One complete planet cycle, shared by gameplay and pre-game warm-up.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
@@ -163,7 +165,7 @@ fn begin_cycle(mut planet: ResMut<Planet>, mut res: ResMut<Resources>) {
 
 /// Create an isolated simulation with the calling world's loaded tuning.
 pub fn simulation_app(
-    start: Res<StartParams>,
+    start: Res<StartDefaults>,
     atmo: Res<AtmoParams>,
     heat: Res<HeatTransferParams>,
     water: Res<WaterParams>,
@@ -177,7 +179,7 @@ pub fn simulation_app(
     history: Res<HistoryParams>,
 ) -> App {
     let mut app = App::new();
-    app.add_plugins(SimulationPlugin)
+    app.add_plugins((SimulationPlugin, AssetPlugin::default(), ScenePlugin))
         .insert_resource(start.clone())
         .insert_resource(atmo.clone())
         .insert_resource(heat.clone())

@@ -1,5 +1,5 @@
 (
-    basics: (
+    identity: (
         radius: 6300000,
         solar_constant: 1400,
         geothermal_power: 3.0e+13,

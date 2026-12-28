@@ -1,4 +1,4 @@
-use crate::sim::sim::Sim;
+use crate::sim::Sim;
 use crate::support::misc::SymmetricalLinearDist;
 use crate::terrain::biome::Biome;
 use crate::world::Tile;

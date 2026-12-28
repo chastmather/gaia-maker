@@ -1,8 +1,8 @@
 use crate::buildings::structure::BuildingEffect;
 use crate::civilization::civ::{CivHistory, Civs, Settlement};
 use crate::sim::params::{ByAge, ByEnergySource, PLCurve};
-use crate::sim::sim::{CycleCache, SettlementCongestion, Sim, TileDomain, TileEnergy};
-use crate::terrain::tiles::TileNeighbors;
+use crate::sim::{CycleCache, SettlementCongestion, Sim, TileDomain, TileEnergy};
+use crate::terrain::TileNeighbors;
 use crate::world::{Planet, Tile};
 use bevy::prelude::*;
 use bevy::prelude::{Res, ResMut};
@@ -109,10 +109,10 @@ pub(crate) fn update_civ_energy(
     }
     cache.energy_wind_solar = params
         .table_solar_constant_wind_solar
-        .sample(planet.basics.solar_constant)
+        .sample(planet.identity.solar_constant)
         * sim.tile_area;
     let geothermal =
-        planet.basics.geothermal_power * params.available_geothermal_ratio * 86400.0 * 1.0e-9
+        planet.identity.geothermal_power * params.available_geothermal_ratio * 86400.0 * 1.0e-9
             / sim.n_tiles as f32;
     for (entity, tile, domain, effect, mut energy) in &mut tiles {
         energy.hydro_geothermal = params.table_rainfall_hydro.sample(tile.rainfall) * sim.tile_area;

@@ -129,7 +129,7 @@ pub fn run() {
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
         .init_resource::<world::Planet>()
-        .init_resource::<sim::sim::CycleCache>()
+        .init_resource::<sim::CycleCache>()
         .add_plugins(draw::TilePickingPlugin)
         .add_plugins(action::ActionPlugin)
         .add_plugins(sim::simulation::SimulationPlugin)

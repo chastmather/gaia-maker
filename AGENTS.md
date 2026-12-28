@@ -132,6 +132,9 @@ examples/             # Benchmark fixture generator
   around APIs already provided by Bevy.
 - **Error Handling**: `anyhow` for fallible platform/persistence work, logging and game
   messages for recoverable errors; existing invariant checks use `expect`/`unwrap`.
+- **Save Format**: Preserving existing saves is not a priority. The save format is
+  pre-alpha and may change without migration; do not make refactor decisions around
+  backward compatibility with old saves.
 - **Testing**: Exercise generated worlds, resource availability, stage effects and game
   lifecycle behavior. Keep headless tests free of user save-directory writes.
 - **Git / Commits**: Preserve existing user edits. No repository commit-message policy

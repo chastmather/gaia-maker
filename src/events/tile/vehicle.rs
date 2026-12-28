@@ -1,9 +1,9 @@
 use crate::civilization::civ::{Age, CivHistory, CivParams, Civs, Population, Settlement};
 use crate::climate::atmosphere::GasKind;
 use crate::ecology::animal::{Animal, AnimalAttrMap, AnimalId, AnimalParams};
-use crate::sim::sim::{SettlementCongestion, Sim};
+use crate::sim::{SettlementCongestion, Sim};
+use crate::terrain::TileNeighbors;
 use crate::terrain::biome::Biome;
-use crate::terrain::tiles::TileNeighbors;
 use crate::world::{Planet, Tile};
 use bevy::prelude::ChildOf;
 use bevy::prelude::*;
