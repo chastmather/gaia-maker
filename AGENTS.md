@@ -93,8 +93,7 @@ Run commands from the repository root:
 - Format: `cargo fmt --all`.
 - Lint: `cargo clippy -- -D warnings`.
 
-Use `--offline` on Cargo commands when all dependencies are cached. Linux CI
-installs `libasound2-dev` and `libudev-dev`. Cargo can use a shared target directory
+Use `--offline` on Cargo commands when all dependencies are cached. Cargo can use a shared target directory
 outside this checkout; sandbox permissions may be needed for build commands.
 
 ## Project Structure
@@ -119,7 +118,6 @@ benches/              # Criterion benchmark, shared loaders and committed planet
 crates/tile-geom/     # Vendored grid geometry (MIT); see its README for local changes
 examples/             # Benchmark fixture generator
 .cargo/config.toml    # Default asset root for Cargo launches
-.github/workflows/    # Compilation, tests, formatting and Clippy checks
 ```
 
 ## Tech Stack
@@ -287,8 +285,10 @@ execute sequentially.
   archive loading with the Debian installed asset path.
 - The title screen uses text and a solid background. Distribution-only non-free
   assets are separate from this checkout; observe the README licensing terms.
-- CI runs `cargo check`, `cargo test`, `cargo fmt --all -- --check`, and
-  `cargo clippy -- -D warnings`.
+- There is no remote CI workflow. Run `cargo check`, `cargo test`,
+  `cargo fmt --all -- --check`, and `cargo clippy -- -D warnings` locally before
+  merging. The previous Linux workflow was removed because development is
+  macOS-only and its inherited `apt-get upgrade` step failed on runners.
 - Benchmark fixtures use `planet::save`'s legacy planet record, including `Resources`.
   Preserve that wire layout when splitting runtime resources. Regenerate
   `benches/fixtures` when planet generation or start-planet assets change.
