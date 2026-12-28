@@ -305,9 +305,11 @@ uses `DespawnOnExit::<GameState>(GameState::InGame)` (e.g. `TileCursor` in
 ## How to review
 
 Treat `refactor` as the integration branch. Keep local `refactor` tracking
-`origin/refactor`; do not commit directly to it. Work happens on one topic
-branch created from `origin/refactor`, pushed as the same branch, with a PR into
-`refactor`. Do not create a separate review copy branch or temporary diff files.
+`origin/refactor`; do not commit directly to it. Group related changes into one
+topic branch created from `origin/refactor`, pushed as the same branch, with one
+PR into `refactor`. Add follow-up commits to the current topic branch/PR; create
+a new branch and PR only for a separate logical change. Do not create a separate
+review copy branch or temporary diff files.
 
 Review through the GitHub PR diff (`Files changed` or commit-by-commit under
 `Commits`) and use Zed for viewing and editing files. For local inspection,
