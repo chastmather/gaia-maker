@@ -7,5 +7,14 @@
       "RUSTFLAGS": "-Awarnings"
     },
     "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "git: merge current PR into refactor",
+    "command": "bash",
+    "args": [
+      "-lc",
+      "set -euo pipefail\nbranch=$(git symbolic-ref --short HEAD)\nif [ \"$branch\" = refactor ] || [ \"$branch\" = main ]; then\n  echo \"Refusing to merge $branch\"\n  exit 1\nfi\nif ! git diff --quiet || ! git diff --cached --quiet; then\n  echo \"Working tree is not clean\"\n  exit 1\nfi\ngh pr merge \"$branch\" --merge --delete-branch\ngit fetch origin\ngit switch refactor\ngit pull --ff-only\ngit branch -d \"$branch\"\n"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT"
   }
 ]

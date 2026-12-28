@@ -8,7 +8,7 @@ platform implementations share the game and simulation code.
 
 - Before adding any tests, you MUST describe the behavior that it intends to pin so that the project does not accumulate tests that pin implementations rather than behaviors.
 
-- Tests MUST be implemented via cfg-gated additions to the relevant plugin. As rule, a test should simply load the relevant plugins and then run a series of systems, NOT be functions that exercise basic data handling.
+- Tests MUST be implemented via cfg-gated additions to the relevant plugin. A "test plugin" means one centralized plugin for testing, and tests of individual plugins should generally be one function that loads the plugin once and then does the necessary worlds/updates — NOT functions that exercise basic data handling.
 
 - A function must be either a Bevy system or a plain function; do not mix system parameters with regular function parameters. System parameters (`Res`, `ResMut`, `Query`, `Commands`, `On`, `Single`, `Local`, `SystemParam` structs, and similar ECS access types) belong only to systems, and systems should take only system parameters. Plain functions take only ordinary values and references. Decide which kind a function is and follow that pattern consistently: if shared logic is needed, extract values in the system and pass ordinary values to the plain function instead of passing ECS parameters through.
 
