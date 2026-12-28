@@ -11,19 +11,20 @@ use crate::climate::atmosphere::{Atmosphere, Offgassing};
 use crate::climate::heat_transfer::{Albedo, ClimateState, CloudCover};
 use crate::climate::water::{Water, WaterState};
 use crate::reporting::report::Reports;
-use crate::sim::sim::{SettlementCongestion, TileDomain, TileEnergy};
+use crate::sim::{SettlementCongestion, TileDomain, TileEnergy};
 use crate::terrain::biome::Biome;
 
 pub const KELVIN_CELSIUS: f32 = 273.15;
 
 pub(crate) const CONTROL_DEFAULT: i32 = 100;
 
-/// Defaults from `assets/params/default.start.ron`.
+/// Immutable planet identity and physical constants persisted with `Planet`.
 ///
-/// Start presets in `assets/start_planets/*.start_planet.ron` override `radius`,
-/// `solar_constant`, and optionally `geothermal_power` when sampled.
-#[derive(Resource, FromWorld, Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Basics {
+/// Defaults come from `assets/params/default.start.ron`; start presets in
+/// `assets/start_planets/*.start_planet.ron` override `radius`, `solar_constant`,
+/// and optionally `geothermal_power` when sampled.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct PlanetIdentity {
     /// Planet name
     #[serde(default)]
     pub name: String,
@@ -172,7 +173,7 @@ pub enum BuildingControlValue {
 pub struct Planet {
     pub cycles: u64,
     pub size: (usize, usize),
-    pub basics: Basics,
+    pub identity: PlanetIdentity,
     pub(crate) atmo: Atmosphere,
     pub water: Water,
     pub space_buildings: HashMap<SpaceBuilding, SpaceBuildingState>,

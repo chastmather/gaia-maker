@@ -1,22 +1,20 @@
-use crate::buildings::structure::SpaceBuilding;
-use crate::civilization::civ::Civs;
-use crate::climate::atmosphere::{AtmoParams, Atmosphere, GasKind};
-use crate::climate::water::{Water, WaterParams};
-use crate::reporting::stat::PlanetStats;
-use crate::sim::params::HeightCurve;
-use crate::sim::resources::Resources;
-use crate::sim::sim::{CycleCache, Sim};
-use crate::sim::simulation::PlanetSimulation;
-use crate::support::misc::SymmetricalLinearDist;
-use crate::terrain::initial_conditions::InitialCondition;
-use crate::terrain::map_generator::PresetPlanet;
-use crate::terrain::tiles::{TileCoords, spawn_tiles};
-use crate::world::{Basics, Planet, PlanetMap, Tile};
-use bevy::platform::collections::HashMap;
-use bevy::prelude::App;
-use bevy::prelude::*;
-use geom::Array2d;
-use geom::Coords;
+use crate::{
+    buildings::structure::SpaceBuilding, civilization::civ::Civs, climate::{
+        atmosphere::{AtmoParams, Atmosphere, GasKind},
+        water::{Water, WaterParams},
+    }, reporting::stat::PlanetStats, sim::{CycleCache, Sim, params::HeightCurve, resources::Resources, simulation::PlanetSimulation}, support::misc::SymmetricalLinearDist, terrain::{
+        TileCoords,
+        initial_conditions::InitialCondition,
+        map_generator::PresetPlanet,
+        tile_scenes,
+    }, world::{Planet, PlanetIdentity, PlanetMap, Tile},
+};
+
+use bevy::{
+    platform::collections::HashMap,
+    prelude::{App, *},
+};
+use geom::{Array2d, Coords};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
@@ -28,26 +26,47 @@ use serde::{Deserialize, Serialize};
 ///
 /// `atmo` matches the f64 atmosphere-mass calculation; the start-planet ranges
 /// that override it are f32 (`StartPlanet`) and are widened when sampled.
-#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource, Asset, TypePath)]
+#[derive(Clone, Debug, Deserialize, Asset, TypePath)]
 pub struct StartParams {
-    pub basics: Basics,
+    pub identity: PlanetIdentity,
+    #[serde(flatten)]
+    pub geometry: PlanetGeometrySeed,
+    #[serde(flatten)]
+    pub initial: PlanetInitialState,
+    #[serde(flatten)]
+    pub warmup: PlanetWarmup,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlanetGeometrySeed {
     pub size: (usize, usize),
     pub difference_in_elevation: f32,
-    pub material: f32,
-    /// Gas amounts [atm]. Presets provide f32 ranges; see the type-level note.
-    pub atmo: HashMap<GasKind, f64>,
-    pub water_volume: f32,
-    pub space_buildings: HashMap<SpaceBuilding, usize>,
-    pub cycles_before_start: usize,
-    pub initial_conditions: Vec<InitialCondition>,
     pub height_table: HeightCurve,
     pub target_sea_level: Option<f32>,
     pub target_sea_area: Option<f32>,
     #[serde(default)]
     pub height_map: Vec<f32>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlanetInitialState {
+    pub material: f32,
+    /// Gas amounts [atm]. Presets provide f32 ranges; see the type-level note.
+    pub atmo: HashMap<GasKind, f64>,
+    pub water_volume: f32,
+    pub space_buildings: HashMap<SpaceBuilding, usize>,
     #[serde(default, with = "serde_with::rust::unwrap_or_skip")]
     pub initial_buried_carbon: Option<InitialBuriedCarbon>,
 }
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlanetWarmup {
+    pub cycles_before_start: usize,
+    pub initial_conditions: Vec<InitialCondition>,
+}
+
+#[derive(Resource, Clone, Debug, derive_more::Deref)]
+pub struct StartDefaults(pub StartParams);
 
 /// Buried carbon placement from `initial_buried_carbon` in
 /// `assets/start_planets/*.start_planet.ron`.
@@ -63,23 +82,33 @@ impl Planet {
     /// Generate and warm up a planet in a fresh app from [simulation_app].
     pub fn new(start: StartParams, mut app: App) -> (Planet, PlanetMap<Tile>, Resources, Civs) {
         let world = app.world_mut();
-        let default_radius = world.resource::<StartParams>().basics.radius;
+        let default_radius = world.resource::<StartDefaults>().0.identity.radius;
         let resources = Resources::new(&start);
         let StartParams {
-            basics,
+            identity,
+            geometry,
+            initial,
+            warmup,
+        } = start;
+        let PlanetGeometrySeed {
             size,
             difference_in_elevation,
-            atmo,
-            water_volume,
-            space_buildings,
-            cycles_before_start,
-            initial_conditions,
             height_table,
             target_sea_level,
             target_sea_area,
+            ..
+        } = geometry;
+        let PlanetInitialState {
+            atmo,
+            water_volume,
+            space_buildings,
             initial_buried_carbon,
             ..
-        } = start;
+        } = initial;
+        let PlanetWarmup {
+            cycles_before_start,
+            initial_conditions,
+        } = warmup;
         let mut map: PlanetMap<Tile> = Array2d::new(size.0, size.1, Tile::default()).into();
 
         let height_map =
@@ -91,7 +120,7 @@ impl Planet {
 
         let mut planet = Planet {
             size,
-            basics,
+            identity,
             atmo: Atmosphere::new(&atmo, world.resource::<AtmoParams>().mol_per_atm),
             water: Water::new(water_volume),
             cycles: 0,
@@ -149,7 +178,8 @@ impl Planet {
         world.insert_resource(sim);
         world.insert_resource(CycleCache::default());
         world.insert_resource(resources);
-        world.run_system_cached_with(spawn_tiles, map).unwrap();
+        let scenes = tile_scenes(map, world.resource::<Planet>());
+        world.spawn_scene_list(scenes).unwrap();
         world.run_schedule(PlanetSimulation);
         for initial_condition in &initial_conditions {
             world
@@ -231,7 +261,15 @@ fn locate_initial_buried_carbon(
 }
 
 pub(crate) fn assets(app: &mut App) {
-    crate::assets::ron_resource::<StartParams>(app, "params/default.start.ron");
+    let handle = crate::assets::ron_asset::<StartParams>(app, "params/default.start.ron");
+    app.add_systems(
+        OnExit(crate::GameState::AssetLoading),
+        move |assets: Res<Assets<StartParams>>, mut commands: Commands| {
+            commands.insert_resource(StartDefaults(
+                assets.get(&handle).expect("params/default.start.ron").clone(),
+            ));
+        },
+    );
 }
 
 pub fn start_planet_to_start_params(
@@ -251,7 +289,7 @@ impl StartParams {
             .find(|start_planet| start_planet.id == id)
             .unwrap();
 
-        let mut atmo = self.atmo.clone();
+        let mut atmo = self.initial.atmo.clone();
 
         if let Some(range) = start_planet.nitrogen {
             *atmo.get_mut(&GasKind::Nitrogen).unwrap() =
@@ -271,7 +309,7 @@ impl StartParams {
         }
 
         StartParams {
-            basics: Basics {
+            identity: PlanetIdentity {
                 name: "".into(),
                 origin: id.into(),
                 radius: floor(
@@ -287,19 +325,28 @@ impl StartParams {
                     .map(|geothermal_power| {
                         rng.sample(SymmetricalLinearDist::from(geothermal_power))
                     })
-                    .unwrap_or(self.basics.geothermal_power),
+                    .unwrap_or(self.identity.geothermal_power),
             },
-            difference_in_elevation: rng
-                .sample(SymmetricalLinearDist::from(start_planet.elevation)),
-            water_volume: rng.sample(SymmetricalLinearDist::from(start_planet.water_volume)),
-            atmo,
-            initial_conditions: start_planet.initial_conditions.clone(),
-            height_table: start_planet.height_table.clone(),
-            target_sea_level: start_planet.target_sea_level,
-            target_sea_area: start_planet.target_sea_area,
-            height_map: start_planet.height_map.clone(),
-            initial_buried_carbon: start_planet.initial_buried_carbon.clone(),
-            ..self.clone()
+            geometry: PlanetGeometrySeed {
+                size: self.geometry.size,
+                difference_in_elevation: rng
+                    .sample(SymmetricalLinearDist::from(start_planet.elevation)),
+                height_table: start_planet.height_table.clone(),
+                target_sea_level: start_planet.target_sea_level,
+                target_sea_area: start_planet.target_sea_area,
+                height_map: start_planet.height_map.clone(),
+            },
+            initial: PlanetInitialState {
+                material: self.initial.material,
+                atmo,
+                water_volume: rng.sample(SymmetricalLinearDist::from(start_planet.water_volume)),
+                space_buildings: self.initial.space_buildings.clone(),
+                initial_buried_carbon: start_planet.initial_buried_carbon,
+            },
+            warmup: PlanetWarmup {
+                cycles_before_start: self.warmup.cycles_before_start,
+                initial_conditions: start_planet.initial_conditions.clone(),
+            },
         }
     }
 }

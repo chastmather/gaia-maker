@@ -1,5 +1,3 @@
-use std::sync::OnceLock;
-
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -80,50 +78,5 @@ impl Config {
         };
         crate::text_assets::set_lang(conf.text.lang);
         conf
-    }
-}
-
-static LOADED_CONFIG: OnceLock<Config> = OnceLock::new();
-
-pub fn loaded_config() -> &'static Config {
-    LOADED_CONFIG.get_or_init(Config::load)
-}
-
-impl FromWorld for TextConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config().text.clone()
-    }
-}
-
-impl FromWorld for AudioConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config().audio.clone()
-    }
-}
-
-impl FromWorld for ScreenConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config().screen.clone()
-    }
-}
-
-impl FromWorld for UiConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config().ui.clone()
-    }
-}
-
-impl FromWorld for ManageConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config().manage.clone()
-    }
-}
-
-impl FromWorld for WindowConfig {
-    fn from_world(_: &mut World) -> Self {
-        loaded_config()
-            .window
-            .clone()
-            .unwrap_or_else(|| crate::platform::PreferredWindowResolution::default().into())
     }
 }

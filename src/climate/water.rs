@@ -1,10 +1,10 @@
 use crate::buildings::structure::BuildingEffect;
 use crate::reporting::stat::PlanetStats;
+use crate::sim::Sim;
 use crate::sim::params::PLCurve;
-use crate::sim::sim::Sim;
 use crate::support::{misc::bisection, serde_with_types::CelsiusCurve};
 use crate::terrain::biome::Biome;
-use crate::terrain::tiles::TileNeighbors;
+use crate::terrain::TileNeighbors;
 use crate::world::{AttrMap, KELVIN_CELSIUS, Planet, PlanetMap, Tile};
 use bevy::ecs::world::FromWorld;
 use bevy::prelude::*;

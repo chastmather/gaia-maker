@@ -1,7 +1,7 @@
 use crate::assets::PlanetFolders;
 use crate::civilization::civ::Civs;
 use crate::sim::params::{ByAge, ByAnimalSize, Probability};
-use crate::sim::sim::{CycleCache, Sim};
+use crate::sim::{CycleCache, Sim};
 use crate::support::serde_with_types::{Celsius, Percent};
 use crate::terrain::biome::Biome;
 use crate::world::{Attributes, CONTROL_DEFAULT, Planet, Rng};

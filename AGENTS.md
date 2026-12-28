@@ -26,6 +26,15 @@ How you loop over a query affects both CPU cache performance and multi-threading
 
 - Prefer the plain declarative over speech-polarized constructions that edited prose rarely uses, such as 'what X does is Y' and 'Y is what X does' (wh- and inverted pseudoclefts); they are at home in speech and rare in written replies.
 
+## Review Workflow
+
+- Treat `refactor` as the integration branch. Keep the local `refactor` branch tracking `origin/refactor`; do not commit directly to it. To align a stale local base, run `git fetch origin` and `git branch -f refactor origin/refactor` only when the work is already preserved on a topic branch.
+- Do work on one topic branch created from `origin/refactor`. Commit on that branch, push the same branch, and open the PR from it into `refactor`. Do not create a separate review copy branch or duplicate commits.
+- Review through the GitHub PR diff (`Files changed` or commit-by-commit under `Commits`). Leave inline comments or a Comment review there. Do not generate temporary diff files or check out another branch for review.
+- For local inspection, compare branches by name after aligning `refactor`, for example `git diff refactor...<topic-branch>`. Use Zed for viewing and editing files while the PR page carries the review discussion.
+- This is a solo repository, so GitHub will not allow approving your own PR when the agent commits with your credentials. A Comment review followed by merge is the approval step; do not enable required PR approvals on `refactor`.
+- After approval, merge with `gh pr merge <number> --merge --delete-branch`, switch to `refactor`, run `git pull --ff-only`, and delete the local topic branch.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
@@ -84,8 +93,7 @@ Run commands from the repository root:
 - Format: `cargo fmt --all`.
 - Lint: `cargo clippy -- -D warnings`.
 
-Use `--offline` on Cargo commands when all dependencies are cached. Linux CI
-installs `libasound2-dev` and `libudev-dev`. Cargo can use a shared target directory
+Use `--offline` on Cargo commands when all dependencies are cached. Cargo can use a shared target directory
 outside this checkout; sandbox permissions may be needed for build commands.
 
 ## Project Structure
@@ -110,7 +118,6 @@ benches/              # Criterion benchmark, shared loaders and committed planet
 crates/tile-geom/     # Vendored grid geometry (MIT); see its README for local changes
 examples/             # Benchmark fixture generator
 .cargo/config.toml    # Default asset root for Cargo launches
-.github/workflows/    # Compilation, tests, formatting and Clippy checks
 ```
 
 ## Tech Stack
@@ -132,6 +139,9 @@ examples/             # Benchmark fixture generator
   around APIs already provided by Bevy.
 - **Error Handling**: `anyhow` for fallible platform/persistence work, logging and game
   messages for recoverable errors; existing invariant checks use `expect`/`unwrap`.
+- **Save Format**: Preserving existing saves is not a priority. The save format is
+  pre-alpha and may change without migration; do not make refactor decisions around
+  backward compatibility with old saves.
 - **Testing**: Exercise generated worlds, resource availability, stage effects and game
   lifecycle behavior. Keep headless tests free of user save-directory writes.
 - **Git / Commits**: Preserve existing user edits. No repository commit-message policy
@@ -275,8 +285,10 @@ execute sequentially.
   archive loading with the Debian installed asset path.
 - The title screen uses text and a solid background. Distribution-only non-free
   assets are separate from this checkout; observe the README licensing terms.
-- CI runs `cargo check`, `cargo test`, `cargo fmt --all -- --check`, and
-  `cargo clippy -- -D warnings`.
+- There is no remote CI workflow. Run `cargo check`, `cargo test`,
+  `cargo fmt --all -- --check`, and `cargo clippy -- -D warnings` locally before
+  merging. The previous Linux workflow was removed because development is
+  macOS-only and its inherited `apt-get upgrade` step failed on runners.
 - Benchmark fixtures use `planet::save`'s legacy planet record, including `Resources`.
   Preserve that wire layout when splitting runtime resources. Regenerate
   `benches/fixtures` when planet generation or start-planet assets change.

@@ -1,13 +1,12 @@
-use crate::civilization::civ::Settlement;
-use crate::climate::atmosphere::{GasKind, Offgassing};
-use crate::events::{TileEquivalent, TileEventState};
-use crate::sim::new::StartParams;
-use crate::sim::sim::Sim;
-use crate::terrain::biome::Biome;
-use crate::terrain::tiles::TileNeighbors;
-use crate::world::{Animals, Planet, Tile};
-use bevy::prelude::*;
-use bevy::{ecs::world::FilteredEntityRef, math::FloatPow};
+use crate::{
+    civilization::civ::Settlement,
+    climate::atmosphere::{GasKind, Offgassing},
+    events::{TileEquivalent, TileEventState},
+    sim::{Sim, new::StartDefaults},
+    terrain::{TileNeighbors, biome::Biome},
+    world::{Animals, Planet, Tile},
+};
+use bevy::{ecs::world::FilteredEntityRef, math::FloatPow, prelude::*};
 use derive_more::From;
 use rand::RngExt;
 use rand::seq::IteratorRandom;
@@ -79,16 +78,17 @@ pub(crate) fn observe_eruption_effect(
 pub fn insert_random_eruption(
     planet: Res<Planet>,
     mut sim: ResMut<Sim>,
-    default_start_params: Res<StartParams>,
+    default_start_params: Res<StartDefaults>,
     tiles: Query<FilteredEntityRef, With<Tile>>,
     mut commands: Commands,
 ) {
+    let default_geothermal_power = default_start_params.identity.geothermal_power;
     if sim
         .rng
-        .random_bool(planet.eruption_probability(&default_start_params))
+        .random_bool(planet.eruption_probability(default_geothermal_power))
         && let Some(tile) = tiles.iter().choose(&mut sim.rng)
     {
-        let state = sim.volcanic_eruption_tile_event(&planet, &default_start_params, false);
+        let state = sim.volcanic_eruption_tile_event(&planet, default_geothermal_power, false);
         commands.entity(tile.id()).insert(state);
     }
 }
@@ -258,7 +258,7 @@ impl Sim {
     pub fn volcanic_eruption_tile_event(
         &mut self,
         planet: &Planet,
-        default_start_params: &StartParams,
+        default_geothermal_power: f32,
         artificial: bool,
     ) -> Eruption {
         let power_range = if artificial {
@@ -267,7 +267,7 @@ impl Sim {
             ERUPTION_PARAMS.power
         };
         let sampled_power = self.rng.random_range(power_range.0..power_range.1);
-        let power = Power(planet.scaled_geothermal_power(sampled_power, default_start_params));
+        let power = Power(planet.scaled_geothermal_power(sampled_power, default_geothermal_power));
         let (cycle_start, cycle_end) = ERUPTION_PARAMS.cycles;
         let remaining_cycles = self.rng.random_range(cycle_start..cycle_end);
 
@@ -280,20 +280,16 @@ impl Sim {
 }
 
 impl Planet {
-    fn relative_geothermal_power(&self, default_start_params: &StartParams) -> f32 {
-        self.basics.geothermal_power / default_start_params.basics.geothermal_power
+    fn relative_geothermal_power(&self, default_geothermal_power: f32) -> f32 {
+        self.identity.geothermal_power / default_geothermal_power
     }
 
-    fn scaled_geothermal_power(
-        &self,
-        sampled_power: f32,
-        default_start_params: &StartParams,
-    ) -> f32 {
-        sampled_power * self.relative_geothermal_power(default_start_params)
+    fn scaled_geothermal_power(&self, sampled_power: f32, default_geothermal_power: f32) -> f32 {
+        sampled_power * self.relative_geothermal_power(default_geothermal_power)
     }
 
-    fn eruption_probability(&self, default_start_params: &StartParams) -> f64 {
-        let relative_power = self.relative_geothermal_power(default_start_params);
+    fn eruption_probability(&self, default_geothermal_power: f32) -> f64 {
+        let relative_power = self.relative_geothermal_power(default_geothermal_power);
         ((relative_power.log10() as f64 + 1.0) * ERUPTION_PARAMS.probability).clamp(0.0, 1.0)
     }
 }

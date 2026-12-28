@@ -1,8 +1,8 @@
 use crate::climate::atmosphere::GasKind;
-use crate::manage_planet::ManagePlanet;
-use crate::sim::new::StartParams;
+use crate::manage_planet::NewPlanetRequested;
+use crate::sim::new::StartDefaults;
 use crate::terrain::map_generator::{PlanetHabitability, PresetPlanet, StartPlanets};
-use crate::world::Basics;
+use crate::world::PlanetIdentity;
 use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
@@ -84,7 +84,7 @@ pub(super) fn new_planet(
     mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
     start_planets: Res<StartPlanets>,
-    defaults: Res<StartParams>,
+    defaults: Res<StartDefaults>,
     custom: Res<CustomPlanetParams>,
     mut draft: ResMut<NewPlanetState>,
     mut next: ResMut<NextState<MainMenuMode>>,
@@ -231,29 +231,31 @@ pub(super) fn new_planet(
     let mut start_params = match &draft.planet {
         NewPlanetKind::Id(id) => defaults.for_preset(id, start_planets.as_slice()),
         NewPlanetKind::Custom => {
-            let mut params = defaults.clone();
-            params.basics = Basics {
+            let mut params = defaults.0.clone();
+            params.identity = PlanetIdentity {
                 solar_constant: draft.solar_constant,
                 origin: "custom".into(),
-                ..params.basics
+                ..params.identity
             };
-            params.atmo.insert(
+            params.initial.atmo.insert(
                 GasKind::Nitrogen,
                 (custom.nitrogen.max * draft.nitrogen) as f64 / 100.0,
             );
-            params.atmo.insert(
+            params.initial.atmo.insert(
                 GasKind::CarbonDioxide,
                 (custom.carbon_dioxide.max * draft.carbon_dioxide) as f64 / 100.0,
             );
-            params.difference_in_elevation = draft.difference_in_elevation;
-            params.water_volume = custom.water_volume.max * draft.water / 100.0;
+            params.geometry.difference_in_elevation = draft.difference_in_elevation;
+            params.initial.water_volume = custom.water_volume.max * draft.water / 100.0;
             params
         }
     };
 
-    start_params.basics.name = draft.name.clone();
+    start_params.identity.name = draft.name.clone();
 
-    cmd.trigger(ManagePlanet::New(start_params));
+    cmd.trigger(NewPlanetRequested {
+        start: start_params,
+    });
     Ok(())
 }
 

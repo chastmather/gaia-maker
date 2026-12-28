@@ -36,7 +36,7 @@ pub struct Resources {
 impl Resources {
     pub fn new(start_params: &StartParams) -> Self {
         Self {
-            material: start_params.material,
+            material: start_params.initial.material,
             ..Default::default()
         }
     }

@@ -147,7 +147,7 @@ fn planet_stat(
         ui.label(t!("planet-name")).on_hover_text(&hover_text);
         ui.horizontal(|ui| {
             ui.set_max_width(180.0);
-            ui.add(egui::Label::new(&planet.basics.name).truncate())
+            ui.add(egui::Label::new(&planet.identity.name).truncate())
                 .on_hover_text(&hover_text);
         });
         ui.end_row();
@@ -164,7 +164,7 @@ fn planet_stat(
         ui.image(textures.get("ui/icon-radius"))
             .on_hover_text(&hover_text);
         ui.label(t!("radius")).on_hover_text(&hover_text);
-        ui.label(format!("{:.0} km", planet.basics.radius / 1000.0))
+        ui.label(format!("{:.0} km", planet.identity.radius / 1000.0))
             .on_hover_text(&hover_text);
         ui.end_row();
 
@@ -174,7 +174,7 @@ fn planet_stat(
         ui.label(t!("solar-constant")).on_hover_text(&hover_text);
         ui.label(format!(
             "{:.0} W/m² ({:+.0}%)",
-            planet.basics.solar_constant,
+            planet.identity.solar_constant,
             (solar.multiplier() - 1.0) * 100.0
         ))
         .on_hover_text(&hover_text);

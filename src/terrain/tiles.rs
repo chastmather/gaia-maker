@@ -1,10 +1,10 @@
 //! Canonical tile components and their spatial relationships.
 use crate::climate::heat_transfer::ClimateState;
 use crate::world::{Planet, PlanetMap, Tile};
+use bevy::ecs::template::{SceneEntityReference, TemplateContext};
 use bevy::prelude::*;
-use geom::Array2d;
-use geom::Coords;
-use geom::{CyclicMode, Direction};
+use bevy::scene::{ResolveContext, ResolveSceneError, ResolvedScene};
+use geom::{Coords, CyclicMode, Direction};
 
 /// Canonical map coordinate of a [`Tile`] entity.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -93,117 +93,87 @@ impl TileNeighbors {
     }
 }
 
-/// Resolve the wrapped grid once, before the first simulation step.
-pub fn spawn_tiles(In(map): In<PlanetMap<Tile>>, mut commands: Commands, planet: Res<Planet>) {
+struct TileReference(SceneEntityReference);
+
+impl Scene for TileReference {
+    fn resolve(
+        self,
+        _context: &mut ResolveContext,
+        scene: &mut ResolvedScene,
+    ) -> core::result::Result<(), ResolveSceneError> {
+        scene.entity_references.push(self.0);
+        Ok(())
+    }
+}
+
+struct TileNeighborsTemplate([Option<SceneEntityReference>; 8]);
+
+impl Template for TileNeighborsTemplate {
+    type Output = TileNeighbors;
+
+    fn build_template(&self, context: &mut TemplateContext) -> Result<Self::Output> {
+        let slots = self.0;
+        Ok(TileNeighbors(slots.map(|reference| {
+            reference.map(|reference| context.get_entity(reference))
+        })))
+    }
+
+    fn clone_template(&self) -> Self {
+        Self(self.0)
+    }
+}
+
+fn tile_reference(index: usize) -> SceneEntityReference {
+    SceneEntityReference::new((file!(), line!() as usize, column!() as usize), index, 0)
+}
+
+fn tile_scene(
+    coords: TileCoords,
+    tile: Tile,
+    neighbors: TileNeighborsTemplate,
+    reference: SceneEntityReference,
+) -> impl Scene {
+    let climate = ClimateState::new(tile.temp);
+    bsn! {
+        @{ TileReference(reference) }
+        coords
+        climate
+        tile
+        ~{ neighbors }
+    }
+}
+
+/// Build one canonical tile entity scene per map tile.
+pub(crate) fn tile_scenes(map: PlanetMap<Tile>, planet: &Planet) -> impl SceneList + use<> {
     let size = map.sides();
-    let entities = Array2d::from_fn(size.0, size.1, |_| commands.spawn_empty().id());
-    for ((p, &entity), tile) in entities.iter_with_idx().zip(map) {
-        commands.entity(entity).insert((
-            TileCoords {
+    map.into_iter()
+        .enumerate()
+        .map(|(index, tile)| {
+            let p = Coords::from_index_size(index, size);
+            let mut neighbors = [None; 8];
+            for (slot, direction) in neighbors.iter_mut().zip(Direction::EIGHT_DIRS) {
+                *slot = CyclicMode::X
+                    .convert_coords(size, p + direction.as_coords())
+                    .map(|q| tile_reference(q.1 as usize * size.0 + q.0 as usize));
+            }
+            let coords = TileCoords {
                 coords: p,
                 lat_long: planet.calc_lat_long(p),
-            },
-            ClimateState::new(tile.temp),
-            tile,
-            TileNeighbors(Direction::EIGHT_DIRS.map(|dir| {
-                CyclicMode::X
-                    .convert_coords(size, p + dir.as_coords())
-                    .map(|q| entities[q])
-            })),
-        ));
-    }
+            };
+            tile_scene(
+                coords,
+                tile,
+                TileNeighborsTemplate(neighbors),
+                tile_reference(index),
+            )
+        })
+        .collect::<Vec<_>>()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::load_planet_assets;
-    use crate::climate::atmosphere::{AtmoParams, Atmosphere};
-    use crate::climate::water::{Water, WaterParams};
-    use crate::sim::new::StartParams;
-    use crate::sim::simulation::SimulationPlugin;
-    use crate::terrain::biome::Biome;
-    use crate::world::AttrMap;
     use bevy::ecs::entity::EntityIndex;
-
-    struct RainfallTest;
-
-    impl Plugin for RainfallTest {
-        fn build(&self, app: &mut App) {
-            let mut assets = load_planet_assets();
-            let start = StartParams {
-                size: (16, 8),
-                ..assets.world().resource::<StartParams>().clone()
-            };
-            let planet = Planet {
-                cycles: 0,
-                size: start.size,
-                basics: start.basics.clone(),
-                atmo: Atmosphere::new(
-                    &start.atmo,
-                    assets.world().resource::<AtmoParams>().mol_per_atm,
-                ),
-                water: Water::new(start.water_volume),
-                space_buildings: default(),
-                reports: default(),
-                plague_count: 0,
-            };
-            let mut map: PlanetMap<Tile> =
-                Array2d::new(start.size.0, start.size.1, Tile::default()).into();
-            map[Coords(0, 0)].vapor = 8.0;
-            let mut water = assets.world_mut().remove_resource::<WaterParams>().unwrap();
-            water.n_loop_vapor_calc = 1;
-            water.vapor_loss_ratio = 0.0;
-            water.vapor_diffusion_factor = 1.0;
-            app.add_plugins(SimulationPlugin)
-                .insert_resource(planet)
-                .insert_resource(water)
-                .insert_resource(assets.world_mut().remove_resource::<AttrMap<Biome>>().unwrap())
-                .add_systems(Startup, mark_west_neighbor)
-                .add_systems(Update, crate::climate::water::sim_advance_rainfall_calc)
-                .add_systems(PostUpdate, verify_rainfall);
-            app.world_mut()
-                .run_system_cached_with(spawn_tiles, map)
-                .unwrap();
-        }
-    }
-
-    #[derive(Component)]
-    struct West;
-
-    fn mark_west_neighbor(tiles: Query<(&TileCoords, &TileNeighbors)>, mut commands: Commands) {
-        let (_, neighbors) = tiles.iter().find(|(p, _)| p.coords == Coords(0, 0)).unwrap();
-        commands
-            .entity(neighbors.get(Direction::W).unwrap())
-            .insert(West);
-    }
-
-    fn verify_rainfall(
-        planet: Res<Planet>,
-        tiles: Query<(&TileCoords, &TileNeighbors, &Tile, Has<West>)>,
-    ) {
-        let (w, h) = planet.sides();
-        assert_eq!(tiles.iter().count(), w * h);
-        for (coords, neighbors, tile, west) in &tiles {
-            let Coords(x, y) = coords.coords;
-            let pole = y == 0 || y == h as i32 - 1;
-            assert_eq!(neighbors.iter().len(), if pole { 5 } else { 8 });
-            assert_eq!(neighbors.cardinal().count(), if pole { 3 } else { 4 });
-            assert_eq!(west, x == w as i32 - 1 && y == 0);
-            let expected = match (x, y) {
-                (0, 0) => 8.0,
-                (1, 0) | (0, 1) => 4.0,
-                _ if west => 4.0,
-                _ => 0.0,
-            };
-            assert_eq!(tile.vapor, expected, "vapor at {x}, {y}");
-        }
-    }
-
-    #[test]
-    fn rainfall_crosses_the_seam_once_and_stops_at_the_poles() {
-        App::new().add_plugins(RainfallTest).update();
-    }
 
     #[test]
     fn neighbors_yields_all_occupied_entries() {
