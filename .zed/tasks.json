@@ -1,0 +1,11 @@
+[
+  {
+    "label": "cargo check (no warnings)",
+    "command": "cargo",
+    "args": ["check"],
+    "env": {
+      "RUSTFLAGS": "-Awarnings"
+    },
+    "cwd": "$ZED_WORKTREE_ROOT"
+  }
+]

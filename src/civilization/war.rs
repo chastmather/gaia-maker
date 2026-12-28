@@ -5,8 +5,8 @@ use crate::events::tile::troop::TileTroop;
 use crate::events::tile::war::TileWar;
 use crate::reporting::achievement::Achievement;
 use crate::reporting::report::ReportContent;
-use crate::sim::sim::{CycleCache, Sim, TileEnergy};
-use crate::terrain::tiles::TileCoords;
+use crate::sim::{CycleCache, Sim, TileEnergy};
+use crate::terrain::TileCoords;
 use crate::world::Planet;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -286,7 +286,7 @@ fn choose_target<'a>(
             return Some(coords.coords());
         }
     }
-    let enemies = get_enemies(wars, src_id);
+    let enemies = get_enemies::<5>(wars, src_id);
     let enemy_id = enemies.choose(rng)?;
     targets.get(enemy_id).map(|(_, p)| *p)
 }
@@ -580,10 +580,10 @@ pub fn exec_combat_until_finish(defence_str: &mut f32, offence_str: &mut f32) {
     }
 }
 
-fn get_enemies<'a>(
+fn get_enemies<'a, const N: usize>(
     wars: impl Iterator<Item = &'a ActiveWar>,
     id: AnimalId,
-) -> smallvec::SmallVec<[AnimalId; 2]> {
+) -> smallvec::SmallVec<AnimalId, N> {
     wars.filter(|war| !war.event.ceased)
         .filter_map(|war| match war.event.kind {
             WarKind::InterSpecies(a, b) if a == id => Some(b),

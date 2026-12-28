@@ -6,17 +6,17 @@ use bevy::prelude::*;
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TilePlague {
-    pub target_pop: usize,
+    target_pop: usize,
 }
 
 #[derive(Component, Clone, PartialEq, Debug
 //    , Serialize, Deserialize
 )]
 #[component(on_insert = on_insert_plague)]
-#[relationship_target(relationship = Plagued)]
-pub struct Plague {
+#[relationship_target(relationship = PlaguedBy)]
+pub(in crate::events) struct Plague {
     #[relationship]
-    tiles: EntityHashSet,
+    infecting: EntityHashSet,
     /// Weight to choose
     pub w: f32,
     /// Weight to choose when manual
@@ -38,7 +38,13 @@ impl TileEquivalent for Plague {}
 
 #[derive(Component)]
 #[relationship(relationship_target = Plague)]
-pub struct Plagued(pub Entity);
+pub(in crate::events) struct PlaguedBy(Entity);
+
+impl PlaguedBy {
+    pub fn plague(&self) -> Entity {
+        self.0
+    }
+}
 
 pub(crate) struct PlagueParams {
     spread_base_prob: f32,
