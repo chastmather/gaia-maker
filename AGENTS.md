@@ -26,6 +26,15 @@ How you loop over a query affects both CPU cache performance and multi-threading
 
 - Prefer the plain declarative over speech-polarized constructions that edited prose rarely uses, such as 'what X does is Y' and 'Y is what X does' (wh- and inverted pseudoclefts); they are at home in speech and rare in written replies.
 
+## Review Workflow
+
+- Treat `refactor` as the integration branch. Keep the local `refactor` branch tracking `origin/refactor`; do not commit directly to it. To align a stale local base, run `git fetch origin` and `git branch -f refactor origin/refactor` only when the work is already preserved on a topic branch.
+- Do work on one topic branch created from `origin/refactor`. Commit on that branch, push the same branch, and open the PR from it into `refactor`. Do not create a separate review copy branch or duplicate commits.
+- Review through the GitHub PR diff (`Files changed` or commit-by-commit under `Commits`). Leave inline comments or a Comment review there. Do not generate temporary diff files or check out another branch for review.
+- For local inspection, compare branches by name after aligning `refactor`, for example `git diff refactor...<topic-branch>`. Use Zed for viewing and editing files while the PR page carries the review discussion.
+- This is a solo repository, so GitHub will not allow approving your own PR when the agent commits with your credentials. A Comment review followed by merge is the approval step; do not enable required PR approvals on `refactor`.
+- After approval, merge with `gh pr merge <number> --merge --delete-branch`, switch to `refactor`, run `git pull --ff-only`, and delete the local topic branch.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
