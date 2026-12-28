@@ -14,6 +14,15 @@ pub struct AudioConfig {
     pub bgm_volume: u8,
 }
 
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            sound_effect_volume: 70,
+            bgm_volume: 70,
+        }
+    }
+}
+
 const TRANSITION_FADE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug)]

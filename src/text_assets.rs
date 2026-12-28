@@ -26,6 +26,12 @@ pub struct TextConfig {
     pub lang: Lang,
 }
 
+impl Default for TextConfig {
+    fn default() -> Self {
+        Self { lang: Lang::English }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, EnumIter, AsRefStr)]
 pub enum Lang {
     #[strum(serialize = "en")]

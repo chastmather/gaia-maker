@@ -156,7 +156,6 @@ examples/             # Benchmark fixture generator
 | `assets/planet.params.ron` | Default physics, events and start parameters |
 | `assets/biomes/list.biomes.ron` | Biome attributes required by simulation |
 | `assets/structures/list.structures.ron` | Structure and building attributes |
-| `assets/default.conf.toml` | Speeds, autosave, rendering and preferences |
 
 ## Common Tasks
 

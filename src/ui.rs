@@ -38,6 +38,17 @@ pub struct UiConfig {
     pub min_sidebar_width: f32,
 }
 
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            scale_factor: 1.0,
+            font_scale: 1.2,
+            reports_in_list: 10,
+            min_sidebar_width: 200.0,
+        }
+    }
+}
+
 /// A button that displays an image at its natural size (replacement for the
 /// removed `egui::ImageButton`).
 pub fn image_button(image: SizedTexture) -> egui::Button<'static> {

@@ -33,6 +33,20 @@ pub struct ManageConfig {
     pub medium_speed_sim_duration_ms: u64,
 }
 
+impl Default for ManageConfig {
+    fn default() -> Self {
+        Self {
+            autosave_enabled: true,
+            autosave_cycle_duration: 1000,
+            autosave_max_files: 5,
+            manual_max_files: 5,
+            report_lifespan: 10000,
+            slow_speed_sim_duration_ms: 250,
+            medium_speed_sim_duration_ms: 100,
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug, Resource, serde::Serialize, serde::Deserialize)]
 pub struct GlobalData {
     pub latest_save_dir_file: Option<(String, bool, usize)>,

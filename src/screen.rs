@@ -24,12 +24,23 @@ pub struct ScreenConfig {
     pub show_fps: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+impl Default for ScreenConfig {
+    fn default() -> Self {
+        Self {
+            camera_move_speed: 48.0,
+            screen_refresh_rate: HighLow3::Medium,
+            show_fps: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 #[derive(Serialize, Deserialize, AsRefStr, EnumIter)]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 pub enum HighLow3 {
     Low,
+    #[default]
     Medium,
     High,
 }

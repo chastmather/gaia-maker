@@ -12,8 +12,6 @@ use crate::ui::UiConfig;
 
 pub const CONF_FILE_NAME: &str = "conf.toml";
 
-const DEFAULT_CONF: &str = include_str!("../assets/default.conf.toml");
-
 #[derive(Clone, Copy, Debug)]
 pub struct ConfigPlugin;
 
@@ -59,7 +57,7 @@ fn save_config(
     log::info!("conf saved");
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Config {
     pub text: TextConfig,
     pub audio: AudioConfig,
@@ -77,7 +75,7 @@ impl Config {
             Ok(conf) => conf,
             Err(e) => {
                 log::info!("cannot load config: {}", e);
-                toml::from_str(DEFAULT_CONF).expect("invalid default config")
+                Self::default()
             }
         };
         crate::text_assets::set_lang(conf.text.lang);
