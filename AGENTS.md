@@ -277,6 +277,10 @@ execute sequentially.
 
 ## Gotchas & Tips
 
+- `use super::*;` in a child module re-imports the parent module's private `use`
+  bindings. A crate-root alias such as `use tile_geom as geom;` is therefore
+  available to any descendant module that writes `use super::*;` along the
+  module chain.
 - `Params` requires biome, structure and animal assets in addition to
   `planet.params.ron` for full gameplay. Asset loading assembles these maps.
 - `PlanetSimulation` runs one cycle, independent of game speed. Gameplay owns
