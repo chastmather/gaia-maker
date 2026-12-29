@@ -1,6 +1,6 @@
 #![allow(clippy::comparison_chain, clippy::manual_is_multiple_of)]
 
-extern crate tile_geom as geom;
+use tile_geom as geom;
 
 #[macro_use]
 mod tools;
@@ -62,61 +62,34 @@ struct Args {
     launcher_port: Option<u16>,
 }
 
-/// Builds and runs the game.
-pub fn run() {
-    let args = Args::parse();
-    if let Some(log_file) = args.log_file {
-        crate::platform::init_log_file(log_file);
-    }
-    if let Some(port) = args.launcher_port {
-        crate::platform::client::run_client(port);
-    }
-    crate::platform::window_open();
+/// Builds the game app.
+pub fn build() -> App {
+    let (preferred, _, audio, screen, ui, manage, window_config, window) = configure();
 
-    let config = config::Config::load();
-    let preferred = platform::PreferredWindowResolution::get(config.window.as_ref());
-    let config::Config {
-        text,
-        audio,
-        screen,
-        ui,
-        manage,
-        window: window_config,
-    } = config;
+    let default_plugins = DefaultPlugins
+        .set(bevy::log::LogPlugin {
+            custom_layer: crate::platform::log_plugin_custom_layer,
+            ..default()
+        })
+        .set(TaskPoolPlugin {
+            task_pool_options: TaskPoolOptions::with_num_threads(4),
+        })
+        .set(WindowPlugin {
+            primary_window: Some(window),
+            ..default()
+        });
+    #[cfg(test)]
+    let default_plugins = default_plugins.disable::<WindowPlugin>();
 
-    let mut window = Window {
-        title: APP_NAME.into(),
-        present_mode: PresentMode::Fifo,
-        canvas: Some("#game-screen".into()),
-        ..default()
-    };
-    window.resolution = WindowResolution::new(preferred.size.0 as u32, preferred.size.1 as u32);
-    if preferred.maximized {
-        window.set_maximized(true);
-    }
-
-    App::new()
-        .insert_resource(text)
+    let mut app = App::new();
+    app.init_resource::<text_assets::TextConfig>()
         .insert_resource(audio)
         .insert_resource(screen)
         .insert_resource(ui)
         .insert_resource(manage)
         .insert_resource(window_config.unwrap_or_else(|| preferred.into()))
         .add_plugins(AssetPlugin)
-        .add_plugins(
-            DefaultPlugins
-                .set(bevy::log::LogPlugin {
-                    custom_layer: crate::platform::log_plugin_custom_layer,
-                    ..default()
-                })
-                .set(TaskPoolPlugin {
-                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads),
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(window),
-                    ..default()
-                }),
-        )
+        .add_plugins(default_plugins)
         .insert_resource(SpritePickingSettings {
             picking_mode: SpritePickingMode::BoundingBox,
             require_markers: true,
@@ -140,8 +113,56 @@ pub fn run() {
         .add_plugins(ui::UiPlugin)
         .add_plugins(achievement_save::AchievementPlugin)
         .insert_resource(WinitSettings::game())
-        .init_resource::<GameSpeed>()
-        .run();
+        .init_resource::<GameSpeed>();
+    app
+}
+
+fn configure() -> (
+    platform::PreferredWindowResolution,
+    text_assets::TextConfig,
+    audio::AudioConfig,
+    screen::ScreenConfig,
+    ui::UiConfig,
+    manage_planet::ManageConfig,
+    Option<platform::WindowConfig>,
+    Window,
+) {
+    let config = config::Config::load();
+    let preferred = platform::PreferredWindowResolution::get(config.window.as_ref());
+    let config::Config {
+        text,
+        audio,
+        screen,
+        ui,
+        manage,
+        window: window_config,
+    } = config;
+
+    let mut window = Window {
+        title: APP_NAME.into(),
+        present_mode: PresentMode::Fifo,
+        canvas: Some("#game-screen".into()),
+        ..default()
+    };
+    window.resolution = WindowResolution::new(preferred.size.0 as u32, preferred.size.1 as u32);
+    if preferred.maximized {
+        window.set_maximized(true);
+    }
+    (
+        preferred,
+        text,
+        audio,
+        screen,
+        ui,
+        manage,
+        window_config,
+        window,
+    )
+}
+
+/// Builds and runs the game.
+pub fn run(mut app: App) -> AppExit {
+    app.run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, States)]

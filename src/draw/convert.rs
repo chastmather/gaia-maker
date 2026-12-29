@@ -7,6 +7,7 @@
 //!
 //! REVIEW: new in the uncommitted ECS render-bridge migration. Check the depth
 //! constants and icon placement against the previous draw.rs.
+use super::*;
 use crate::buildings::structure::StructureAttrs;
 use crate::civilization::civ::Settlement;
 use crate::terrain::biome::{Biome, BiomeAttrs};

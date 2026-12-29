@@ -1,3 +1,6 @@
+use gaia_maker::build;
+
 fn main() {
-    gaia_maker::run();
+    let app = build();
+    gaia_maker::run(app);
 }

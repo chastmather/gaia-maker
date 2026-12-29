@@ -1,3 +1,4 @@
+use super::*;
 use geom::{Coords, CyclicMode};
 use rand::{Rng, RngExt, SeedableRng, rngs::SmallRng};
 

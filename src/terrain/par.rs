@@ -5,6 +5,7 @@
 //! rows and run one task per row on `ComputeTaskPool`, which keeps the
 //! simulation on Bevy's configured thread budget (and degrades to sequential
 //! execution on wasm).
+use super::*;
 use bevy::prelude::*;
 
 use bevy::tasks::{ComputeTaskPool, ParallelSlice, ParallelSliceMut, TaskPool};

@@ -1,4 +1,5 @@
 //! Canonical tile components and their spatial relationships.
+use super::*;
 use crate::climate::heat_transfer::ClimateState;
 use crate::world::{Planet, PlanetMap, Tile};
 use bevy::ecs::template::{SceneEntityReference, TemplateContext};

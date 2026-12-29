@@ -1,10 +1,10 @@
+use super::*;
+use crate::GameState;
+use crate::draw::TilePickingSystems;
 use crate::events::TileEventState;
 use crate::sim::resources::Cost;
 use bevy::prelude::*;
 use geom::Coords;
-
-use crate::GameState;
-use crate::draw::TilePickingSystems;
 
 use crate::screen::{CursorMode, OccupiedScreenSpace};
 use bevy::window::PrimaryWindow;

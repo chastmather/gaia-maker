@@ -1,3 +1,4 @@
+use super::*;
 use crate::civilization::civ::Civs;
 use crate::sim::resources::Resources;
 use crate::world::Planet;
@@ -5,7 +6,6 @@ use bevy::{diagnostic::DiagnosticsStore, ecs::system::SystemParam, prelude::*};
 use bevy_egui::{EguiContexts, egui};
 use geom::Coords;
 
-use super::*;
 use crate::{
     audio::SoundEffectPlayer,
     draw::{MapLayer, Overlay},
