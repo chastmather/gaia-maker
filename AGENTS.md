@@ -6,6 +6,10 @@ platform implementations share the game and simulation code.
 
 ## Working Style Notes
 
+- **Stop and ask at an unnamed replacement.** If an instruction removes, renames, or moves a symbol, resource, module, or condition and a caller or behavior that depended on it needs a replacement the instruction does not name, ask before editing. Ask one question naming the removed item, the affected call site or behavior, and the default you would pick; make no edits while it is unanswered.
+- **Deletion, move, and copy-paste instructions cover only the named change.** They do not authorize a new type, resource, helper, central list, or aggregate-plugin block. Do not relocate a deleted central mechanism into another owner to make the tree compile.
+- **A rule covers the mechanism class.** Deleting a global readiness resource also rules out a hardcoded `contains_resource` gate, a resource-presence list, or any other shared readiness check. If a proposed replacement has the same shape as the removed mechanism, ask instead of writing it.
+
 - Before adding any tests, you MUST describe the behavior that it intends to pin so that the project does not accumulate tests that pin implementations rather than behaviors.
 
 - Tests MUST be implemented via cfg-gated additions to the relevant plugin. A "test plugin" means one centralized plugin for testing, and tests of individual plugins should generally be one function that loads the plugin once and then does the necessary worlds/updates — NOT functions that exercise basic data handling.

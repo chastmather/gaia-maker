@@ -1,24 +1,24 @@
-(
-    identity: (
+{
+    "identity": (
         radius: 6300000,
         solar_constant: 1400,
         geothermal_power: 3.0e+13,
     ),
-    size: (128, 64),
-    difference_in_elevation: 7000.0,
-    material: 1000.0,
-    atmo: {
+    "size": (128, 64),
+    "difference_in_elevation": 7000.0,
+    "material": 1000.0,
+    "atmo": {
         oxygen: 0,
         nitrogen: 0.65,
         carbon_dioxide: 0.02,
         argon: 0.01,
     },
-    water_volume: 5.0e+17,
-    space_buildings: {
+    "water_volume": 5.0e+17,
+    "space_buildings": {
         fusion_reactor: 1,
         asteroid_mining_station: 1,
     },
-    cycles_before_start: 150,
-    initial_conditions: [],
-    height_table: [],
-)
+    "cycles_before_start": 150,
+    "initial_conditions": [],
+    "height_table": [],
+}
