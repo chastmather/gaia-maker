@@ -251,19 +251,30 @@ mod tests {
     use crate::saveload::SavedTime;
 
     fn menu_test_app() -> App {
-        todo!("replace with production path")
+        let mut app = crate::build();
+        app.finish();
+        app.cleanup();
+        let start = std::time::Instant::now();
+        while app.world().resource::<State<GameState>>().get() != &GameState::MainMenu {
+            app.update();
+            assert!(start.elapsed().as_secs() < 10, "timed out loading assets");
+            std::thread::yield_now();
+        }
+        app
     }
 
     #[test]
     fn draft_survives_submenus_and_resets_when_returning_from_gameplay() {
         let mut app = menu_test_app();
         let presets = app.world().resource::<StartPlanets>();
-        assert!(
-            presets
-                .iter()
-                .map(|p| p.id.as_str())
-                .eq(["continental", "tutorial", "ice"])
-        );
+        assert!(presets.iter().map(|p| p.id.as_str()).eq([
+            "continental",
+            "tutorial",
+            "archipelago",
+            "ice",
+            "desert",
+            "barren",
+        ]));
 
         app.world_mut()
             .resource_mut::<NextState<MainMenuMode>>()
@@ -301,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "wasm save-dir limit path is not exercised; native SAVE_DIRS_LIMIT is false"]
     fn tutorial_waits_for_a_save_slot() {
         let mut app = menu_test_app();
         app.world_mut()

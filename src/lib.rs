@@ -79,7 +79,7 @@ pub fn build() -> App {
             ..default()
         });
     #[cfg(test)]
-    let default_plugins = default_plugins.disable::<WindowPlugin>();
+    let default_plugins = default_plugins.disable::<bevy::winit::WinitPlugin>();
 
     let mut app = App::new();
     app.init_resource::<text_assets::TextConfig>()
