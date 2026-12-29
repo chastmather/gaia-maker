@@ -186,7 +186,7 @@ mod tests {
                 ))
             }))
         }
-        let mut app = App::new();
+        let mut app = crate::build();
         let evens = |n: usize| (n % 2) == 0;
         let odds = |n| !evens(n);
         let app = &mut app;
