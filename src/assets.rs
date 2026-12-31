@@ -73,8 +73,7 @@ struct AssetHandles {
     font: Handle<GunzipBin>,
     ui: Handle<LoadedFolder>,
     se: Handle<LoadedFolder>,
-    text_en: Handle<LoadedFolder>,
-    text_ja: Handle<LoadedFolder>,
+    locales: Handle<LoadedFolder>,
 }
 
 impl Plugin for AssetsPlugin {
@@ -115,8 +114,7 @@ fn load_asset_handles(mut commands: Commands, server: Res<AssetServer>) {
         font: server.load("fonts/Mplus2-SemiBold.otf.gz"),
         ui: server.load_folder("ui"),
         se: server.load_folder("se"),
-        text_en: server.load_folder("text/en"),
-        text_ja: server.load_folder("text/ja"),
+        locales: server.load_folder("locales"),
     });
 }
 
@@ -140,8 +138,7 @@ fn all_ready(server: Res<AssetServer>, handles: Res<AssetHandles>) -> bool {
         handles.font.id().untyped(),
         handles.ui.id().untyped(),
         handles.se.id().untyped(),
-        handles.text_en.id().untyped(),
-        handles.text_ja.id().untyped(),
+        handles.locales.id().untyped(),
     ]
     .into_iter()
     .all(|id| server.is_loaded_with_dependencies(id))
@@ -162,14 +159,9 @@ fn install_ui_textures(
     });
 }
 
-fn install_translation_texts(
-    mut commands: Commands,
-    handles: Res<AssetHandles>,
-    folders: Res<Assets<LoadedFolder>>,
-) {
+fn install_translation_texts(mut commands: Commands, handles: Res<AssetHandles>) {
     commands.insert_resource(crate::text_assets::TranslationTexts {
-        en: folder_handles(&folders, &handles.text_en).to_vec(),
-        ja: folder_handles(&folders, &handles.text_ja).to_vec(),
+        locales: handles.locales.clone(),
     });
 }
 

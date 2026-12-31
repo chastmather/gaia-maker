@@ -1,0 +1,87 @@
+# help.toml
+basics = Basics
+concept = Concept
+player = Player
+terraforming = Terraforming
+space-buildings = Buildings
+glossary = Glossary
+help-concept = In Gaia Maker, players assume the role of overseer of an undeveloped planet and the star system that contains it, and are responsible for terraforming and operating the facility. Terraforming is the process of improving a barren planet into a habitable environment. Terraforming is essential for humans to establish large settlements outside of Earth. Various types of facilities are constructed to adjust the atmosphere, temperature, and vegetation on the planet. In this way, we can create an ideal environment for life.
+help-player = The player, the overseer, has come a long way over the years in an interstellar spacecraft to this star system containing a terraforming candidate planet. The overseer possesses technology equivalent to a Type II civilization and also possesses terraforming technology for an Earth-like planet. They have also brought genetic data of various plants and animals from their home planet for terraforming.
+
+    Type II civilization refers to civilization that has a technological level capable of utilizing all the energy in a star system, according to the Kardashev scale. They collect energy from stars using Dyson Swarms, and use the abundant energy for interstellar travel and terraforming.
+help-terraforming = The basis of terraforming is to control the temperature, precipitation, and soil on the planet to allow plants to grow. The following facilities can help with this.
+
+    Orbital Mirror
+    This facility, which can be built in planetary orbits, increases or decreases the amount of stellar light reaching the surface and alter the temperature.
+
+    Rainmaker
+    If the planet has an ocean, there will be rainfall around it, otherwise this facility will generate rainfall.
+
+    Soil Fertilization Plant
+    Increases the fertility of the surrounding area and grows plants.
+help-oxygen-generator = Oxygen Generators isolate oxygen from oxides in the planet's crust. The process requires a large amount of power.
+help-rainmaker = Rainmakers generate rain clouds and increase the amount of rainfall in the surrounding area.
+help-fertilization-plant = Soil Fertilization Plants slowly transform the surrounding area into soil suitable for plant growth. Plant growth requires soil with sufficient nutrients, and Soil Fertilization Plant promotes their formation by deploying fertilizers and soil improvement drones.
+help-heater = Heaters emit energy into the atmosphere as heat, raising the surrounding temperature.
+help-carbon-capturer = Carbon Capturers collect and reduce carbon dioxide from the atmosphere. The carbon obtained through reduction is stored underground, and the oxygen is released into the atmosphere.
+help-gift-tower = Gift Towers supply energy to the surrounding civilization. They provide energy in the most convenient form according to the technological level of that civilization. They promote the growth of civilization, but energy obtained without effort can also have a negative impact on civilization.
+help-fusion-reactor = Fusion Reactors provide the power needed to operate facilities. Fusion is a highly efficient energy source essential to space civilization, but if more energy is needed, it will require the use of giant fusion reactors, stars.
+help-asteroid-mining-station = Asteroid Mining Stations mine ore from asteroids and process it into materials that can be used for construction and other purposes.
+help-dyson-swarm-unit = The Dyson Swarm is one form of the Dyson Sphere, a megastructure designed to harness the full energy emitted by a star. Each unit is merely a giant mirror that reflects light and delivers it to the demand location, but in sufficient numbers, they provide enough energy for terraforming.
+help-orbital-mirror = Orbital Mirror reflects the stellar light and increases or decreases the amount of light energy that reaches the surface of the planet. The ratio can be adjusted.
+help-ice-importer = Ice Importers transport ice from other celestial bodies within the star system. They increase the amount of water on the planet. Extracting and transporting ice requires a large amount of power.
+help-nitrogen-importer = Nitrogen Importers transport nitrogen from other celestial bodies in the star system that have ammonia in their atmosphere, and spray it into the planet's atmosphere. Extracting and transporting nitrogen requires a large amount of power.
+help-carbon-importer = Carbon Importers transport carbon from other celestial bodies in the star system, and spray it into the planet's atmosphere as carbon dioxide. Extracting and transporting carbon requires a large amount of power.
+help-ion-irradiator = Ion Irradiators collide accelerated ions with the planet's atmosphere, which bounce the molecules off into space. The effect is to reduce atmospheric pressure by reducing the mass of the planet's atmosphere.
+help-aerosol-injection = Aerosols are injected into the atmosphere of the planet. This promotes cloud formation, and in many cases, the planet begins to reflect more light from the star, causing the temperature to drop. The effect of this decreases over time.
+help-black-dust = Black dust is spread over the surface of the planet. The surface of the planet absorbs more of the stellar light, causing the temperature of the surrounding area to rise. This dust disappears over time.
+help-fire = It will cause a fire in the specified tile. It will burn the biomass on the ground, destroying civilization and animals. It will increase carbon dioxide and aerosols.
+help-plague = The plague will spread to the city you have selected. The plague will also infect other cities over time, reducing the population of civilization.
+help-volcanic-eruption = Volcanic eruptions release ash and carbon dioxide into the atmosphere and uplift the surrounding terrain. These are natural phenomena that occur periodically on the planet, but they can also be artificially induced.
+help-solar-ray = Converged solar rays are directed onto the planet's surface, causing it to evaporate. This lowers the elevation and releases oxygen and carbon from the ground into the atmosphere. When directed at the ocean, it causes slight evaporation of seawater. It also has the effect of releasing large amounts of aerosols, which could significantly impact the planet's climate.
+help-vehicle = Advanced civilizations use ships and airplanes for travel.
+help-decadence = Civilizations that have achieved a certain level of prosperity may become decadent. In a decadent civilization, people neglect maintaining the foundations of prosperity - science, technology, culture, and infrastructure - or actively damage these foundations. The population and level of technology in the civilization decline.
+help-exodus = Civilizations with the technology to venture into outer space may leave the planet where they were born and raised.
+help-nuclear-explosion = Nuclear explosion caused by civilizations.
+help-war = Cities can become involved in wars. The population of cities during wars decreases.
+help-troop = Troops advance on their target cities. The cities that are attacked enter a state of war.
+help-rock = In barren areas where rocks are exposed, there is little or no life.
+help-ice-sheet = Life cannot survive in areas covered in ice sheets. The ice layer reflects the stellar light efficiently, and has the effect of cooling the surrounding area even further.
+help-desert = Deserts are barren areas where plants cannot grow due to the dryness. Even if there is life, the amount is minimal.
+help-ocean = Oceans are bodies of water with a certain area and depth. They are an important source of water for the planet, and marine life can live in them.
+help-sea-ice = Sea ice is an area where the sea surface has frozen due to the low temperature.
+help-grassland = Grasslands are fertile areas where grasslands spread out. If there is not enough rainfall for forests to develop, they become grasslands. There are fewer organisms in grasslands than in forests.
+help-tundra = A tundra is an area where permafrost exists underground. Because it is cold, forests do not develop, but there is a small amount of life.
+help-boreal-forest = Boreal forests are forests that form in areas with low temperatures.
+help-temperate-forest = Temperate forests are forests that form in warm regions. Many forms of life exist here.
+help-tropical-rainforest = Tropical rainforests are forests that form in regions that are even warmer and wetter than temperate forests. Many forms of life exist here.
+help-oxygen = Oxygen is essential for life to exist. An ideal level would be 20% in the atmosphere, and too little or too much would be a problem.
+help-nitrogen = Nitrogen is essential for keeping atmospheric pressure. In addition, nitrogen is one of the essential components of life, and some of the nitrogen in the atmosphere is absorbed by living organisms.
+help-carbon-dioxide = Carbon Dioxide is essential for plant growth. It also plays a role in regulating the temperature of the planet through its greenhouse effect. Too little can cause cooling, while too much can cause warming. For this reason, changes in its concentration have a significant impact on the environment of the entire planet.
+help-argon = Argon does not react with other chemicals, so its concentration does not change much. It contributes slightly to keeping atmospheric pressure.
+help-biomass = Biomass is the amount of living organisms in a particular area or on a planet as a whole, expressed in terms of the mass of carbon. When plants grow, carbon dioxide in the atmosphere is stored in their bodies as carbon. In contrast, when the biomass of an area decreases due to factors such as fire, the carbon dioxide is released back into the atmosphere. The more biomass there is in an area, the easier it is for animals to breed there.
+help-civilization = Animals with a certain level of intelligence and a body size suitable for using tools can be made intelligent through genetic manipulation and given civilization. From the player's perspective, they will build a primitive civilization, because that civilization cannot leave the planet. The civilization will start with stone age technology, and over time will acquire more advanced technology. The existence of an expanded civilization will also have an impact on the planet's environment.
+help-cloud-albedo = Cloud albedo represents the proportion of stellar light reflected by clouds.
+help-fertility = Fertility refers to the fertility of the soil on land, or the nutrient content of the seawater in the ocean. If the land is fertile, forests will grow and it will be easier for a civilization to flourish. In order for the land to become fertile, it is necessary to have the right temperature and rainfall.
+help-solar-constant = Solar Constant refers to the amount of energy a planet receives from its star. The higher this value is, the higher the temperature of the planet will be. It can increase or decrease due to buildings and natural phenomena.
+help-civilize = Modify the genes of the specified animal on the selected tile to grant it intelligence and civilization. This requires a civilizable animal to be present on that tile.
+help-age-stone = Stone Age civilizations use stone tools as primitive tools and begin primitive agriculture. Since their populations are small and energy consumption is low, their impact on the ecosystem is minimal, they consume a small amount of biomass as an energy source.
+help-age-bronze = Bronze Age civilizations use more sophisticated tools and have basic metalworking technology. They settle in cities and form societies. In addition, writing is invented, and it becomes possible to pass on technology and culture to future generations. The main source of energy is biomass.
+help-age-iron = Iron Age civilizations use iron to make tools, and they practice intensive agriculture and form complex societies. Iron production consumes a lot of energy, and since the source of this energy is biomass, it has a negative impact on the ecosystem, such as deforestation. A small amount of energy is produced from hydropower, wind power and fossil fuels.
+help-age-industrial = Industrial Age civilizations mass-produce products in factories. Population and energy consumption increase dramatically. Without fossil fuels or more efficient energy, sustaining society becomes impossible. The main energy sources are fossil fuels and hydropower.
+help-age-atomic = Atomic Age civilizations have the technology to harness nuclear fission energy. They also use fossil fuels if they are available. They have built a society that has developed from this highly efficient energy, but there is a possibility of a nuclear war.
+help-age-early-space = Early Space Age civilizations have the technology to harness nuclear fusion energy. This means that they are already obtaining enough energy to sustain their civilization without having to exploit natural resources. In addition, the surplus energy is enough to escape from the planet's gravity.
+help-energy_source-biomass = Biomass is energy obtained by burning things like firewood and animal fat, or by making livestock work. It can be used regardless of the level of technology in a civilization, but because it directly consumes biomass from the natural world, if a civilization consumes a lot of energy, relying on biomass can cause significant environmental destruction. As technology advances and other forms of energy become available, consumption will decrease.
+help-energy_source-solar-wind = Solar and wind energy use stellar light and wind as their energy source. Because of their low energy density, a large area is needed to obtain a large amount of energy, and land acquisition can cause environmental destruction. Also, because of their instability, the efficiency of this energy source decreases as the proportion of this energy source increases. However, in the case of civilizations with advanced technology, if they are used as supplementary energy sources, they can be a highly efficient energy source.
+help-energy_source-hydro-geothermal = Hydropower and geothermal energy extract energy from the flow of rivers and geothermal heat. They are important as highly efficient energy sources for industrialized civilizations. However, the amount that can be used is limited. They also cause some environmental destruction.
+help-energy_source-fossil-fuel = Fossil fuels extract energy by burning carbon buried in the ground. They are an important energy source for industrialized civilizations. In order to use them, the civilization must have access to land where the carbon is buried, and in some cases they may not be available on certain planets. In addition, when a civilization consumes fossil fuels, carbon dioxide is emitted. They also cause a small amount of environmental destruction in terms of mining and consumption.
+help-energy_source-nuclear = Nuclear energy is the energy obtained from nuclear fission of uranium and thorium, or nuclear fusion of deuterium. It is the most efficient energy source that intelligent life on a planet can obtain, and it has almost no impact on the environment. Although it is an ideal energy source from a physical perspective, it is necessary to maintain a high level of technology in order to use it. It should also be remembered that civilizations that can use nuclear energy also have the technology to carry out nuclear war.
+help-energy_source-gift = Gift energy is energy that the overseer makes available to primitive civilizations on the planet. It is supplied in the form that is easiest for them to use, depending on the level of technology in a civilization. It is highly efficient energy that primitive civilizations would not normally be able to obtain, and so it will have a significant impact on the evolution of civilization.
+help-control-orbital-mirror = Orbital Mirror reflects the stellar light and increases or decreases the amount of light energy that reaches the surface of the planet.
+help-control-forestation-speed = Adjust forestation speed and change the rate at which biomass increases on tiles.
+help-control-animal-evolution = Adjust the frequency of animal evolution.
+help-control-civ-probability = Adjust the probability of animals acquiring civilization.
+help-control-population-growth = Adjust the population growth rate of the civilization.
+help-control-technology-development = Adjust the speed of technological development in the civilization.
+help-control-aggressiveness = Adjust how much the civilization prefers war as a means of solving problems. The frequency of civil wars, interspecies wars, and nuclear wars will change.
+help-control-energy-source-weight = Guide the percentage of energy sources consumed by the civilization to a specified value. The actual distribution depends on the level of technology in the civilization and its energy efficiency. If other energy sources are not available, biomass will be consumed.

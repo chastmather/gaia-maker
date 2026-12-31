@@ -45,6 +45,11 @@ How you loop over a query affects both CPU cache performance and multi-threading
 
 New branches follow `agent/<author-slug>/<topic>` and are created by the `git: create agent branch` Zed task.
 
+- `agent/localization-migration` — Migrate `text_assets` localization to Fluent with `bevy_fluent`. Note: FTL resources live under `assets/locales/<lang>` with `main.ftl.yml` manifests; `Lang` remains the config/menu enum, `Translations` holds one `BundleAsset` per `Lang`, and `t!` formats through the selected global bundle.
+- `agent/assets-distribution` — Asset distribution work.
+- `agent/random-names-toml` — Load random names from TOML text assets and use resource language state.
+- `agent/tile-scenes` — Tile scenes work.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
@@ -123,7 +128,7 @@ src/
 ├── platform.rs       # Platform abstraction
 ├── platform/         # Native, WebAssembly and launcher integration
 └── saveload.rs       # Save format and save metadata
-assets/               # RON parameters, TOML configuration/text, images and audio
+assets/               # RON parameters, Fluent locale assets, images and audio
 benches/              # Criterion benchmark, shared loaders and committed planet fixtures
 crates/tile-geom/     # Vendored grid geometry (MIT); see its README for local changes
 examples/             # Benchmark fixture generator

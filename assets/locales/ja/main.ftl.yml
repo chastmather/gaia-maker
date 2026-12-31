@@ -1,0 +1,9 @@
+locale: ja
+resources:
+  - achievements.ftl
+  - animals.ftl
+  - base.ftl
+  - help.ftl
+  - planets.ftl
+  - report.ftl
+  - tutorial.ftl

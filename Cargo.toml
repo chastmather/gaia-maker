@@ -39,6 +39,7 @@ anyhow = "1"
 base64 = "0.23"
 # bevy_asset_tar = { git = "https://github.com/garkimasera/bevy_asset_tar.git", optional = true }
 bevy_common_assets = { version = "0.18", features = ["ron"] }
+bevy_fluent = "0.16"
 bevy_kira_audio = { version = "0.27.1", default-features = false, features = [
     "ogg",
 ] }
@@ -51,6 +52,8 @@ dirs = "7"
 egui_extras = "0.36"
 egui_plot = "0.37"
 flate2 = "1"
+fluent = "0.16"
+fluent-syntax = "0.12"
 
 image = { version = "0.25", default-features = false, features = ["png"] }
 itertools = "0.16"
@@ -71,6 +74,7 @@ smallvec = { version = "2", features = ["serde"] }
 strum = { version = "0.28", features = ["derive"] }
 tile-geom = { path = "crates/tile-geom" }
 toml = "1"
+unic-langid = "0.9.6"
 winit = { version = "0.30", default-features = false }
 
 [dependencies.bevy]
