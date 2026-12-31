@@ -1,9 +1,9 @@
+use crate::reporting::stat::{PlanetHistory, PlanetStats, Record};
 use crate::sim::civilization::civ::{Age, Civs};
 use crate::sim::civilization::civ_energy::EnergySource;
 use crate::sim::climate::atmosphere::{Atmosphere, GasKind};
 use crate::sim::climate::heat_transfer::{HeatTransferParams, SolarPower};
 use crate::sim::ecology::animal::AnimalId;
-use crate::reporting::stat::{PlanetHistory, PlanetStats, Record};
 use crate::world::{KELVIN_CELSIUS, Planet};
 use std::ops::RangeInclusive;
 

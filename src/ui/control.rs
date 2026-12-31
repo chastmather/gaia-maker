@@ -1,10 +1,10 @@
+use crate::sim::RefreshPlanet;
 use crate::sim::buildings::requirement::Requirement;
+use crate::sim::buildings::{SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap};
 use crate::sim::civilization::civ::Civs;
 use crate::sim::ecology::animal::{AnimalEvolution, AnimalId, CivProb};
-use crate::sim::RefreshPlanet;
 use crate::sim::terrain::biome::Forestation;
 use crate::world::{BuildingControlValue, Planet};
-use crate::sim::buildings::{SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};

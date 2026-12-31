@@ -1,10 +1,10 @@
+use crate::sim::buildings::{
+    BuildingAttrs, BuildingEffect, SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap,
+};
 use crate::sim::civilization::civ::Age;
 use crate::sim::civilization::civ_energy::EnergySource;
 use crate::sim::climate::atmosphere::GasKind;
 use crate::sim::terrain::biome::Biome;
-use crate::sim::buildings::{
-    BuildingAttrs, BuildingEffect, SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap,
-};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use strum::{AsRefStr, EnumDiscriminants, EnumIter, IntoEnumIterator};

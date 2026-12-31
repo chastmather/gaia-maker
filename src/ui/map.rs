@@ -5,7 +5,7 @@ use crate::sim::civilization::civ_energy::{CivEnergyParams, TileDomain};
 use crate::sim::ecology::animal::AnimalAttrMap;
 use crate::sim::terrain::TileCoords;
 use crate::sim::terrain::biome::Biome;
-use crate::world::{AttrMap, AirTemperature, Planet, Tile};
+use crate::world::{AirTemperature, AttrMap, Planet, Tile};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use strum::EnumCount;

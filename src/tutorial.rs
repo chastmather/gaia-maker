@@ -1,9 +1,9 @@
 use crate::sim::buildings::SpaceBuilding;
+use crate::sim::buildings::{Structure, requirement::Requirement};
 use crate::sim::civilization::civ::Civs;
 use crate::sim::climate::atmosphere::GasKind;
 use crate::sim::terrain::biome::Biome;
 use crate::world::Planet;
-use crate::sim::buildings::{Structure, requirement::Requirement};
 use std::sync::atomic::AtomicBool;
 
 use bevy::prelude::*;

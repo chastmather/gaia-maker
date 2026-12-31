@@ -1,7 +1,7 @@
 # Review notes: `refactor` branch
 
 _Updated 2026-12-31. The `Stubbed items to restore` list is current for
-`agent/assets-distribution` at HEAD `d57ca3f`. Comparison baseline:
+`refactor` after merging `agent/assets-distribution`. Comparison baseline:
 `origin/main` at `246ba31`. The sections above that list are the earlier
 `refactor` review snapshot at `cd9e05d`._
 
@@ -335,7 +335,7 @@ git branch -d <topic-branch>
 
 ## Stubbed items to restore
 
-Comparison baseline: `origin/main` at `246ba31`. Current tree: `agent/assets-distribution` at HEAD `d57ca3f`. Paths and line numbers below are from the current tree. Pre-existing gaps such as `Cost::Power => todo!()` are excluded from this list.
+Comparison baseline: `origin/main` at `246ba31`. Current tree: `refactor` after merging `agent/assets-distribution`. Paths and line numbers below are from the current tree. Pre-existing gaps such as `Cost::Power => todo!()` are excluded from this list.
 
 ### Simulation wiring (`SIM`, `WORLD`, `CLIMATE`)
 
