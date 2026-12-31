@@ -46,7 +46,6 @@ byteorder = "1"
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
 compact_str = { version = "0.10", features = ["serde"] }
-crossbeam = "0.8"
 derive_more = { version = "2", features = ["full", "into_iterator", "mul"] }
 dirs = "7"
 egui_extras = "0.36"

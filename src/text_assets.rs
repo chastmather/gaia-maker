@@ -1,13 +1,9 @@
+use super::*;
+
 use anyhow::bail;
-use bevy::asset::io::Reader;
-use bevy::asset::{AssetLoader, AsyncReadExt, LoadContext};
-use bevy::platform::collections::HashMap;
-use bevy::prelude::*;
-use crossbeam::atomic::AtomicCell;
+use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use regex::{Captures, Regex};
-use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, RwLock};
-use strum::{AsRefStr, EnumIter};
 
 #[derive(Clone, Copy, Debug)]
 pub struct TextAssetsPlugin;
@@ -16,24 +12,41 @@ impl Plugin for TextAssetsPlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<TranslationText>()
             .register_asset_loader(TextLoader)
-            .init_asset::<RandomNameList>()
-            .register_asset_loader(RandomNameListLoader);
+            .add_systems(
+                PreUpdate,
+                sync_text_language.run_if(resource_exists::<Translations>),
+            );
     }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
-pub struct TextConfig {
+pub(super) struct TextConfig {
     pub lang: Lang,
 }
 
 impl Default for TextConfig {
     fn default() -> Self {
-        Self { lang: Lang::English }
+        Self {
+            lang: Lang::English,
+        }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, EnumIter, AsRefStr)]
+#[derive(
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    EnumIter,
+    AsRefStr
+)]
 pub enum Lang {
+    #[default]
     #[strum(serialize = "en")]
     English,
     #[strum(serialize = "ja")]
@@ -80,20 +93,23 @@ macro_rules! t {
     }};
 }
 
-static LANG: AtomicCell<Lang> = AtomicCell::new(Lang::English);
-static TRANSLATION_TEXTS: LazyLock<RwLock<HashMap<Lang, TranslationText>>> =
-    LazyLock::new(|| RwLock::new(HashMap::default()));
-
-pub fn set_lang(lang: Lang) {
-    LANG.store(lang);
-}
-
-pub fn get_lang() -> Lang {
-    LANG.load()
-}
+static CURRENT_TRANSLATION: LazyLock<RwLock<TranslationText>> =
+    LazyLock::new(|| RwLock::new(TranslationText::default()));
 
 #[derive(Clone, Debug, Default, Asset, TypePath)]
-pub struct TranslationText(HashMap<String, String>);
+pub struct TranslationText {
+    text: HashMap<String, String>,
+    random_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Resource)]
+pub struct Translations(HashMap<Lang, TranslationText>);
+
+impl Translations {
+    pub fn text(&self, lang: Lang, key: &str) -> Option<&str> {
+        self.0.get(&lang)?.text.get(key).map(String::as_str)
+    }
+}
 
 #[derive(Debug, Resource)]
 pub struct TranslationTexts {
@@ -105,9 +121,9 @@ pub fn set_text_global(
     mut commands: Commands,
     translation_texts: Res<TranslationTexts>,
     assets: Res<Assets<TranslationText>>,
-    assets_random_name_list: Res<Assets<RandomNameList>>,
+    text_config: Res<TextConfig>,
 ) {
-    let mut map = HashMap::default();
+    let mut translations = HashMap::default();
     let mut random_name_list_map = HashMap::default();
 
     let langs = &[
@@ -116,38 +132,38 @@ pub fn set_text_global(
     ];
 
     for (lang, handles) in langs {
-        let mut text_handles = Vec::new();
+        let mut text = TranslationText::default();
         for handle in handles.iter() {
             if let Ok(handle) = handle.clone().try_typed::<TranslationText>() {
-                text_handles.push(handle);
-            } else if let Ok(handle) = handle.clone().try_typed::<RandomNameList>() {
-                random_name_list_map.insert(
-                    *lang,
-                    assets_random_name_list.get(&handle).cloned().unwrap(),
-                );
+                let loaded = assets.get(&handle).unwrap();
+                text.text
+                    .extend(loaded.text.iter().map(|(k, v)| (k.clone(), v.clone())));
+                text.random_names.extend(loaded.random_names.iter().cloned());
             }
         }
-        let translation_text = TranslationText(
-            text_handles
-                .iter()
-                .map(|h| assets.get(h).cloned().unwrap())
-                .flat_map(|t| t.0.into_iter())
-                .collect(),
-        );
-        map.insert(*lang, translation_text);
+        random_name_list_map.insert(*lang, RandomNameList(text.random_names.clone()));
+        translations.insert(*lang, text);
     }
 
-    let t = &mut TRANSLATION_TEXTS.write().unwrap();
-    **t = map;
+    *CURRENT_TRANSLATION.write().unwrap() =
+        translations.get(&text_config.lang).cloned().unwrap_or_default();
 
+    commands.insert_resource(Translations(translations));
     commands.insert_resource(RandomNameListMap(random_name_list_map));
+}
+
+fn sync_text_language(text_config: Res<TextConfig>, If(translations): If<Res<Translations>>) {
+    if !text_config.is_changed() {
+        return;
+    }
+    if let Some(text) = translations.0.get(&text_config.lang) {
+        *CURRENT_TRANSLATION.write().unwrap() = text.clone();
+    }
 }
 
 pub fn get_text<S: AsRef<str>>(s: S, map: HashMap<String, String>) -> String {
     let s = s.as_ref();
-    if let Some(translation_text) = TRANSLATION_TEXTS.read().unwrap().get(&LANG.load())
-        && let Some(text) = translation_text.0.get(s)
-    {
+    if let Some(text) = CURRENT_TRANSLATION.read().unwrap().text.get(s) {
         if map.is_empty() {
             return text.into();
         } else {
@@ -189,14 +205,34 @@ impl AssetLoader for TextLoader {
         reader.read_to_end(&mut bytes).await?;
 
         let mut dest_map = HashMap::default();
-        let map: toml::Table = toml::from_str(std::str::from_utf8(&bytes)?)?;
+        let mut map: toml::Table = toml::from_str(std::str::from_utf8(&bytes)?)?;
+        let random_names = match map.remove("random-names") {
+            Some(value) => parse_random_names(value)?,
+            None => Vec::new(),
+        };
         process_map(&map, &mut dest_map, &mut Vec::new())?;
 
-        Ok(TranslationText(dest_map))
+        Ok(TranslationText {
+            text: dest_map,
+            random_names,
+        })
     }
 
     fn extensions(&self) -> &[&str] {
         &["toml"]
+    }
+}
+
+fn parse_random_names(value: toml::Value) -> anyhow::Result<Vec<String>> {
+    match value {
+        toml::Value::Array(values) => values
+            .into_iter()
+            .map(|value| match value {
+                toml::Value::String(name) => Ok(name),
+                value => bail!("cannot use \"{}\" for random name", value),
+            })
+            .collect(),
+        value => bail!("cannot use \"{}\" for random-names", value),
     }
 }
 
@@ -232,43 +268,8 @@ fn process_map(
     Ok(())
 }
 
-#[derive(Clone, Debug, Default, Asset, TypePath)]
+#[derive(Clone, Debug, Default)]
 pub struct RandomNameList(pub Vec<String>);
 
 #[derive(Clone, Debug, Default, Resource)]
 pub struct RandomNameListMap(pub HashMap<Lang, RandomNameList>);
-
-#[derive(TypePath)]
-struct RandomNameListLoader;
-
-impl AssetLoader for RandomNameListLoader {
-    type Asset = RandomNameList;
-    type Settings = ();
-    type Error = anyhow::Error;
-
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _settings: &Self::Settings,
-        _load_context: &mut LoadContext<'_>,
-    ) -> Result<Self::Asset, Self::Error> {
-        let mut s = String::new();
-        reader.read_to_string(&mut s).await?;
-
-        Ok(RandomNameList(
-            s.lines()
-                .filter_map(|line| {
-                    if !line.trim_start().is_empty() {
-                        Some(line.to_owned())
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-        ))
-    }
-
-    fn extensions(&self) -> &[&str] {
-        &["random_name_list"]
-    }
-}

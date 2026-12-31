@@ -8,7 +8,11 @@ use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
 use serde::{Deserialize, Serialize};
 
-use crate::{audio::SoundEffectPlayer, text_assets::RandomNameListMap, tutorial::TUTORIAL_PLANET};
+use crate::{
+    audio::SoundEffectPlayer,
+    text_assets::{RandomNameListMap, TextConfig},
+    tutorial::TUTORIAL_PLANET,
+};
 
 use super::{MainMenuMode, UiTextures};
 
@@ -90,6 +94,7 @@ pub(super) fn new_planet(
     mut next: ResMut<NextState<MainMenuMode>>,
     textures: Res<UiTextures>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
+    text_config: Res<TextConfig>,
     random_name_list_map: Res<RandomNameListMap>,
     mut se_player: SoundEffectPlayer,
 ) -> Result {
@@ -198,7 +203,7 @@ pub(super) fn new_planet(
                         }
 
                         if let Some(random_name_list) =
-                            random_name_list_map.0.get(&crate::text_assets::get_lang())
+                            random_name_list_map.0.get(&text_config.lang)
                             && !random_name_list.0.is_empty()
                             && ui.button(t!("random-name")).clicked()
                         {

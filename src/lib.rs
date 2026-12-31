@@ -38,11 +38,14 @@ pub mod world;
 use std::path::PathBuf;
 
 use bevy::{
+    platform::collections::*,
     prelude::*,
     window::{PresentMode, WindowResolution},
     winit::WinitSettings,
 };
 use clap::Parser;
+use serde::{Deserialize, Serialize};
+use strum::{AsRefStr, EnumIter};
 
 const APP_NAME: &str = concat!("Gaia Maker v", env!("CARGO_PKG_VERSION"));
 

@@ -76,7 +76,6 @@ impl Config {
                 Self::default()
             }
         };
-        crate::text_assets::set_lang(conf.text.lang);
         conf
     }
 }

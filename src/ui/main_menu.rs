@@ -12,7 +12,7 @@ use crate::manage_planet::{
     GlobalData, LoadPlanetRequested, ManagePlanetError, NewPlanetRequested, SaveState,
 };
 
-use crate::text_assets::{Lang, TextConfig};
+use crate::text_assets::{Lang, TextConfig, Translations};
 use crate::tutorial::TUTORIAL_PLANET;
 
 use super::{new_planet, new_planet::NewPlanetState, saveload};
@@ -82,6 +82,7 @@ fn menu(
     global_data: Res<GlobalData>,
     saves: Res<SaveState>,
     mut text: ResMut<TextConfig>,
+    translations: Res<Translations>,
     mut draft: ResMut<NewPlanetState>,
     mut exit: MessageWriter<AppExit>,
     mut se_player: SoundEffectPlayer,
@@ -140,9 +141,11 @@ fn menu(
                 if selected != text.lang {
                     let default_name = draft.name == t!("new-planet");
                     text.lang = selected;
-                    crate::text_assets::set_lang(selected);
                     if default_name {
-                        draft.name = t!("new-planet");
+                        draft.name = translations
+                            .text(selected, "new-planet")
+                            .unwrap_or("new-planet")
+                            .to_owned();
                     }
                 }
             });
