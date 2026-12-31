@@ -22,7 +22,7 @@ features = ["deb"]
 anyhow = "1"
 arrayvec = { version = "0.7", features = ["serde"] }
 base64 = "0.23"
-bevy = { version = "0.20.0", default-features = false, features = ["2d", "bevy_ui_render", "bevy_winit", "gestures", "keyboard", "mouse", "multi_threaded", "touch", "webgl2", "webp", "x11"] }
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "bevy_ui_render", "bevy_winit", "gestures", "keyboard", "mouse", "multi_threaded", "touch", "webgl2", "webp", "x11"] }
 bevy_asset_loader = "0.28"
 bevy_common_assets = { version = "0.18", features = ["ron", "toml"] }
 bevy_egui = "0.43.1"
