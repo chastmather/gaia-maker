@@ -98,6 +98,9 @@ project = Project
 radius = Radius
 rainfall = Rainfall
 random-name = Random Name
+# Random names are ordered message attributes:
+# random-names =
+#     .item-1 = Alice
 reports = Reports
 resume = Resume
 save = Save

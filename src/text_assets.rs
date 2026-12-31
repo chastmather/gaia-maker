@@ -124,6 +124,7 @@ pub fn set_text_global(
         .ok_or_else(|| BevyError::warning("locales folder is not loaded"))?;
 
     let mut translations = HashMap::default();
+    let mut random_name_list_map = HashMap::default();
     for handle in &folder.handles {
         let Ok(handle) = handle.clone().try_typed::<BundleAsset>() else {
             continue;
@@ -134,13 +135,15 @@ pub fn set_text_global(
         let Some(lang) = Lang::from_locale(bundle.locale()) else {
             continue;
         };
-        translations.insert(lang, bundle.clone());
+        let bundle = bundle.clone();
+        random_name_list_map.insert(lang, random_name_list(&*bundle));
+        translations.insert(lang, bundle);
     }
 
     *CURRENT_BUNDLE.write().unwrap() = translations.get(&text_config.lang).cloned();
 
     commands.insert_resource(Translations(translations));
-    commands.insert_resource(RandomNameListMap::default());
+    commands.insert_resource(RandomNameListMap(random_name_list_map));
     Ok(())
 }
 
@@ -168,9 +171,37 @@ fn format_bundle(bundle: &BundleAsset, key: &str, map: HashMap<String, String>) 
         log::warn!("fluent formatting error for {key}: {error}");
     }
 
-    let mut formatted = formatted.into_owned();
-    formatted.retain(|c| c != '\u{2068}' && c != '\u{2069}');
-    Some(formatted)
+    Some(strip_isolating_marks(formatted.into_owned()))
+}
+
+fn strip_isolating_marks(mut text: String) -> String {
+    text.retain(|c| c != '\u{2068}' && c != '\u{2069}');
+    text
+}
+
+fn random_name_list<R, M>(bundle: &fluent::bundle::FluentBundle<R, M>) -> RandomNameList
+where
+    R: std::borrow::Borrow<fluent::FluentResource>,
+    M: fluent::memoizer::MemoizerKind,
+{
+    let Some(message) = bundle.get_message("random-names") else {
+        return RandomNameList::default();
+    };
+    let names = message
+        .attributes()
+        .map(|attribute| {
+            let mut errors = Vec::new();
+            let formatted = bundle.format_pattern(attribute.value(), None, &mut errors);
+            for error in errors {
+                log::warn!(
+                    "fluent formatting error for random-names.{}: {error}",
+                    attribute.id()
+                );
+            }
+            strip_isolating_marks(formatted.into_owned())
+        })
+        .collect();
+    RandomNameList(names)
 }
 
 pub fn get_text<S: AsRef<str>>(s: S, map: HashMap<String, String>) -> String {
@@ -187,3 +218,79 @@ pub struct RandomNameList(pub Vec<String>);
 
 #[derive(Clone, Debug, Default, Resource)]
 pub struct RandomNameListMap(pub HashMap<Lang, RandomNameList>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::AssetPlugin;
+    use std::time::{Duration, Instant};
+
+    #[derive(Resource)]
+    struct TestLocaleFolder(Handle<LoadedFolder>);
+
+    fn load_locale_folder(mut commands: Commands, server: Res<AssetServer>) {
+        commands.insert_resource(TestLocaleFolder(server.load_folder("locales")));
+    }
+
+    fn install_locales(
+        mut commands: Commands,
+        folder: Res<TestLocaleFolder>,
+        server: Res<AssetServer>,
+    ) {
+        if server.is_loaded_with_dependencies(folder.0.id()) {
+            commands.insert_resource(TranslationTexts {
+                locales: folder.0.clone(),
+            });
+        }
+    }
+
+    #[test]
+    fn locale_assets_load_format_switch_language_and_supply_random_names() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TextAssetsPlugin))
+            .insert_resource(TextConfig::default())
+            .add_systems(Startup, load_locale_folder)
+            .add_systems(Update, install_locales)
+            .add_systems(
+                Update,
+                set_text_global.run_if(resource_exists::<TranslationTexts>),
+            );
+        app.update();
+
+        let start = Instant::now();
+        while !app.world().contains_resource::<Translations>() {
+            app.update();
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "timed out loading locale assets"
+            );
+            std::thread::yield_now();
+        }
+
+        let translations = app.world().resource::<Translations>();
+        assert_eq!(
+            translations.text(Lang::English, "random-name").as_deref(),
+            Some("Random Name")
+        );
+        assert_eq!(
+            translations.text(Lang::Japanese, "random-name").as_deref(),
+            Some("ランダム名")
+        );
+
+        let mut args = HashMap::default();
+        args.insert("name".to_owned(), "Kepler".to_owned());
+        assert_eq!(get_text("msg/save-limit-file", args), "Delete: Kepler");
+
+        app.world_mut().resource_mut::<TextConfig>().lang = Lang::Japanese;
+        app.update();
+        assert_eq!(get_text("random-name", HashMap::default()), "ランダム名");
+
+        let resource = fluent::FluentResource::try_new(
+            "random-names =\n    .item-1 = Alice\n    .item-2 = Bob\n".to_owned(),
+        )
+        .unwrap();
+        let mut bundle = fluent::FluentBundle::new(vec!["en".parse().unwrap()]);
+        bundle.add_resource(resource).unwrap();
+        assert_eq!(random_name_list(&bundle).0, ["Alice", "Bob"]);
+    }
+}

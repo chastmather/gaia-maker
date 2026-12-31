@@ -98,6 +98,9 @@ project = プロジェクト
 radius = 半径
 rainfall = 降水量
 random-name = ランダム名
+# ランダム名は順序付きのメッセージ属性で指定します:
+# random-names =
+#     .item-1 = アリス
 reports = レポート
 resume = 再開
 save = セーブ
