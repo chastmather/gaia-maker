@@ -32,6 +32,7 @@ How you loop over a query affects both CPU cache performance and multi-threading
 
 ## Review Workflow
 
+- Feature branch notes in `AGENTS.md` may contain local detail; do not update them when the diff shows their deviations will be deleted after merge.
 - Create feature branches with the Zed task `git: create agent branch` (`.zed/tasks.json`), not raw git commands. It configures the `merge.ours` driver, adds `AGENTS.md`, `CLAUDE.md`, `.agents/**` and `.claude/**` to `.gitattributes` as `merge=ours`, and creates `agent/<author-slug>/<topic>` from `origin/refactor`, where `<author-slug>` comes from the git author identity (`git var GIT_AUTHOR_IDENT`, e.g. `zed-agent` in the agent terminal). Merges keep the current branch's copy of those agent files, so they stay local to each branch while remaining tracked.
 - Treat `refactor` as the integration branch. Keep the local `refactor` branch tracking `origin/refactor`; do not commit directly to it. To align a stale local base, run `git fetch origin` and `git branch -f refactor origin/refactor` only when the work is already preserved on a topic branch.
 - Group related changes into one topic branch created from `origin/refactor` and one PR. Do not open a new PR for every small change or follow-up fix: add follow-up commits to the current topic branch/PR. Create a new branch and PR only for a separate logical change. Do not create a separate review copy branch or duplicate commits.
