@@ -1,10 +1,8 @@
-mod convert;
 mod overlay;
 mod picking;
 
-use overlay::*;
-
 use super::*;
+use overlay::*;
 
 pub(crate) use convert::TileWorld;
 pub(crate) use overlay::ColorMaterials;
@@ -42,7 +40,7 @@ impl TileWorld for Coords {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, AsRefStr, Default, EnumIter, States)]
+#[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, AsRefStr, Default, EnumIter)]
 pub enum Overlay {
     On(MapLayer),
     #[default]
@@ -138,7 +136,7 @@ impl TilePosition {
                     custom_size: Vec2::splat(TILE_SIZE)
                 }
                 Anchor::BOTTOM_LEFT
-                Pickable::default()
+                Pickable
             //    Children [ {TerrainLayer::batch()} ]
         }
     }
@@ -167,4 +165,11 @@ fn request_redraws<C: Component>(positions: Query<Entity, With<C>>, mut commands
     for entity in &positions {
         commands.trigger(Redraw { entity });
     }
+}
+
+pub(super) trait TileWorld {
+    fn from_world(world: Vec2) -> Self;
+    fn origin(self) -> Transform;
+    fn sort_depth(self) -> f32;
+    fn center(self, depth: f32) -> Transform;
 }
