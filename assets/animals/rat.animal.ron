@@ -1,7 +1,7 @@
 (
-    size: medium,
+    size: Medium,
     cost: 20,
-    habitat: land,
+    habitat: Land,
     temp: (4, 38),
     settlement_effect: 1.0,
     civ_prob: 0.40,

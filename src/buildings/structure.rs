@@ -48,7 +48,6 @@ impl Attributes for Structure {
     AsRefStr,
     Default
 )]
-#[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 #[derive(TypePath)]
 pub enum Structure {
@@ -90,7 +89,6 @@ pub struct BuildingAttrs {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 #[derive(Serialize, Deserialize, AsRefStr)]
-#[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 pub enum BuildingControl {
     #[default]
@@ -100,7 +98,6 @@ pub enum BuildingControl {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[derive(Serialize, Deserialize, EnumString, EnumIter, AsRefStr)]
-#[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 #[derive(TypePath)]
 pub enum SpaceBuilding {

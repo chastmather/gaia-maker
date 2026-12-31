@@ -1,7 +1,7 @@
 (
-    size: medium,
+    size: Medium,
     cost: 20,
-    habitat: biomes(["ocean", "tropical-rainforest"]),
+    habitat: Biomes([Ocean, TropicalRainforest]),
     temp: (20, 34),
     settlement_effect: 0.4,
     civ_prob: 0.10,

@@ -1,6 +1,6 @@
 (
     id: "barren",
-    habitability: hostile,
+    habitability: Hostile,
     radius: (5200, 300),
     solar_constant: (650, 40),
     geothermal_power: (1.0e+11, 1.0e+10),

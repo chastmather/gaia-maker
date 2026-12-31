@@ -547,7 +547,7 @@ fn calc_biomass_consumption_dist_by_settlements(
     }
 }
 use serde::{Deserialize, Serialize};
-use serde_with::{DisplayFromStr, Same, serde_as};
+use serde_with::serde_as;
 
 #[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource, Asset, TypePath)]
@@ -603,13 +603,9 @@ pub struct BiomeParams {
     pub before_start_biome_transition_probability: Probability<f32>,
 }
 
-#[serde_as]
 #[derive(Clone, Debug, Deserialize, Asset, TypePath)]
 #[serde(transparent)]
-struct BiomeListAsset(
-    #[serde_as(as = "std::collections::HashMap<DisplayFromStr, Same>")]
-    std::collections::HashMap<Biome, BiomeAttrs>,
-);
+struct BiomeListAsset(std::collections::HashMap<Biome, BiomeAttrs>);
 
 pub(crate) fn assets(app: &mut App) {
     let handle = crate::assets::ron_asset::<BiomeListAsset>(app, "biomes/list.biomes.ron");

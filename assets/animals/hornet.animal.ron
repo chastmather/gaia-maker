@@ -1,7 +1,7 @@
 (
-    size: small,
+    size: Small,
     cost: 2,
-    habitat: land,
+    habitat: Land,
     growth_speed: 140,
     temp: (8, 35),
     settlement_effect: 0.6,

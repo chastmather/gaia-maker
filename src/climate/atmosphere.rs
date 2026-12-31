@@ -24,7 +24,6 @@ use strum::{AsRefStr, EnumIter, EnumString};
     EnumIter,
     AsRefStr
 )]
-#[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 pub enum GasKind {
     Oxygen,

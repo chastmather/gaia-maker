@@ -12,7 +12,6 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::{Res, ResMut};
 use num_derive::FromPrimitive;
 use rand::distr::Distribution;
-use serde_with::DisplayFromStr;
 use strum::{AsRefStr, FromRepr};
 
 /// Animal attributes from `assets/animals/*.animal.ron`.
@@ -56,7 +55,6 @@ fn animal_ratio_attr_default() -> f32 {
     FromPrimitive,
     FromRepr
 )]
-#[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
 #[repr(u8)]
 pub enum AnimalSize {
@@ -73,13 +71,11 @@ impl AnimalSize {
     }
 }
 
-#[serde_as]
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum AnimalHabitat {
     Land,
     Sea,
-    Biomes(#[serde_as(as = "Vec<DisplayFromStr>")] Vec<Biome>),
+    Biomes(Vec<Biome>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]

@@ -1,7 +1,7 @@
 (
-    size: small,
+    size: Small,
     cost: 2,
-    habitat: sea,
+    habitat: Sea,
     growth_speed: 120,
     temp: (5, 35),
     settlement_effect: 0.8,

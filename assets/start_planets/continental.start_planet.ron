@@ -1,6 +1,6 @@
 (
     id: "continental",
-    habitability: ideal,
+    habitability: Ideal,
     radius: (6200, 300),
     solar_constant: (1350, 120),
     elevation: (7000.0, 1000.0),

@@ -9,7 +9,6 @@ use strum::{AsRefStr, EnumString};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[derive(Serialize, Deserialize, EnumString, AsRefStr)]
-#[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "kebab-case")]
 pub enum PlanetHabitability {
     Ideal,

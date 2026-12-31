@@ -1,6 +1,6 @@
 (
     id: "ice",
-    habitability: adequate,
+    habitability: Adequate,
     radius: (5500, 100),
     solar_constant: (850, 30),
     elevation: (7000.0, 1000.0),
