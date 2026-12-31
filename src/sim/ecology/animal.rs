@@ -26,7 +26,6 @@ use std::{collections::BTreeMap, sync::LazyLock};
 #[derive(Clone, Debug, Serialize, Deserialize, Asset, TypePath)]
 pub struct AnimalAttr {
     pub size: AnimalSize,
-    #[serde(rename = "cost")]
     pub spawn_cost: f32,
     pub habitat: AnimalHabitat,
     #[serde(default = "animal_ratio_attr_default")]

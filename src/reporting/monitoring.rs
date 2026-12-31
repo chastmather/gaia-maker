@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 /// Monitoring thresholds from `assets/params/default.monitoring.ron`.
 #[derive(Clone, Debug, Serialize, Deserialize, FromWorld, Resource, Asset, TypePath)]
 pub struct MonitoringParams {
-    #[serde(rename = "interval_cycles")]
     pub sample_period: usize,
     pub warn_high_temp_threshold: f32,
     pub warn_low_temp_threshold: f32,

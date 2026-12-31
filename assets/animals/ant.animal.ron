@@ -1,6 +1,6 @@
 (
     size: Small,
-    cost: 2,
+    spawn_cost: 2,
     habitat: Land,
     growth_speed: 140,
     temp: (5, 50),

@@ -1,6 +1,6 @@
 (
     size: Medium,
-    cost: 30,
+    spawn_cost: 30,
     habitat: Biomes([Ocean, TropicalRainforest]),
     temp: (4, 38),
     livable_oxygen_range: (0.14, 0.45),

@@ -4,7 +4,6 @@ mod picking;
 use super::*;
 use overlay::*;
 
-pub(crate) use convert::TileWorld;
 pub(crate) use overlay::ColorMaterials;
 pub(crate) use picking::{TilePickingPlugin, TilePickingSystems};
 

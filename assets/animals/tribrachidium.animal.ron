@@ -1,6 +1,6 @@
 (
     size: Medium,
-    cost: 40,
+    spawn_cost: 40,
     habitat: Sea,
     temp: (15, 32),
     livable_oxygen_range: (0.14, 0.45),
