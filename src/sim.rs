@@ -1,16 +1,19 @@
 use super::*;
+use std::time::Duration;
 
+use bevy::app::PluginGroupBuilder;
+
+use crate::{manage_planet::ManageConfig, ui::WindowsOpenState, world::Planet};
+
+pub mod buildings;
+pub mod civilization;
+pub mod climate;
+pub mod ecology;
+pub mod events;
 pub mod new;
 pub mod params;
 pub mod resources;
-pub mod simulation;
-
-use crate::ecology::animal::AnimalId;
-use crate::world::{Planet, PlanetMap, Tile};
-use bevy::prelude::*;
-use rand::RngExt;
-use rand::rngs::SmallRng;
-use std::f32::consts::PI;
+pub mod terrain;
 
 /// Holds data for simulation
 #[derive(Resource)]
@@ -19,64 +22,110 @@ pub struct Sim {
     pub seed: u64,
     /// Fast rng for simulation
     pub rng: SmallRng,
-    /// Before start simulation or not
-    pub(crate) before_start: bool,
-    /// Planet size
-    pub size: (usize, usize),
-    /// Tile area [m^2]
-    pub tile_area: f32,
-    /// The number of tiles
-    pub n_tiles: usize,
-    /// Area factor relative to a planet of default size
-    pub planet_area_factor: f32,
 }
 
 impl Sim {
-    fn with_size(planet: &Planet, size: (usize, usize), default_radius: f32) -> Self {
-        let n_tiles = size.0 * size.1;
-        let tile_area = 4.0 * PI * planet.identity.radius * planet.identity.radius
-            / (size.0 as f32 * size.1 as f32);
-        let planet_area_factor = (planet.identity.radius / default_radius).powi(2);
-
+    pub fn new() -> Self {
         let mut rng = crate::support::misc::get_rng();
         let seed: u64 = rng.random();
 
-        Sim {
-            rng,
-            seed,
-            before_start: false,
-            size,
-            tile_area,
-            n_tiles,
-            planet_area_factor,
+        Sim { rng, seed }
+    }
+}
+
+/// Systems that advance or observe the planet simulation each fixed tick.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PlanetSimulationSet;
+
+/// Request to rebuild derived state without advancing time or awarding income.
+#[derive(Event)]
+pub struct RefreshPlanet;
+
+/// Business-logic plugins that make up the planet simulation.
+pub(crate) struct SimulationPlugins;
+
+impl PluginGroup for SimulationPlugins {
+    fn build(self) -> PluginGroupBuilder {
+        PluginGroupBuilder::start::<Self>()
+            .add(SimulationGate)
+            .add(new::PlanetGenerationPlugin)
+            .add_group(crate::sim::climate::ClimatePlugins)
+            .add(crate::sim::ecology::EcologyPlugin)
+            .add(crate::sim::terrain::TerrainPlugin)
+            .add(crate::sim::civilization::CivilizationPlugin)
+            .add(crate::reporting::ReportingPlugin)
+            .add(crate::sim::events::EventsPlugin)
+    }
+}
+
+struct SimulationGate;
+
+impl Plugin for SimulationGate {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            FixedUpdate,
+            PlanetSimulationSet
+                .run_if(new::warming_up.or_else(in_state(GameState::InGame).and_then(sim_gate))),
+        )
+        .add_systems(FixedUpdate, advance_cycle.in_set(PlanetSimulationSet));
+    }
+}
+
+fn sim_gate(
+    speed: Res<GameSpeed>,
+    time: Res<Time<Real>>,
+    wos: Res<WindowsOpenState>,
+    conf: Res<ManageConfig>,
+    (mut last_advance_planet, mut last_frame, mut delay_counter): (
+        Local<Duration>,
+        Local<Duration>,
+        Local<u8>,
+    ),
+) -> bool {
+    if wos.save || wos.load {
+        return false;
+    }
+
+    let now = time.elapsed();
+
+    let advance_planet = match *speed {
+        GameSpeed::Paused => false,
+        GameSpeed::Slow => {
+            now - *last_advance_planet > Duration::from_millis(conf.slow_speed_sim_duration_ms)
         }
-    }
+        GameSpeed::Medium => {
+            now - *last_advance_planet > Duration::from_millis(conf.medium_speed_sim_duration_ms)
+        }
+        GameSpeed::Fast => {
+            let diff = now - *last_frame;
+            if diff > Duration::from_millis(1000 / 50) {
+                let n = diff.subsec_millis() / (1000 / 60);
+                *delay_counter = delay_counter.saturating_add(n as u8);
+            } else {
+                *delay_counter = delay_counter.saturating_sub(1);
+            }
+            if *delay_counter < 100 {
+                true
+            } else {
+                now - *last_advance_planet
+                    > Duration::from_millis(conf.medium_speed_sim_duration_ms / 2)
+            }
+        }
+    };
+    let advance_planet = if advance_planet {
+        now - *last_frame < Duration::from_millis(1000 / 30)
+    } else {
+        advance_planet
+    };
 
-    pub fn new_from_map(planet: &Planet, map: &PlanetMap<Tile>, default_radius: f32) -> Self {
-        let size = map.sides();
-        Self::with_size(planet, size, default_radius)
+    if advance_planet {
+        // debug::clear_logs(hover_tile.as_deref().and_then(HoverTile::coords));
+        *last_advance_planet = now;
     }
-
-    /// Return the factor to calculate tile biomass [Mt] from density.
-    pub fn biomass_density_to_mass(&self) -> f32 {
-        self.tile_area * 1.0e-9
-    }
+    *last_frame = now;
+    advance_planet
 }
 
-/// Shared energy supply per tile, rebuilt each cycle.
-#[derive(Resource, Default)]
-pub struct CycleCache {
-    pub energy_wind_solar: f32,
-}
-
-#[derive(Component, Default)]
-pub(crate) struct TileDomain(pub Option<AnimalId>);
-
-#[derive(Component, Default)]
-pub(crate) struct SettlementCongestion(pub f32);
-
-#[derive(Component, Default)]
-pub(crate) struct TileEnergy {
-    pub efficiency: f32,
-    pub hydro_geothermal: f32,
+pub(crate) fn advance_cycle(mut planet: ResMut<Planet>) {
+    planet.cycles += 1;
 }

@@ -1,12 +1,10 @@
-use crate::buildings::requirement::Requirement;
-use crate::buildings::structure::{
-    SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap,
-};
-use crate::civilization::civ::Civs;
-use crate::ecology::animal::{AnimalEvolution, AnimalId, CivProb};
-use crate::sim::simulation::PlanetRefresh;
-use crate::terrain::biome::Forestation;
+use crate::sim::buildings::requirement::Requirement;
+use crate::sim::civilization::civ::Civs;
+use crate::sim::ecology::animal::{AnimalEvolution, AnimalId, CivProb};
+use crate::sim::RefreshPlanet;
+use crate::sim::terrain::biome::Forestation;
 use crate::world::{BuildingControlValue, Planet};
+use crate::sim::buildings::{SpaceBuilding, SpaceBuildingAttrMap, Structure, StructureAttrMap};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use strum::{AsRefStr, EnumIter, IntoEnumIterator};
@@ -135,7 +133,7 @@ fn planet_control(
                 .add(egui::Slider::new(rate, -100..=100).suffix("%"))
                 .changed()
         {
-            commands.run_schedule(PlanetRefresh);
+            commands.trigger(RefreshPlanet);
             se_player.play_if_stopped("slider");
         }
     } else {

@@ -26,6 +26,12 @@ pub fn data_dir() -> Option<&'static std::path::Path> {
 //         .collect()
 // }
 
+#[cfg(test)]
+fn find_data_dir() -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(not(test))]
 fn find_data_dir() -> Option<std::path::PathBuf> {
     dirs::data_dir().map(|path| path.join(env!("CARGO_PKG_NAME")))
 }

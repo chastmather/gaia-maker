@@ -1,19 +1,15 @@
 use super::*;
-use crate::civilization::civ::Civs;
-use crate::reporting::monitoring::MonitoringParams;
-use crate::reporting::stat::PlanetStats;
-use crate::sim::new::StartParams;
+use crate::sim::civilization::civ::Civs;
+use crate::sim::new::GeneratePlanet;
 use crate::sim::resources::Resources;
-use crate::sim::simulation::PlanetSimulation;
 use crate::world::{Planet, PlanetMap, Tile};
-use std::time::Duration;
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 use geom::Coords;
 
 use crate::draw::TileWorld;
 use crate::screen::Centering;
-use crate::ui::{UiWindowsSystemSet, WindowsOpenState};
+use crate::ui::UiWindowsSystemSet;
 use crate::{GameSpeed, GameState};
 
 pub use crate::saveload::SaveState;
@@ -26,10 +22,10 @@ const GLOBAL_DATA_FILE_NAME: &str = "global.json";
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize, Resource)]
 pub struct ManageConfig {
     pub autosave_enabled: bool,
-    pub autosave_cycle_duration: u64,
+    pub autosave_cycle_duration: usize,
     pub autosave_max_files: usize,
     pub manual_max_files: usize,
-    pub report_lifespan: u64,
+    pub report_lifespan: usize,
     pub slow_speed_sim_duration_ms: u64,
     pub medium_speed_sim_duration_ms: u64,
 }
@@ -55,7 +51,8 @@ pub struct GlobalData {
 
 #[derive(Clone, Debug, Event)]
 pub struct NewPlanetRequested {
-    pub start: StartParams,
+    pub name: String,
+    pub start: GeneratePlanet,
 }
 
 #[derive(Clone, Debug, Event)]
@@ -106,6 +103,13 @@ impl Plugin for ManagePlanetPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(pause_on_switch)
             .add_observer(on_new_planet)
+            .add_systems(
+                FixedUpdate,
+                autosave
+                    .in_set(crate::sim::PlanetSimulationSet)
+                    .after(crate::sim::advance_cycle)
+                    .run_if(in_state(GameState::InGame)),
+            )
             .add_observer(on_load_planet)
             .add_observer(on_save_planet)
             .add_observer(on_delete_save)
@@ -117,13 +121,6 @@ impl Plugin for ManagePlanetPlugin {
                 (load_global_data, set_save_state),
             )
             .add_systems(OnEnter(GameState::MainMenu), reset_save_state)
-            .add_systems(
-                FixedUpdate,
-                update
-                    .pipe(run_simulation)
-                    .pipe(finish_simulation)
-                    .run_if(in_state(GameState::InGame)),
-            )
             .add_observer(save_global_data_on_changed)
             .add_systems(
                 Update,
@@ -183,90 +180,8 @@ fn reset_save_state(mut save_state: ResMut<SaveState>) {
     save_state.change_current("", false);
 }
 
-fn pause_on_switch(_: On<Add<Planet>>, mut speed: ResMut<GameSpeed>) {
+fn pause_on_switch(_: On<Insert<Planet>>, mut speed: ResMut<GameSpeed>) {
     *speed = GameSpeed::Paused
-}
-
-fn update(
-    speed: Res<GameSpeed>,
-    time: Res<Time<Real>>,
-    wos: Res<WindowsOpenState>,
-    conf: Res<ManageConfig>,
-    (mut last_advance_planet, mut last_frame, mut delay_counter): (
-        Local<Duration>,
-        Local<Duration>,
-        Local<u8>,
-    ),
-) -> bool {
-    if wos.save || wos.load {
-        return false;
-    }
-
-    let now = time.elapsed();
-
-    let advance_planet = match *speed {
-        GameSpeed::Paused => false,
-        GameSpeed::Slow => {
-            now - *last_advance_planet > Duration::from_millis(conf.slow_speed_sim_duration_ms)
-        }
-        GameSpeed::Medium => {
-            now - *last_advance_planet > Duration::from_millis(conf.medium_speed_sim_duration_ms)
-        }
-        GameSpeed::Fast => {
-            let diff = now - *last_frame;
-            if diff > Duration::from_millis(1000 / 50) {
-                let n = diff.subsec_millis() / (1000 / 60);
-                *delay_counter = delay_counter.saturating_add(n as u8);
-            } else {
-                *delay_counter = delay_counter.saturating_sub(1);
-            }
-            if *delay_counter < 100 {
-                true
-            } else {
-                now - *last_advance_planet
-                    > Duration::from_millis(conf.medium_speed_sim_duration_ms / 2)
-            }
-        }
-    };
-    let advance_planet = if advance_planet {
-        now - *last_frame < Duration::from_millis(1000 / 30)
-    } else {
-        advance_planet
-    };
-
-    if advance_planet {
-        // debug::clear_logs(hover_tile.as_deref().and_then(HoverTile::coords));
-        *last_advance_planet = now;
-    }
-    *last_frame = now;
-    advance_planet
-}
-
-fn run_simulation(In(advance): In<bool>, world: &mut World) -> bool {
-    if advance {
-        world.run_schedule(PlanetSimulation);
-    }
-    advance
-}
-
-fn finish_simulation(
-    In(advance): In<bool>,
-    mut planet: ResMut<Planet>,
-    stats: Res<PlanetStats>,
-    monitoring: Res<MonitoringParams>,
-    config: Res<ManageConfig>,
-    mut cmd: Commands,
-) {
-    if !advance {
-        return;
-    }
-    planet.monitor(&stats, &monitoring, config.report_lifespan);
-    if config.autosave_enabled && planet.cycles % config.autosave_cycle_duration == 0 {
-        cmd.trigger(SavePlanetRequested {
-            auto: true,
-            new_name: None,
-        });
-    }
 }
 
 #[derive(Clone, Debug, Event, Resource)]
@@ -288,14 +203,19 @@ struct ManagementResources<'w> {
     global_data: ResMut<'w, GlobalData>,
 }
 
-fn on_new_planet(
-    _on: On<NewPlanetRequested>,
-    _cmd: Commands,
-    _pending: ResMut<PendingPlanetInstall>,
-    _save_state: ResMut<SaveState>,
-    _global_data: ResMut<GlobalData>,
-) {
-    todo!("generate the planet, register its save directory, then trigger InstallPlanet")
+fn on_new_planet(request: On<NewPlanetRequested>, mut save_state: ResMut<SaveState>) {
+    let name = request.name.replace(['/', '\\', '\0'], " ");
+    let name = name.trim_matches(['.', ' ']);
+    let name = if name.is_empty() { "planet" } else { name };
+    let directory = crate::saveload::check_save_dir_name_dup(&save_state.dirs, name.to_owned());
+    save_state.change_current(&directory, true);
+    if matches!(&request.start, GeneratePlanet::Preset(id) if id == crate::tutorial::TUTORIAL_PLANET)
+    {
+        save_state.save_file_metadata.tutorial_state = Some(default());
+    }
+    save_state
+        .dirs
+        .push_front((crate::saveload::SavedTime::now(), directory));
 }
 
 fn on_load_planet(
@@ -307,8 +227,17 @@ fn on_load_planet(
     todo!("load into PendingPlanetInstall, or emit ManagePlanetError and revert SaveState")
 }
 
+fn autosave(planet: Res<Planet>, config: Res<ManageConfig>, mut commands: Commands) {
+    if config.autosave_enabled && planet.cycles.is_multiple_of(config.autosave_cycle_duration) {
+        commands.trigger(SavePlanetRequested {
+            auto: true,
+            new_name: None,
+        });
+    }
+}
+
 fn on_save_planet(
-    _on: On<SavePlanetRequested>,
+    request: On<SavePlanetRequested>,
     _cmd: Commands,
     _planet: Res<Planet>,
     _resources: Res<Resources>,
@@ -317,6 +246,10 @@ fn on_save_planet(
     _global_data: ResMut<GlobalData>,
     _config: Res<ManageConfig>,
 ) {
+    if request.auto {
+        log::warn!("Autosave unavailable while planet persistence is unfinished");
+        return;
+    }
     todo!("snapshot planet data, write the save, and update SaveState and GlobalData")
 }
 
@@ -325,12 +258,16 @@ fn on_delete_save(_on: On<DeleteSaveRequested>, _cmd: Commands, _save_state: Res
 }
 
 fn install_planet(
-    _on: On<InstallPlanet>,
-    _cmd: Commands,
-    _pending: ResMut<PendingPlanetInstall>,
-    _next_state: ResMut<NextState<GameState>>,
+    _: On<InstallPlanet>,
+    mut commands: Commands,
+    planet: Res<Planet>,
+    mut next: ResMut<NextState<GameState>>,
 ) {
-    todo!("replace tiles and planet resources, center the camera, and enter GameState::InGame")
+    let (w, h) = planet.sides();
+    commands.trigger(Centering::new(
+        Coords(w as i32, h as i32).origin().translation.truncate() / 2.0,
+    ));
+    next.set(GameState::InGame);
 }
 
 // fn manage_planet(

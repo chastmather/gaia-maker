@@ -88,7 +88,7 @@ trait Achievements: Event {
         planet: Res<Planet>,
         res: Res<Resources>,
         mut unlocked_achievements: ResMut<UnlockedAchievements>,
-        civs: Res<crate::civilization::civ::Civs>,
+        civs: Res<crate::sim::civilization::civ::Civs>,
         mut se_player: SoundEffectPlayer,
         time: Res<Time<Real>>,
         mut cmd: Commands,

@@ -24,15 +24,9 @@ mod title_screen;
 mod tutorial;
 mod ui;
 
-pub mod buildings;
-pub mod civilization;
-pub mod climate;
-pub mod ecology;
-pub mod events;
 pub mod reporting;
 pub mod sim;
 mod support;
-pub mod terrain;
 pub mod world;
 
 use std::path::PathBuf;
@@ -44,8 +38,11 @@ use bevy::{
     winit::WinitSettings,
 };
 use clap::Parser;
+use derive_more::IsVariant;
+use geom::{Direction, VDirection};
+use rand::{RngExt, rngs::SmallRng};
 use serde::{Deserialize, Serialize};
-use strum::{AsRefStr, EnumIter};
+use strum::{AsRefStr, EnumCount, EnumIter, EnumString, FromRepr, IntoEnumIterator};
 
 const APP_NAME: &str = concat!("Gaia Maker v", env!("CARGO_PKG_VERSION"));
 
@@ -79,7 +76,9 @@ pub fn build() -> App {
             ..default()
         });
     #[cfg(test)]
-    let default_plugins = default_plugins.disable::<bevy::winit::WinitPlugin>();
+    let default_plugins = default_plugins
+        .disable::<bevy::winit::WinitPlugin>()
+        .disable::<bevy::log::LogPlugin>();
 
     let mut app = App::new();
     app.init_resource::<text_assets::TextConfig>()
@@ -104,14 +103,12 @@ pub fn build() -> App {
         .add_plugins(audio::GameAudioPlugin)
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
-        .init_resource::<world::Planet>()
-        .init_resource::<sim::CycleCache>()
         .add_plugins(draw::TilePickingPlugin)
         .add_plugins(action::ActionPlugin)
-        .add_plugins(sim::simulation::SimulationPlugin)
         .add_plugins(manage_planet::ManagePlanetPlugin)
         .add_plugins(ui::UiPlugin)
         .add_plugins(achievement_save::AchievementPlugin)
+        .add_plugins(sim::SimulationPlugins)
         .insert_resource(WinitSettings::game())
         .init_resource::<GameSpeed>();
     app

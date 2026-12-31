@@ -3,6 +3,7 @@
     cost: 20,
     habitat: Land,
     temp: (8, 28),
+    livable_oxygen_range: (0.14, 0.45),
     settlement_effect: 0.2,
     civ_prob: 0.80,
     color: (0xa5, 0x50, 0x00),

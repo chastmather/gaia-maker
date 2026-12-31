@@ -1,5 +1,5 @@
 use super::*;
-use crate::ecology::animal::AnimalId;
+use crate::sim::ecology::animal::AnimalId;
 use crate::geom;
 mod achievements;
 mod animals;

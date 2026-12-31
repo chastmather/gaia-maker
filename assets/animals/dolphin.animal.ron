@@ -3,6 +3,7 @@
     cost: 30,
     habitat: Biomes([Ocean, TropicalRainforest]),
     temp: (4, 38),
+    livable_oxygen_range: (0.14, 0.45),
     settlement_effect: 0.2,
     civ_prob: 0.2,
     color: (0xff, 0x00, 0xff),

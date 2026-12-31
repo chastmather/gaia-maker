@@ -213,7 +213,7 @@ fn typed_handles_by_path<T: Asset>(
         .collect()
 }
 
-pub(crate) struct PlanetAssetsPlugin;
+struct PlanetAssetsPlugin;
 
 #[derive(Resource)]
 pub(super) struct PlanetFolders {
@@ -223,24 +223,7 @@ pub(super) struct PlanetFolders {
 
 impl Plugin for PlanetAssetsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            crate::buildings::structure::assets,
-            crate::ecology::animal::assets,
-            crate::climate::atmosphere::assets,
-            crate::terrain::biome::assets,
-            crate::civilization::civ::assets,
-            crate::civilization::civ_energy::assets,
-            crate::climate::heat_transfer::assets,
-            crate::terrain::map_generator::assets,
-            crate::reporting::monitoring::assets,
-            crate::sim::new::assets,
-            crate::sim::resources::assets,
-            crate::reporting::stat::assets,
-            crate::events::assets,
-            crate::civilization::war::assets,
-            crate::climate::water::assets,
-        ))
-        .add_systems(
+        app.add_systems(
             OnEnter(crate::GameState::AssetLoading),
             |mut commands: Commands, server: Res<AssetServer>| {
                 commands.insert_resource(PlanetFolders {
@@ -272,6 +255,11 @@ pub fn load_planet_assets() -> App {
     .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
     .init_state::<GameState>()
     .add_plugins(PlanetAssetsPlugin)
+    .add_plugins(bevy::scene::ScenePlugin)
+    .add_plugins(crate::sim::SimulationPlugins)
+    .init_resource::<crate::GameSpeed>()
+    .init_resource::<crate::manage_planet::ManageConfig>()
+    .init_resource::<crate::ui::WindowsOpenState>()
     .add_systems(
         Update,
         enter_main_menu.run_if(in_state(GameState::AssetLoading).and_then(planet_assets_ready)),

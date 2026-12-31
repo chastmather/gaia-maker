@@ -1,5 +1,5 @@
 use super::*;
-use crate::civilization::civ::Civs;
+use crate::sim::civilization::civ::Civs;
 use crate::sim::resources::Resources;
 use crate::world::Planet;
 use bevy::{diagnostic::DiagnosticsStore, ecs::system::SystemParam, prelude::*};

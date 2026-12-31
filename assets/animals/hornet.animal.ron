@@ -4,6 +4,7 @@
     habitat: Land,
     growth_speed: 140,
     temp: (8, 35),
+    livable_oxygen_range: (0.05, 0.50),
     settlement_effect: 0.6,
     civ_prob: 0.02,
     color: (0xf7, 0xe9, 0x00),

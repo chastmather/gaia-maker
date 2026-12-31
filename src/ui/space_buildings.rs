@@ -1,21 +1,14 @@
-use crate::buildings::structure::{
-    BuildingAttrs, SpaceBuilding, SpaceBuildingAttrMap, StructureAttrMap,
-};
+use super::*;
+use crate::audio::SoundEffectPlayer;
+use crate::sim::RefreshPlanet;
+use crate::sim::buildings::{BuildingAttrs, SpaceBuilding, SpaceBuildingAttrMap, StructureAttrMap};
 use crate::sim::resources::{Cost, Resources};
-use crate::sim::simulation::PlanetRefresh;
 use crate::world::{BuildingControlValue, Planet};
-use bevy::prelude::*;
 use bevy_egui::{
     EguiContexts,
     egui::{self, epaint, load::SizedTexture},
 };
 use compact_str::format_compact;
-use strum::IntoEnumIterator;
-
-use super::{
-    HELP_TOOLTIP_WIDTH, OccupiedScreenSpace, UiTextures, WindowsOpenState, help::HelpItem,
-};
-use crate::audio::SoundEffectPlayer;
 
 const BUILDING_BACKGROUND_SIZE: (usize, usize) = (336, 48);
 
@@ -120,7 +113,7 @@ pub fn buildng_row(
 
     let response = ui.add(BuildingImage::new(kind, building.n, textures));
     if response.hovered() {
-        let help_item = HelpItem::SpaceBuildings(kind);
+        let help_item = help::HelpItem::SpaceBuildings(kind);
         let right_top = response.rect.right_top();
         let pos = if right_top.x + HELP_TOOLTIP_WIDTH < window_width {
             right_top
@@ -140,7 +133,7 @@ pub fn buildng_row(
                 .on_disabled_hover_ui(|ui| cannot_build_reason.ui(ui, textures));
         } else if ui.button("+1").clicked() {
             commands.run_system_cached_with(SpaceBuilding::build, kind);
-            commands.run_schedule(PlanetRefresh);
+            commands.trigger(RefreshPlanet);
             se_player.play("build-space");
         }
 
@@ -151,7 +144,7 @@ pub fn buildng_row(
             } else if ui.button("+5").clicked() {
                 for _ in 0..5 {
                     commands.run_system_cached_with(SpaceBuilding::build, kind);
-                    commands.run_schedule(PlanetRefresh);
+                    commands.trigger(RefreshPlanet);
                 }
                 se_player.play("build-space");
             }
@@ -161,12 +154,12 @@ pub fn buildng_row(
             if n > 0 {
                 if ui.button("-1").clicked() {
                     commands.run_system_cached_with(SpaceBuilding::demolish, (kind, 1));
-                    commands.run_schedule(PlanetRefresh);
+                    commands.trigger(RefreshPlanet);
                     se_player.play("demolish");
                 }
                 if build_max >= 5 && ui.button("-5").clicked() {
                     commands.run_system_cached_with(SpaceBuilding::demolish, (kind, 5));
-                    commands.run_schedule(PlanetRefresh);
+                    commands.trigger(RefreshPlanet);
                     se_player.play("demolish");
                 }
             } else {
@@ -187,7 +180,7 @@ pub fn buildng_row(
                 .add(egui::Slider::new(rate, -100..=100).suffix("%"))
                 .changed()
             {
-                commands.run_schedule(PlanetRefresh);
+                commands.trigger(RefreshPlanet);
                 se_player.play_if_stopped("slider");
             }
         }

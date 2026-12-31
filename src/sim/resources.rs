@@ -1,5 +1,5 @@
+use crate::manage_planet::NewPlanetRequested;
 use crate::reporting::stat::PlanetStats;
-use crate::sim::new::StartParams;
 use bevy::prelude::*;
 use bevy::prelude::{Res, ResMut, Resource};
 use serde::{Deserialize, Serialize};
@@ -34,18 +34,11 @@ pub struct Resources {
 }
 
 impl Resources {
-    pub fn new(start_params: &StartParams) -> Self {
-        Self {
-            material: start_params.initial.material,
-            ..Default::default()
-        }
-    }
-
     pub fn surplus_power(&self) -> f32 {
         self.power - self.used_power
     }
 
-    pub(crate) fn update_gene_income(
+    fn update_gene_income(
         mut res: ResMut<Self>,
         stats: Res<PlanetStats>,
         params: Res<ResourceParams>,
@@ -102,5 +95,28 @@ pub struct ResourceParams {
 }
 
 pub(crate) fn assets(app: &mut App) {
+    #[derive(Deserialize)]
+    struct InitialStock {
+        material: f32,
+    }
+    let stock: InitialStock = crate::sim::new::read_start();
+    app.add_observer(move |_: On<NewPlanetRequested>, mut commands: Commands| {
+        commands.insert_resource(Resources {
+            material: stock.material,
+            ..default()
+        });
+    });
+    app.add_observer(|_: On<crate::sim::RefreshPlanet>, mut commands: Commands| {
+        commands.run_system_cached(Resources::update_gene_income);
+    });
+    app.add_systems(
+        FixedUpdate,
+        (
+            Resources::update_gene_income,
+            |mut resources: ResMut<Resources>| resources.apply_diff(),
+        )
+            .in_set(crate::sim::PlanetSimulationSet)
+            .run_if(in_state(crate::GameState::InGame)),
+    );
     crate::assets::ron_resource::<ResourceParams>(app, "params/default.resources.ron");
 }

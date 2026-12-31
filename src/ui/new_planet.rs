@@ -1,8 +1,6 @@
-use crate::climate::atmosphere::GasKind;
 use crate::manage_planet::NewPlanetRequested;
-use crate::sim::new::StartDefaults;
-use crate::terrain::map_generator::{PlanetHabitability, PresetPlanet, StartPlanets};
-use crate::world::PlanetIdentity;
+use crate::sim::new::GeneratePlanet;
+use crate::sim::terrain::map_generator::{PlanetHabitability, PresetPlanet, StartPlanets};
 use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_egui::{EguiContexts, egui};
 use rand::seq::IndexedRandom;
@@ -88,7 +86,6 @@ pub(super) fn new_planet(
     mut cmd: Commands,
     mut egui_ctxs: EguiContexts,
     start_planets: Res<StartPlanets>,
-    defaults: Res<StartDefaults>,
     custom: Res<CustomPlanetParams>,
     mut draft: ResMut<NewPlanetState>,
     mut next: ResMut<NextState<MainMenuMode>>,
@@ -233,33 +230,19 @@ pub(super) fn new_planet(
     if !start {
         return Ok(());
     }
-    let mut start_params = match &draft.planet {
-        NewPlanetKind::Id(id) => defaults.for_preset(id, start_planets.as_slice()),
-        NewPlanetKind::Custom => {
-            let mut params = defaults.0.clone();
-            params.identity = PlanetIdentity {
-                solar_constant: draft.solar_constant,
-                origin: "custom".into(),
-                ..params.identity
-            };
-            params.initial.atmo.insert(
-                GasKind::Nitrogen,
-                (custom.nitrogen.max * draft.nitrogen) as f64 / 100.0,
-            );
-            params.initial.atmo.insert(
-                GasKind::CarbonDioxide,
-                (custom.carbon_dioxide.max * draft.carbon_dioxide) as f64 / 100.0,
-            );
-            params.geometry.difference_in_elevation = draft.difference_in_elevation;
-            params.initial.water_volume = custom.water_volume.max * draft.water / 100.0;
-            params
-        }
+    let start = match &draft.planet {
+        NewPlanetKind::Id(id) => GeneratePlanet::Preset(id.clone()),
+        NewPlanetKind::Custom => GeneratePlanet::Custom {
+            solar_constant: draft.solar_constant,
+            difference_in_elevation: draft.difference_in_elevation,
+            water_volume: custom.water_volume.max * draft.water / 100.0,
+            nitrogen: f64::from(custom.nitrogen.max * draft.nitrogen) / 100.0,
+            carbon_dioxide: f64::from(custom.carbon_dioxide.max * draft.carbon_dioxide) / 100.0,
+        },
     };
-
-    start_params.identity.name = draft.name.clone();
-
     cmd.trigger(NewPlanetRequested {
-        start: start_params,
+        name: draft.name.clone(),
+        start,
     });
     Ok(())
 }

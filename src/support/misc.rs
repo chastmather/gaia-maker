@@ -25,34 +25,6 @@ pub fn bisection<F: FnMut(f32) -> f32>(
     c
 }
 
-pub fn range_to_livability_trapezoid((min, max): (f32, f32), a: f32, x: f32) -> f32 {
-    let (min, max) = if min <= max {
-        (min, max)
-    } else {
-        let a = (max + min) / 2.0;
-        (a, a)
-    };
-
-    let l = max - min;
-    let b = l / a;
-
-    let result = if x <= min - b {
-        0.0
-    } else if x <= min + b {
-        x / (2.0 * b) - min / (2.0 * b) + 0.5
-    } else if x <= max - b {
-        1.0
-    } else if x <= max + b {
-        -x / (2.0 * b) + max / (2.0 * b) + 0.5
-    } else {
-        0.0
-    };
-
-    debug_assert!(result.is_finite(), "{:?},{}", (min, max, a, x), result);
-    // Clamp result because of float precision
-    result.clamp(0.0, 1.0)
-}
-
 #[rustfmt::skip]
 const CALC_CONGESTION_TARGET_TILES: &[((i32, i32), usize)] = &[
     ((-2, -2), 1), ((-1, -2), 1), ((0, -2), 1), ((1, -2), 1), ((2, -2), 1),

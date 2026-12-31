@@ -1,20 +1,12 @@
-use crate::civilization::civ::Settlement;
-use crate::climate::atmosphere::{Atmosphere, GasKind};
-use crate::ecology::animal::AnimalId;
-use crate::world::Planet;
-use bevy::ecs::world::FromWorld;
-use bevy::prelude::*;
 use std::collections::VecDeque;
 
-use bevy::platform::collections::HashMap;
-use serde::{Deserialize, Serialize};
-
-/// Cycle history tuning from `assets/params/default.history.ron`.
-#[derive(Clone, Debug, Serialize, Deserialize, FromWorld, Resource, Asset, TypePath)]
-pub struct HistoryParams {
-    pub max_record: usize,
-    pub interval_cycles: u64,
-}
+use super::*;
+use crate::{
+    sim::civilization::civ::{Population, Settlement},
+    sim::climate::atmosphere::Atmosphere,
+    sim::ecology::animal::AnimalId,
+    world::Planet,
+};
 
 /// Planet-wide statistics.
 ///
@@ -27,115 +19,89 @@ pub struct PlanetStats {
     pub average_rainfall: f32,
     pub sum_biomass: f32,
     pub sum_buried_carbon: f32,
-    history: VecDeque<Record>,
     #[serde(default)]
     pub animal_count: HashMap<AnimalId, usize>,
 }
 
-impl PlanetStats {
-    pub fn new() -> Self {
-        default()
-    }
+#[derive(Resource, derive_more::IntoIterator, Default, Clone, Asset, TypePath, Deserialize)]
+pub struct PlanetHistory {
+    #[into_iterator(owned, ref)]
+    #[serde(skip)]
+    history: VecDeque<Record>,
+    max_record: usize,
+    interval_cycles: usize,
+}
 
-    pub fn history(&self) -> &VecDeque<Record> {
-        &self.history
-    }
-
-    pub fn record(&self, cycles: u64, params: &HistoryParams) -> Option<&Record> {
-        let n = cycles / params.interval_cycles;
-        self.history.get(n as usize)
+impl PlanetHistory {
+    /// Return the record taken at `cycles`, if it is still in the retained window.
+    pub fn record(&self, cycle: usize) -> Option<&Record> {
+        self.history.iter().find(|r| r.cycle == cycle)
     }
 
     pub fn clear_history(&mut self) {
         self.history.clear();
     }
 
-    fn push_record(&mut self, record: Record, max_record: usize) {
+    fn push_record(&mut self, record: Record) {
         self.history.push_front(record);
-        if self.history.len() > max_record {
+        if self.history.len() > self.max_record {
             self.history.pop_back();
         }
     }
+
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Record> {
+        (&self).into_iter()
+    }
+    pub fn graph_max(&self) -> f64 {
+        (self.max_record - 1) as f64 * self.interval_cycles as f64
+    }
 }
 
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Record {
-    pub average_air_temp: f32,
-    pub average_sea_temp: f32,
-    pub average_rainfall: f32,
-    pub biomass: f32,
-    pub buried_carbon: f32,
-    pub p_o2: f32,
-    pub p_n2: f32,
-    pub p_co2: f32,
-    pub pop: HashMap<AnimalId, f32>,
+    pub stats: PlanetStats,
+    pub atmo: Atmosphere,
+    pub pop: HashMap<AnimalId, Population>,
+    cycle: usize,
 }
 
 impl Record {
-    fn log_record(
-        atmo: &Atmosphere,
-        average_air_temp: f32,
-        average_sea_temp: f32,
-        average_rainfall: f32,
-        pop: HashMap<AnimalId, f32>,
-        biomass: f32,
-        buried_carbon: f32,
-    ) -> Self {
-        Self {
-            average_air_temp,
-            average_sea_temp,
-            average_rainfall,
-            biomass,
-            buried_carbon,
-            p_o2: atmo.partial_pressure(GasKind::Oxygen),
-            p_n2: atmo.partial_pressure(GasKind::Nitrogen),
-            p_co2: atmo.partial_pressure(GasKind::CarbonDioxide),
-            pop,
-        }
+    pub fn pop_of(&self, animal_id: AnimalId) -> Population {
+        self.pop.get(&animal_id).copied().unwrap_or_default()
     }
 
-    pub fn pop(&self, animal_id: Option<AnimalId>) -> f32 {
-        if let Some(animal_id) = animal_id {
-            self.pop.get(&animal_id).copied().unwrap_or_default()
-        } else {
-            self.pop.values().sum()
-        }
+    pub fn pop_total(&self) -> Population {
+        self.pop.values().copied().sum()
+    }
+    #[deprecated = "to get compiling, delete ASAP"]
+    pub fn total_raw(&self) -> usize {
+        self.pop_total().0
+    }
+
+    pub fn cycle(&self) -> usize {
+        self.cycle
     }
 }
 
 /// Append a history record on the configured interval.
 pub(crate) fn record_stats(
     planet: Res<Planet>,
-    params: Res<HistoryParams>,
-    mut stats: ResMut<PlanetStats>,
+    atmo: Res<Atmosphere>,
+    stats: Res<PlanetStats>,
     settlements: Query<&Settlement>,
+    mut history: ResMut<PlanetHistory>,
 ) {
-    if planet.cycles % params.interval_cycles != 0 {
-        return;
+    let cycles = planet.cycles;
+    let interval_cycles = history.interval_cycles;
+
+    if cycles % interval_cycles == 0 {
+        let pop = settlements.into_iter().map(|s| (s.id, s.pop)).collect();
+
+        history.push_record(Record {
+            stats: stats.clone(),
+            atmo: atmo.clone(),
+            pop,
+            cycle: cycles,
+        });
     }
-
-    let mut pop = HashMap::default();
-    for settlement in &settlements {
-        *pop.entry(settlement.id).or_default() += f64::from(settlement.pop) as f32;
-    }
-
-    let (average_air_temp, average_sea_temp, average_rainfall) = (
-        stats.average_air_temp,
-        stats.average_sea_temp,
-        stats.average_rainfall,
-    );
-    let record = Record::log_record(
-        &planet.atmo,
-        average_air_temp,
-        average_sea_temp,
-        average_rainfall,
-        pop,
-        stats.sum_biomass,
-        stats.sum_buried_carbon,
-    );
-    stats.push_record(record, params.max_record);
-}
-
-pub(crate) fn assets(app: &mut App) {
-    crate::assets::ron_resource::<HistoryParams>(app, "params/default.history.ron");
 }

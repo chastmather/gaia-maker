@@ -1,10 +1,18 @@
 use super::{OccupiedScreenSpace, UiTextures, WindowsOpenState, misc::label_with_icon};
-use crate::ecology::animal::{AnimalAttrMap, AnimalHabitat, AnimalId};
-use crate::world::{KELVIN_CELSIUS, Planet};
+use crate::sim::ecology::animal::{
+    AnimalAttrMap, AnimalHabitat, AnimalId, Habitability, LivingTemp,
+};
+use crate::world::Planet;
 use crate::{audio::SoundEffectPlayer, screen::CursorMode, text::WithUnitDisplay};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use compact_str::format_compact;
+
+impl From<Habitability<LivingTemp>> for egui::WidgetText {
+    fn from(habitability: Habitability<LivingTemp>) -> Self {
+        habitability.to_string().into()
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct State {
@@ -14,7 +22,7 @@ pub(super) struct State {
     civ_name: String,
 }
 
-pub(super) fn animals_window(
+fn animals_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
@@ -102,7 +110,7 @@ fn contents(
             ui,
             textures,
             "ui/icon-gene",
-            WithUnitDisplay::GenePoint(attr.cost).to_string(),
+            WithUnitDisplay::GenePoint(attr.spawn_cost).to_string(),
         );
         ui.end_row();
 
@@ -122,11 +130,7 @@ fn contents(
         ui.end_row();
 
         ui.label(t!("livable-temperature"));
-        ui.label(format!(
-            "{}°C - {}°C",
-            attr.temp.0 - KELVIN_CELSIUS,
-            attr.temp.1 - KELVIN_CELSIUS,
-        ));
+        ui.label(attr.temp.clone());
         ui.end_row();
 
         ui.label(t!("civ-probability"));

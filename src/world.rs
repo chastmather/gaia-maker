@@ -3,17 +3,18 @@ use std::f32::consts::PI;
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use derive_more::{Deref, DerefMut};
+use derive_more::{Deref, DerefMut, From, Into};
 use geom::{Array2d, Coords};
+use num_traits::AsPrimitive;
 use serde::{Deserialize, Serialize};
 
-use crate::buildings::structure::{BuildingEffect, SpaceBuilding};
-use crate::climate::atmosphere::{Atmosphere, Offgassing};
-use crate::climate::heat_transfer::{Albedo, ClimateState, CloudCover};
-use crate::climate::water::{Water, WaterState};
-use crate::reporting::report::Reports;
-use crate::sim::{SettlementCongestion, TileDomain, TileEnergy};
-use crate::terrain::biome::Biome;
+use crate::sim::buildings::{BuildingEffect, SpaceBuilding};
+use crate::sim::civilization::civ_energy::{SettlementCongestion, TileDomain, TileEnergy};
+use crate::sim::climate::atmosphere::Offgassing;
+use crate::sim::climate::heat_transfer::{Albedo, ClimateState, CloudCover};
+use crate::sim::climate::water::{Water, WaterState};
+use crate::sim::ecology::animal::LivingTemp;
+use crate::sim::terrain::biome::Biome;
 
 pub const KELVIN_CELSIUS: f32 = 273.15;
 
@@ -63,11 +64,130 @@ pub trait Attributes: TypePath + Clone + Eq + std::hash::Hash + Send + Sync + 's
 #[derive(Component, derive_more::IntoIterator, Clone, Serialize, Deserialize, Default)]
 #[into_iterator(owned, ref)]
 pub(crate) struct Animals(
-    pub(crate) HashMap<crate::ecology::animal::AnimalSize, crate::ecology::animal::Animal>,
+    pub(crate) HashMap<crate::sim::ecology::animal::AnimalSize, crate::sim::ecology::animal::Animal>,
 );
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, derive_more::Display)]
+pub enum Temperature {
+    #[display("{_0} ºK")]
+    Kelvin(u64),
+    #[display("{_0} ºF")]
+    Fahrenheit(f32),
+    #[display("{_0} ºC")]
+    Celsius(f32),
+}
+
+impl Default for Temperature {
+    fn default() -> Self {
+        Temperature::Kelvin(300)
+    }
+}
+
+impl PartialEq for Temperature {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_kelvin() == other.as_kelvin()
+    }
+}
+
+impl PartialOrd for Temperature {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.as_kelvin().partial_cmp(&other.as_kelvin())
+    }
+}
+
+impl Temperature {
+    pub fn powi(&self, pow: i32) -> Self {
+        Temperature::Kelvin((self.as_kelvin() as f32).powi(pow) as u64)
+    }
+    pub fn as_kelvin(self) -> u64 {
+        match self {
+            Temperature::Fahrenheit(f) => ((f - 32.0) * 5.0 / 9.0 + KELVIN_CELSIUS) as u64,
+            Temperature::Celsius(c) => (c + KELVIN_CELSIUS) as u64,
+            Temperature::Kelvin(k) => k,
+        }
+    }
+
+    pub fn as_celsius(&self) -> f32 {
+        self.as_kelvin() as f32 - KELVIN_CELSIUS
+    }
+
+    pub fn set_from_kelvin(&mut self, val: impl AsPrimitive<u64>) {
+        *self = Temperature::Kelvin(val.as_())
+    }
+
+    /// Temperature whose Kelvin value is the fourth root of `kelvin_pow4`.
+    pub fn fourth_root(kelvin_pow4: f32) -> Self {
+        Temperature::Kelvin(kelvin_pow4.sqrt().sqrt() as u64)
+    }
+}
 
 #[derive(Resource, Deref, DerefMut)]
 pub struct Rng(rand::rngs::SmallRng);
+
+#[derive(
+    Component,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+    Deserialize,
+    Into,
+    From,
+    DerefMut,
+    Deref
+)]
+pub struct AirTemperature(Temperature);
+
+impl AirTemperature {
+    pub fn as_kelvin(&self) -> u64 {
+        self.0.as_kelvin()
+    }
+
+    pub fn as_celsius(&self) -> f32 {
+        self.0.as_celsius()
+    }
+}
+
+impl Default for AirTemperature {
+    fn default() -> Self {
+        Self(Temperature::Kelvin(300))
+    }
+}
+
+impl num_traits::AsPrimitive<u64> for Temperature {
+    fn as_(self) -> u64 {
+        self.as_kelvin()
+    }
+}
+
+#[derive(
+    Component,
+    Default,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+    Deserialize,
+    Into,
+    From,
+    DerefMut,
+    Deref
+)]
+pub struct SeaTemperature(Temperature);
+
+impl SeaTemperature {
+    pub fn as_kelvin(&self) -> u64 {
+        self.0.as_kelvin()
+    }
+
+    pub fn as_celsius(&self) -> f32 {
+        self.0.as_celsius()
+    }
+}
 
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 #[require(
@@ -79,7 +199,9 @@ pub struct Rng(rand::rngs::SmallRng);
     WaterState,
     TileDomain,
     SettlementCongestion,
-    TileEnergy
+    TileEnergy,
+    AirTemperature,
+    SeaTemperature
 )]
 pub struct Tile {
     pub biome: Biome,
@@ -88,10 +210,6 @@ pub struct Tile {
     pub biomass: f32,
     /// Tile fertility [%]
     pub fertility: f32,
-    /// Air temperature [K]
-    pub temp: f32,
-    /// Sea temperature [K]
-    pub sea_temp: f32,
     pub rainfall: f32,
     pub vapor: f32,
     /// Buried carbon mass [Mt]
@@ -107,8 +225,6 @@ impl Default for Tile {
             height: 0,
             biomass: 0.0,
             fertility: 0.0,
-            temp: 300.0,
-            sea_temp: 300.0,
             rainfall: 0.0,
             vapor: 0.0,
             buried_carbon: 0.0,
@@ -150,7 +266,6 @@ impl Building {
     derive_more::From,
     derive_more::Index,
     derive_more::IndexMut,
-    Default,
     derive_more::IntoIterator
 )]
 #[into_iterator(owned, ref, ref_mut)]
@@ -170,15 +285,12 @@ pub enum BuildingControlValue {
     IncreaseRate(i32),
 }
 
-#[derive(Clone, Debug, bevy::prelude::Resource, FromWorld, Serialize, Deserialize)]
+#[derive(Clone, Debug, Resource, Serialize, Deserialize)]
 pub struct Planet {
-    pub cycles: u64,
+    pub cycles: usize,
     pub size: (usize, usize),
     pub identity: PlanetIdentity,
-    pub(crate) atmo: Atmosphere,
-    pub water: Water,
     pub space_buildings: HashMap<SpaceBuilding, SpaceBuildingState>,
-    pub reports: Reports,
     pub(crate) plague_count: usize,
 }
 
@@ -205,6 +317,18 @@ impl Planet {
         self.size.0 * self.size.1
     }
 
+    pub fn tile_area(&self) -> f32 {
+        4.0 * PI * self.identity.radius * self.identity.radius / self.size() as f32
+    }
+
+    pub fn area_factor(&self, default_radius: f32) -> f32 {
+        (self.identity.radius / default_radius).powi(2)
+    }
+
+    pub fn biomass_density_to_mass(&self) -> f32 {
+        self.tile_area() * 1.0e-9
+    }
+
     pub fn calc_lat_long<T: Into<Coords>>(&self, coords: T) -> (f32, f32) {
         let coords = coords.into();
         let (nx, ny) = self.sides();
@@ -216,16 +340,16 @@ impl Planet {
         let latitude = y.asin(); // -pi/2 ~ pi/2
         (latitude, longtitude)
     }
-
-    pub fn height_above_sea_level(&self, tile: &Tile) -> i32 {
-        tile.height - self.water.sea_level
-    }
-
     pub fn plague_count(&self) -> usize {
         self.plague_count
     }
+}
 
-    pub fn atmo(&self) -> &Atmosphere {
-        &self.atmo
+impl LivingTemp {
+    pub fn temp(&self) -> Temperature {
+        match self {
+            LivingTemp::Water(temp) => temp.0,
+            LivingTemp::Air(temp) => temp.0,
+        }
     }
 }

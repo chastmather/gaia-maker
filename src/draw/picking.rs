@@ -1,12 +1,14 @@
 //! Tile picking and cursor presentation share the retained view's coordinates.
-use crate::buildings::structure::StructureAttrMap;
-use crate::ecology::animal::AnimalAttrMap;
-use crate::events::EventParams;
-use crate::sim::resources::{Cost, Resources};
+use super::*;
+use crate::{
+    GameState,
+    screen::CursorMode,
+    sim::buildings::StructureAttrMap,
+    sim::ecology::animal::AnimalAttrMap,
+    sim::events::EventParams,
+    sim::resources::{Cost, Resources},
+};
 
-use super::TilePosition;
-use crate::{GameState, screen::CursorMode};
-use bevy::prelude::*;
 use bevy_egui::{EguiContexts, PrimaryEguiContext, egui};
 
 pub(crate) struct TilePickingPlugin;

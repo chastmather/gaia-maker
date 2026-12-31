@@ -1,6 +1,6 @@
-use crate::buildings::structure::StructureAttrMap;
-use crate::ecology::animal::AnimalAttrMap;
-use crate::events::EventParams;
+use crate::sim::buildings::StructureAttrMap;
+use crate::sim::ecology::animal::AnimalAttrMap;
+use crate::sim::events::EventParams;
 use crate::sim::resources::{Cost, Resources};
 use bevy_egui::egui::{self, Color32, load::SizedTexture};
 
@@ -57,7 +57,7 @@ impl CostList {
                 }
             }
             CursorMode::SpawnAnimal(id) => push(Cost::GenePoint {
-                min_cost: animals[id].cost,
+                min_cost: animals[id].spawn_cost,
             }),
             CursorMode::CauseEvent => {}
             CursorMode::Civilize => push(Cost::GenePoint {

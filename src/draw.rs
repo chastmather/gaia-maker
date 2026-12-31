@@ -1,28 +1,22 @@
-use crate::buildings::structure::{Structure, StructureAttrs};
-use crate::civilization::civ::Settlement;
-use crate::terrain::biome::Biome;
-use crate::world::{Animals, Tile};
 mod convert;
 mod overlay;
 mod picking;
-mod terrain;
 
-use crate::draw::convert::StructureVisuals;
+use overlay::*;
 
 use super::*;
 
 pub(crate) use convert::TileWorld;
-
-use bevy::{ecs::entity::EntityHashSet, prelude::*, sprite::Anchor};
-use geom::Coords;
 pub(crate) use overlay::ColorMaterials;
-use overlay::*;
 pub(crate) use picking::{TilePickingPlugin, TilePickingSystems};
-use std::marker::PhantomData;
+
+use bevy::{ecs::entity::EntityHashSet, sprite::Anchor};
+use geom::Coords;
 use strum::{AsRefStr, EnumIter};
 
+use std::marker::PhantomData;
+
 pub(crate) const TILE_SIZE: f32 = 48.0;
-const PIECE_SIZE: f32 = TILE_SIZE / 2.0;
 
 impl TileWorld for Coords {
     fn from_world(world: Vec2) -> Self {
@@ -45,13 +39,6 @@ impl TileWorld for Coords {
     fn center(self, depth: f32) -> Transform {
         let origin = self.origin().translation.truncate();
         Transform::from_translation((origin + Vec2::splat(TILE_SIZE / 2.0)).extend(depth))
-    }
-
-    fn biome_corner(self, attrs: &crate::terrain::biome::BiomeAttrs) -> Transform {
-        let offset = Vec2::new(((self.0 + 1) / 2) as f32, ((self.1 + 1) / 2) as f32);
-        Transform::from_translation(
-            ((offset + Vec2::splat(0.5)) * PIECE_SIZE).extend(attrs.z / 10.0),
-        )
     }
 }
 
@@ -132,7 +119,6 @@ impl ZoomLevel {
     }
 }
 
-const Z_ANIMAL: f32 = 400.0;
 const Z_TILE_EVENT: f32 = 500.0;
 const Z_OVERLAY: f32 = 800.0;
 
@@ -181,102 +167,4 @@ fn request_redraws<C: Component>(positions: Query<Entity, With<C>>, mut commands
     for entity in &positions {
         commands.trigger(Redraw { entity });
     }
-}
-
-fn structure_scene(
-    structure: Structure,
-    image: Handle<Image>,
-    layout: Handle<TextureAtlasLayout>,
-    attrs: StructureAttrs,
-    settlement: Option<&Settlement>,
-    biome: Biome,
-) -> impl Scene {
-    let atlas = bevy::image::TextureAtlasTemplate {
-        index: attrs.frame(settlement, biome),
-        layout: layout.into(),
-    };
-    let placement = attrs.placement();
-    bsn! { structure Sprite { image: {image}, texture_atlas: {Some(atlas)} } placement }
-}
-
-fn icon_scene(
-    image: Handle<Image>,
-    layout: Handle<TextureAtlasLayout>,
-    placement: Transform,
-) -> impl Scene {
-    let atlas = bevy::image::TextureAtlasTemplate {
-        layout: layout.into(),
-        index: 2,
-    };
-    bsn! { Sprite { image: {image}, texture_atlas: {Some(atlas)} } placement }
-
-    // let (_, settlement, attrs) = structure_context(params, tile, settlement, opts, has_exodus)?;
-    // let settlement = settlement.filter(|_| opts.city_icons)?;
-    // let sprite = &animal_textures[&settlement.id].sprite(2);
-    // let placement = attrs.placement();
-    // let offset = texture.icon_placement();
-    // bsn! {
-    //     sprite
-    //  Transform::from_translation(
-    //         (placement.translation.xy() + offset.translation.xy()).extend(offset.translation.z),
-    //     )
-    //     ActiveAnimation
-    //     Saturation
-    // }
-}
-
-fn animal_visible(
-    opts: &DisplayOpts,
-    tile: &Tile,
-    settlement: Option<&Settlement>,
-    animals: Option<&Animals>,
-    has_vehicle_or_troop: bool,
-) -> bool {
-    todo!("structure is now a Settlement component");
-    // if !opts.animals {
-    //     return false;
-    // }
-    // let structure_visible = if settlement.is_some() {
-    //     opts.cities
-    // } else {
-    //     tile.structure.is_some() && opts.structures
-    // };
-    // !structure_visible
-    //     && !has_vehicle_or_troop
-    //     && animals.is_some_and(|animals| largest_animal(animals).is_some())
-}
-
-fn animal_scene(
-    image: Handle<Image>,
-    layout: Handle<TextureAtlasLayout>,
-    frame: usize,
-    biome: Biome,
-) -> impl Scene {
-    let atlas = bevy::image::TextureAtlasTemplate {
-        layout: layout.into(),
-        index: frame,
-    };
-    let color = Color::srgba(1.0, 1.0, 1.0, if biome == Biome::Ocean { 0.7 } else { 1.0 });
-    let placement = Coords(0, 0).center(Z_ANIMAL);
-    bsn! { Sprite { image: {image}, texture_atlas: {Some(atlas)}, color: {color} } placement }
-
-    // let texture = &animal_textures[largest_animal(animals?)?];
-    // let animation = AnimatedTexture {
-    //     speed: AnimatedTextureSpeed::Slow,
-    //     n_frame: 2,
-    //     start: 0,
-    // };
-    // let mut sprite = texture.sprite(animation.index(counter.slow));
-    // sprite.color = Color::srgba(
-    //     1.0,
-    //     1.0,
-    //     1.0,
-    //     if tile.biome == Biome::Ocean { 0.7 } else { 1.0 },
-    // );
-    // Some(SpriteVisual {
-    //     sprite,
-    //     transform: Coords(0, 0).center(Z_ANIMAL),
-    //     animation: Some(animation),
-    //     desaturation: Some(desaturation.0.clone()),
-    // })
 }
