@@ -16,7 +16,7 @@ pub fn hover_tile_tooltip(
     cursor_mode: Res<CursorMode>,
     occupied_screen_space: Res<OccupiedScreenSpace>,
 ) {
-    let window = window.get_single().unwrap();
+    let window = window.single().unwrap();
 
     let cursor_pos = if let Some(pos) = window.cursor_position() {
         Vec2::new(pos.x, window.height() - pos.y)
@@ -32,8 +32,8 @@ pub fn hover_tile_tooltip(
         return;
     }
 
-    egui::show_tooltip_at_pointer(
-        egui_ctxs.ctx_mut(),
+    super::misc::show_tooltip_at_pointer(
+        egui_ctxs.ctx_mut().unwrap(),
         egui::LayerId::new(
             egui::Order::Tooltip,
             egui::Id::new("hover_tile_tooltip_layer"),

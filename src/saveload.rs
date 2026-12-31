@@ -17,7 +17,7 @@ const GAME_VERSION: &str = env!("CARGO_PKG_VERSION");
 #[serde(transparent)]
 pub struct SavedTime(String);
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, bevy::prelude::Resource)]
 pub struct SaveState {
     pub current_save_sub_dir: String,
     pub dirs: VecDeque<(SavedTime, String)>, // Latest saved time and directory name list

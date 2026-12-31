@@ -28,8 +28,8 @@ pub fn indicators(
     se_player: SoundEffectPlayer,
     mut last_hover_tile: Local<Option<Coords>>,
 ) {
-    let ctx = egui_ctxs.ctx_mut();
-    let visuals = &ctx.style().visuals;
+    let ctx = egui_ctxs.ctx_mut().unwrap();
+    let visuals = &ctx.global_style().visuals;
     let frame = egui::Frame::default()
         .fill(visuals.window_fill.gamma_multiply(0.92))
         .stroke(visuals.window_stroke)
@@ -37,7 +37,7 @@ pub fn indicators(
 
     // Information about the hovered tile
     let mut y = occupied_screen_space.toolbar_height;
-    let hover_tile = hover_tile.single();
+    let hover_tile = hover_tile.single().unwrap();
     last_hover_tile.get_or_insert(Coords(0, 0));
     if hover_tile.0.is_some() {
         *last_hover_tile = hover_tile.0;

@@ -1,4 +1,3 @@
-use anyhow::Context;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, EnumIter};
@@ -16,7 +15,7 @@ pub struct ConfLoadSystemSet;
 
 impl Plugin for ConfPlugin {
     fn build(&self, app: &mut App) {
-        app.add_event::<ConfChange>()
+        app.add_message::<ConfChange>()
             .add_plugins(bevy_common_assets::toml::TomlAssetPlugin::<Conf>::new(&[
                 "conf.toml",
             ]))
@@ -28,7 +27,7 @@ impl Plugin for ConfPlugin {
     }
 }
 
-fn on_change(mut er_conf_change: EventReader<ConfChange>, conf: Option<Res<Conf>>) {
+fn on_change(mut er_conf_change: MessageReader<ConfChange>, conf: Option<Res<Conf>>) {
     if let Some(conf) = conf
         && er_conf_change.read().last().is_some()
     {
@@ -42,7 +41,7 @@ fn on_change(mut er_conf_change: EventReader<ConfChange>, conf: Option<Res<Conf>
 
 fn load_conf(mut command: Commands, ui_assets: Res<UiAssets>, conf: Res<Assets<Conf>>) {
     let conf = match crate::platform::read_data_file(CONF_FILE_NAME)
-        .and_then(|data| toml::from_str(&data).context("deserialize conf"))
+        .and_then(|data| anyhow::Context::context(toml::from_str(&data), "deserialize conf"))
     {
         Ok(conf) => conf,
         Err(e) => {
@@ -100,7 +99,7 @@ pub enum HighLow3 {
     High,
 }
 
-#[derive(Clone, Copy, Debug, Event)]
+#[derive(Clone, Copy, Debug, Message)]
 pub struct ConfChange;
 
 impl Default for ConfChange {

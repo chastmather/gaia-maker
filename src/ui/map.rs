@@ -48,22 +48,34 @@ impl MapLayer {
     }
 }
 
+impl From<MapLayer> for OverlayLayerKind {
+    fn from(layer: MapLayer) -> Self {
+        match layer {
+            MapLayer::Height => OverlayLayerKind::Height,
+            MapLayer::AirTemperature => OverlayLayerKind::AirTemperature,
+            MapLayer::Rainfall => OverlayLayerKind::Rainfall,
+            MapLayer::Fertility => OverlayLayerKind::Fertility,
+            MapLayer::Biomass => OverlayLayerKind::Biomass,
+            MapLayer::BuriedCarbon => OverlayLayerKind::BuriedCarbon,
+            MapLayer::Biome | MapLayer::Cities | MapLayer::Civilizations | MapLayer::Structures => {
+                OverlayLayerKind::None
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Resource)]
 pub struct NeedUpdate(bool);
 
 pub fn map_window(
     mut egui_ctxs: EguiContexts,
     mut wos: ResMut<WindowsOpenState>,
-    mut ew_centering: EventWriter<Centering>,
+    mut ew_centering: MessageWriter<Centering>,
     mut need_update: ResMut<NeedUpdate>,
-    (planet, sim, params): (Res<Planet>, Res<Sim>, Res<Params>),
+    (planet, cache, params): (Res<Planet>, Res<CycleCache>, Res<Params>),
     color_materials: Res<ColorMaterials>,
-    mut er_switch_planet: EventReader<SwitchPlanet>,
-    mut screen: (
-        Res<InScreenTileRange>,
-        ResMut<OccupiedScreenSpace>,
-        Query<&bevy_egui::EguiContextSettings, With<bevy::window::PrimaryWindow>>,
-    ),
+    mut er_switch_planet: MessageReader<SwitchPlanet>,
+    mut screen: (Res<InScreenTileRange>, ResMut<OccupiedScreenSpace>),
     (mut map_tex_handle, mut image_update_counter, mut map_layer, mut before_map_layer): (
         Local<Option<egui::TextureHandle>>,
         Local<usize>,
@@ -79,12 +91,14 @@ pub fn map_window(
     if !wos.map {
         let rect = egui::Window::new("reports-map")
             .anchor(egui::Align2::RIGHT_BOTTOM, [0.0, 0.0])
-            .frame(super::misc::small_window_frame(egui_ctxs.ctx_mut()))
+            .frame(super::misc::small_window_frame(
+                egui_ctxs.ctx_mut().unwrap(),
+            ))
             .resizable(false)
             .title_bar(false)
-            .show(egui_ctxs.ctx_mut(), |ui| {
+            .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                 if ui
-                    .add(egui::ImageButton::new(textures.get("ui/icon-map")))
+                    .add(super::image_button(textures.get("ui/icon-map")))
                     .on_hover_text(t!("map"))
                     .clicked()
                 {
@@ -98,7 +112,7 @@ pub fn map_window(
         return;
     }
 
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     let m = 3;
 
     let legend = if let Some(legend) = &*legend {
@@ -111,14 +125,14 @@ pub fn map_window(
     let map_tex_handle = if let Some(map_tex_handle) = &mut *map_tex_handle {
         map_tex_handle
     } else {
-        let color_image = map_img(&planet, &sim, &params, *map_layer, &color_materials, m);
+        let color_image = map_img(&planet, &cache, &params, *map_layer, &color_materials, m);
         *map_tex_handle = Some(ctx.load_texture("map", color_image, egui::TextureOptions::NEAREST));
         map_tex_handle.as_mut().unwrap()
     };
 
     let switched = er_switch_planet.read().fold(false, |_, _| true);
     if *image_update_counter >= 60 || *map_layer != *before_map_layer || need_update.0 || switched {
-        let color_image = map_img(&planet, &sim, &params, *map_layer, &color_materials, m);
+        let color_image = map_img(&planet, &cache, &params, *map_layer, &color_materials, m);
         map_tex_handle.set(color_image, egui::TextureOptions::NEAREST);
         *before_map_layer = *map_layer;
         *image_update_counter = 0;
@@ -155,14 +169,14 @@ pub fn map_window(
                 ui.separator();
                 let response = map_ui(ui, map_tex_handle, &screen, m as f32);
                 if response.clicked() | response.dragged()
-                    && let Some(pos) = response.interact_pointer_pos
+                    && let Some(pos) = response.interact_pointer_pos()
                 {
                     let pos = pos - response.rect.min;
                     let pos = Vec2::new(
                         pos.x / m as f32 * TILE_SIZE,
                         (planet.map.size().1 as f32 - pos.y / m as f32 - 1.0) * TILE_SIZE,
                     );
-                    ew_centering.send(Centering::new(pos));
+                    ew_centering.write(Centering::new(pos));
                 }
                 legend.ui(ui, *map_layer, &planet, &params);
             });
@@ -180,14 +194,12 @@ pub fn update(mut need_update: ResMut<NeedUpdate>) {
 fn map_ui(
     ui: &mut egui::Ui,
     map_tex_handle: &egui::TextureHandle,
-    (in_screen_tile_range, occupied_screen_space, egui_settings): &(
+    (in_screen_tile_range, occupied_screen_space): &(
         Res<InScreenTileRange>,
         ResMut<OccupiedScreenSpace>,
-        Query<&bevy_egui::EguiContextSettings, With<bevy::window::PrimaryWindow>>,
     ),
     scale: f32,
 ) -> egui::Response {
-    let egui_settings = egui_settings.single();
     let [w, h] = map_tex_handle.size();
     let size = egui::vec2(w as _, h as _);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click() | egui::Sense::drag());
@@ -211,8 +223,8 @@ fn map_ui(
         width: 1.0,
         color: egui::Color32::WHITE,
     };
-    let hide_by_sidebar =
-        (occupied_screen_space.occupied_left * egui_settings.scale_factor / TILE_SIZE) as i32;
+    let hide_by_sidebar = (occupied_screen_space.occupied_left * occupied_screen_space.scale_factor
+        / TILE_SIZE) as i32;
     let r1 = egui::Rect::from_two_pos(
         egui::pos2(
             in_screen_tile_range.to.0 as f32 * scale,
@@ -237,9 +249,18 @@ fn map_ui(
     response
 }
 
+fn terrain_color(tile: &Tile, params: &Params) -> [u8; 3] {
+    let biome = if tile.biome.is_land() {
+        Biome::Rock
+    } else {
+        Biome::Ocean
+    };
+    params.biomes[&biome].color
+}
+
 fn map_img(
     planet: &Planet,
-    sim: &Sim,
+    cache: &CycleCache,
     params: &Params,
     map_layer: MapLayer,
     color_materials: &ColorMaterials,
@@ -252,67 +273,29 @@ fn map_img(
             let x = coords.0 / m as i32;
             let y = h as i32 - 1 - coords.1 / m as i32;
             let p = Coords::new(x, y);
+            let tile = &planet.map[(x, y)];
 
             let color = match map_layer {
-                MapLayer::Biome => {
-                    let biome = planet.map[(x, y)].biome;
-                    params.biomes[&biome].color
-                }
-                MapLayer::Height => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Height, params)
-                }
-                MapLayer::AirTemperature => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::AirTemperature, params)
-                }
-                MapLayer::Rainfall => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Rainfall, params)
-                }
-                MapLayer::Fertility => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Fertility, params)
-                }
-                MapLayer::Biomass => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::Biomass, params)
-                }
-                MapLayer::BuriedCarbon => {
-                    color_materials.get_rgb(planet, p, OverlayLayerKind::BuriedCarbon, params)
-                }
-                MapLayer::Cities => {
-                    if let Some(Structure::Settlement(settlement)) = &planet.map[(x, y)].structure {
-                        CITY_COLORS[settlement.age as usize]
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
-                }
-                MapLayer::Civilizations => {
-                    if let Some((id, _)) = &sim.domain[(x, y)] {
-                        params.animals[id].color
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
-                }
-                MapLayer::Structures => {
-                    if let Some(kind) = planet.map[(x, y)]
-                        .structure
-                        .as_ref()
-                        .map(|s| s.kind())
-                        .and_then(|kind| {
-                            if matches!(kind, StructureKind::Settlement) {
-                                None
-                            } else {
-                                Some(kind)
-                            }
-                        })
-                    {
-                        STRUCTURE_COLORS[&kind]
-                    } else if planet.map[(x, y)].biome.is_land() {
-                        params.biomes[&Biome::Rock].color
-                    } else {
-                        params.biomes[&Biome::Ocean].color
-                    }
+                MapLayer::Biome => params.biomes[&tile.biome].color,
+                MapLayer::Cities => match &tile.structure {
+                    Some(Structure::Settlement(settlement)) => CITY_COLORS[settlement.age as usize],
+                    _ => terrain_color(tile, params),
+                },
+                MapLayer::Civilizations => match &cache.domain[(x, y)] {
+                    Some((id, _)) => params.animals[id].color,
+                    None => terrain_color(tile, params),
+                },
+                MapLayer::Structures => match tile.structure.map(StructureKind::from) {
+                    Some(kind) if kind != StructureKind::Settlement => STRUCTURE_COLORS[&kind],
+                    _ => terrain_color(tile, params),
+                },
+                MapLayer::Height
+                | MapLayer::AirTemperature
+                | MapLayer::Rainfall
+                | MapLayer::Fertility
+                | MapLayer::Biomass
+                | MapLayer::BuriedCarbon => {
+                    color_materials.get_rgb(planet, p, map_layer.into(), params)
                 }
             };
             egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 255)
@@ -321,6 +304,7 @@ fn map_img(
 
     egui::ColorImage {
         size: [(w * m) as usize, (h * m) as usize],
+        source_size: egui::vec2((w * m) as f32, (h * m) as f32),
         pixels,
     }
 }
@@ -354,6 +338,7 @@ impl Legend {
                     .collect();
                 let image = egui::ColorImage {
                     size: [w as usize, h as usize],
+                    source_size: egui::vec2(w as f32, h as f32),
                     pixels,
                 };
                 let texture_handle = ctx.load_texture(
@@ -504,7 +489,7 @@ impl egui::Widget for ColorLegend {
         let layout_job =
             self.text
                 .into_layout_job(ui.style(), egui::FontSelection::Default, egui::Align::Min);
-        let galley = ui.fonts(|fonts| fonts.layout_job(layout_job));
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job((*layout_job).clone()));
 
         let icon_size = egui::Vec2::new(H_LEGEND_IMG as f32, H_LEGEND_IMG as f32);
         let galley_size = galley.rect.size();

@@ -152,7 +152,7 @@ pub fn help_window(
     if !wos.help {
         return;
     }
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new(t!("help"))
         .constrain_to(super::misc::constrain_to_rect(ctx, &occupied_screen_space))
         .open(&mut wos.help)

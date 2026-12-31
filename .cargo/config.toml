@@ -1,0 +1,4 @@
+[env]
+# Cargo resolves this relative to the directory containing .cargo.
+# Bevy appends its default "assets" directory to this root.
+BEVY_ASSET_ROOT = { value = ".", relative = true }

@@ -17,11 +17,11 @@ pub fn reports_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
-    mut ew_centering: EventWriter<Centering>,
+    mut ew_centering: MessageWriter<Centering>,
     textures: Res<UiTextures>,
     planet: Res<Planet>,
     se_player: SoundEffectPlayer,
-    mut er_switch_planet: EventReader<SwitchPlanet>,
+    mut er_switch_planet: MessageReader<SwitchPlanet>,
     mut n_items_prev: Local<Option<usize>>,
 ) {
     if er_switch_planet.read().last().is_some() {
@@ -44,12 +44,14 @@ pub fn reports_window(
                 egui::Align2::LEFT_BOTTOM,
                 [occupied_screen_space.stat_width, 0.0],
             )
-            .frame(super::misc::small_window_frame(egui_ctxs.ctx_mut()))
+            .frame(super::misc::small_window_frame(
+                egui_ctxs.ctx_mut().unwrap(),
+            ))
             .resizable(false)
             .title_bar(false)
-            .show(egui_ctxs.ctx_mut(), |ui| {
+            .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
                 if ui
-                    .add(egui::ImageButton::new(textures.get("ui/icon-reports")))
+                    .add(super::image_button(textures.get("ui/icon-reports")))
                     .on_hover_text(t!("reports"))
                     .clicked()
                 {
@@ -71,7 +73,7 @@ pub fn reports_window(
         .title_bar(false)
         .default_width(DEFAULT_WINDOW_WIDTH)
         .default_height(DEFAULT_WINDOW_HEIGHT)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("▼").clicked() {
                     wos.reports = false;
@@ -92,7 +94,11 @@ pub fn reports_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-pub fn report_list(ui: &mut egui::Ui, planet: &Planet, ew_centering: &mut EventWriter<Centering>) {
+pub fn report_list(
+    ui: &mut egui::Ui,
+    planet: &Planet,
+    ew_centering: &mut MessageWriter<Centering>,
+) {
     for report in planet.reports.iter() {
         let (style, text) = report.text();
         ui.horizontal(|ui| {
@@ -100,7 +106,7 @@ pub fn report_list(ui: &mut egui::Ui, planet: &Planet, ew_centering: &mut EventW
             ui.label(style.icon());
             if let Some(pos) = report.content.pos() {
                 if ui.link(text).clicked() {
-                    ew_centering.send(Centering::new(Vec2::new(
+                    ew_centering.write(Centering::new(Vec2::new(
                         pos.0 as f32 * TILE_SIZE,
                         pos.1 as f32 * TILE_SIZE,
                     )));

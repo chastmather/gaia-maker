@@ -1,9 +1,10 @@
+use bevy::prelude::{Res, ResMut};
 use std::sync::OnceLock;
 
 use arrayvec::ArrayVec;
 use geom::Coords;
 use num_traits::FromPrimitive;
-use rand::{Rng, distr::Distribution, seq::IndexedRandom};
+use rand::{distr::Distribution, seq::IndexedRandom};
 
 use super::*;
 
@@ -12,25 +13,42 @@ pub type Civs = fnv::FnvHashMap<AnimalId, Civilization>;
 const SETTLEMENT_STATE_UPDATE_INTERVAL_CYCLES: u16 = 8;
 const SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES: u64 = 10;
 
-pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_civs(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
+    params: Res<Params>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let cache = &mut *cache;
+    let params = &*params;
     let exodus_civ_id = planet.events.in_exodus_civ();
 
-    for p in planet.map.iter_idx() {
-        let Some(Structure::Settlement(mut settlement)) = planet.map[p].structure else {
+    for pos in planet.map.iter_idx() {
+        let Some(Structure::Settlement(mut settlement)) = planet.map[pos].structure else {
             continue;
         };
         let animal_id = settlement.id;
         let animal_attr = &params.animals[&animal_id];
-        let cr = sim.settlement_cr[p];
+        let cr = cache.settlement_cr[pos];
 
         // Delete settlement if the biome is unhabitable for the animal
-        if !animal_attr.habitat.match_biome(planet.map[p].biome) {
-            planet.map[p].structure = None;
+        if !animal_attr.habitat.match_biome(planet.map[pos].biome) {
+            planet.map[pos].structure = None;
             continue;
         }
 
         // Energy
-        super::civ_energy::process_settlement_energy(planet, sim, p, &mut settlement, params, cr);
+        super::civ_energy::process_settlement_energy(
+            planet,
+            sim,
+            cache,
+            pos,
+            &mut settlement,
+            params,
+            cr,
+        );
 
         // Skip by exodus
         if exodus_civ_id.is_some_and(|exodus_civ_id| animal_id == exodus_civ_id) {
@@ -43,18 +61,26 @@ pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         // Settlement state update
         settlement.since_state_changed = settlement.since_state_changed.saturating_add(1);
         if settlement.since_state_changed % SETTLEMENT_STATE_UPDATE_INTERVAL_CYCLES == 0 {
-            update_state(planet, sim, p, &mut settlement, params, animal_attr);
+            update_state(
+                planet,
+                sim,
+                &*cache,
+                pos,
+                &mut settlement,
+                params,
+                animal_attr,
+            );
         }
 
         // Tech exp
         if planet.cycles % params.sim.advance_tech_interval_cycles == 0 {
-            tech_exp(&mut settlement, planet, p, params);
+            tech_exp(&mut settlement, planet, pos, params);
         }
 
         // Pop growth & decline
         let civ_temp_bonus = params.sim.civ_temp_bonus[settlement.age as usize];
         let cap_animal =
-            super::animal::calc_cap_by_atmo_temp(planet, p, animal_attr, params, civ_temp_bonus);
+            super::animal::calc_cap_by_atmo_temp(planet, pos, animal_attr, params, civ_temp_bonus);
         let cap = params.sim.settlement_max_pop[settlement.age as usize]
             * sim.planet_area_factor
             * cap_animal;
@@ -73,8 +99,7 @@ pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         let dn = params.sim.base_pop_growth_speed * settlement.pop * (1.0 - settlement.pop / cap);
 
         let dn = if dn > 0.0 {
-            let can_growth = !settlement_blocked_by_tile_event(&planet.map[p].tile_events);
-            if can_growth {
+            if !settlement_blocked_by_tile_event(&planet.map[pos].tile_events) {
                 let control = planet
                     .civs
                     .get(&animal_id)
@@ -94,15 +119,15 @@ pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             < params.sim.settlement_init_pop[settlement.age as usize]
                 * params.sim.settlement_extinction_threshold
         {
-            planet.map[p].structure = None;
+            planet.map[pos].structure = None;
             continue;
         } else {
-            planet.map[p].structure = Some(Structure::Settlement(settlement));
+            planet.map[pos].structure = Some(Structure::Settlement(settlement));
         };
 
         // Settlement spreading
         if planet.cycles % params.sim.settlement_spread_interval_cycles == 0 {
-            spread_settlement(planet, sim, p, &settlement, params, animal_attr);
+            spread_settlement(planet, sim, &*cache, pos, &settlement, params, animal_attr);
         }
 
         debug_assert!(settlement.pop > 0.0, "{}", settlement.pop);
@@ -140,14 +165,15 @@ pub fn sim_civs(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
     // Cause settlement random events
     if exodus_civ_id.is_none() {
-        super::war::sim_settlement_str(planet, sim, params);
-        cause_random_events(planet, sim, params);
+        super::war::sim_settlement_str(planet, &*cache, params);
+        cause_random_events(planet, sim, &*cache, params);
     }
 }
 
 fn update_state(
     planet: &Planet,
     sim: &mut Sim,
+    cache: &CycleCache,
     p: Coords,
     settlement: &mut Settlement,
     params: &Params,
@@ -161,7 +187,7 @@ fn update_state(
             > planet.map[p].biomass
                 * density_to_mass
                 * params.sim.settlement_deserted_by_biomass_factor
-            || sim.energy_eff[p] < params.sim.energy_efficiency_required[settlement.age as usize])
+            || cache.energy_eff[p] < params.sim.energy_efficiency_required[settlement.age as usize])
     {
         settlement.change_state(SettlementState::Deserted);
         return;
@@ -205,6 +231,7 @@ fn update_state(
 fn spread_settlement(
     planet: &mut Planet,
     sim: &mut Sim,
+    cache: &CycleCache,
     p: Coords,
     settlement: &Settlement,
     params: &Params,
@@ -240,7 +267,7 @@ fn spread_settlement(
                 params,
                 params.sim.civ_temp_bonus[settlement.age as usize],
             );
-            if sim.settlement_cr[q]
+            if cache.settlement_cr[q]
                 < params.sim.base_settlement_spreading_threshold
                     * (planet.map[q].fertility / 100.0)
                     * cap_animal
@@ -311,7 +338,7 @@ fn tech_exp(settlement: &mut Settlement, planet: &mut Planet, p: Coords, params:
     }
 }
 
-fn cause_random_events(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+fn cause_random_events(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
     match planet.cycles % SETTLEMENT_RANDOM_EVENT_INTERVAL_CYCLES {
         1 => spawn_vehicles(planet, sim, params),
         2 => super::plague::cause_plague_random(planet, sim, params),
@@ -320,7 +347,7 @@ fn cause_random_events(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         _ => (),
     }
 
-    super::war::spawn_troops(planet, sim, params);
+    super::war::spawn_troops(planet, sim, cache, params);
 }
 
 fn spawn_vehicles(planet: &mut Planet, sim: &mut Sim, params: &Params) {
@@ -422,7 +449,7 @@ pub fn civilize_animal(
     } else {
         planet.reports.append(
             planet.cycles,
-            ReportContent::EventAchiveCivilization {
+            ReportContent::EventAchieveCivilization {
                 animal: animal_id,
                 pos,
             },
@@ -442,6 +469,8 @@ pub fn civilize_animal(
         }
     }
 }
+
+type SettlementBlockedByTileEventFn = fn(tile_events: &TileEvents) -> bool;
 
 fn settlement_blocked_by_tile_event(tile_events: &TileEvents) -> bool {
     tile_events.list().iter().any(|tile_event| match tile_event {

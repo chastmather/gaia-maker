@@ -25,6 +25,20 @@ Pre-built packages and wasm version is available at [garkimasera.itch.io/gaia-ma
 
 [Github Releases](https://github.com/garkimasera/gaia-maker/releases)
 
+## Development
+
+Run `cargo run` from this repository. `.cargo/config.toml` sets
+`BEVY_ASSET_ROOT` to the repository directory so Bevy can find `assets/`
+even when Cargo uses a shared target directory. An existing environment
+variable takes precedence over this default.
+
+When launching the executable directly from an IDE or debugger, set
+`BEVY_ASSET_ROOT` to the absolute repository path in its launch environment.
+Cargo's configuration only applies to processes launched through Cargo.
+
+The title screen uses a text heading over a solid background, so the checkout
+does not require separately distributed title artwork.
+
 ## Screenshots
 
 ![Biome](https://garkimasera.github.io/games/images/screenshots/gaia-maker-01.webp)

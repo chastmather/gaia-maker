@@ -7,7 +7,7 @@ mod tools;
 #[macro_use]
 mod text_assets;
 
-mod achivement_save;
+mod achievement_save;
 mod action;
 mod assets;
 mod audio;
@@ -42,7 +42,7 @@ const APP_NAME: &str = concat!("Gaia Maker v", env!("CARGO_PKG_VERSION"));
 struct Args {
     /// Specify the number of threads used to run this game
     #[arg(long, default_value_t = 4)]
-    num_threads: u8,
+    num_threads: usize,
     /// Log file path
     #[arg(long)]
     log_file: Option<PathBuf>,
@@ -52,7 +52,7 @@ struct Args {
 
 fn main() {
     let args = Args::parse();
-    crate::platform::init_rayon(args.num_threads as usize);
+    // crate::platform::init_rayon(args.num_threads);
     if let Some(log_file) = args.log_file {
         crate::platform::init_log_file(log_file);
     }
@@ -69,7 +69,7 @@ fn main() {
     };
     match crate::platform::PreferredWindowResolution::get() {
         platform::PreferredWindowResolution::Size(w, h) => {
-            window.resolution = WindowResolution::new(w as f32, h as f32);
+            window.resolution = WindowResolution::new(w, h);
         }
         platform::PreferredWindowResolution::Maximized => {
             window.set_maximized(true);
@@ -85,14 +85,14 @@ fn main() {
                     ..default()
                 })
                 .set(TaskPoolPlugin {
-                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads as usize),
+                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads),
                 })
                 .set(WindowPlugin {
                     primary_window: Some(window),
                     ..default()
                 }),
         )
-        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin)
+        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
         .add_plugins(gz::GzPlugin)
         .add_plugins(text_assets::TextAssetsPlugin)
         .add_plugins(image_assets::ImageAssetsPlugin)
@@ -106,8 +106,9 @@ fn main() {
         .add_plugins(title_screen::TitleScreenPlugin)
         .add_plugins(draw::DrawPlugin)
         .add_plugins(action::ActionPlugin)
+        .add_plugins(planet::SimulationPlugin)
         .add_plugins(manage_planet::ManagePlanetPlugin)
-        .add_plugins(achivement_save::AchivementPlugin)
+        .add_plugins(achievement_save::AchievementPlugin)
         .insert_resource(WinitSettings::game())
         .init_resource::<GameSpeed>()
         .run();

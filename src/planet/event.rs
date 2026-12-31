@@ -1,3 +1,4 @@
+use bevy::prelude::{Res, ResMut};
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -69,7 +70,10 @@ pub struct EventInProgress {
     pub duration: Option<u64>,
 }
 
-pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     let mut completed_events = Vec::new();
     let mut plague_ended = false;
     let mut exodus_ended = false;

@@ -1,12 +1,15 @@
 use super::misc::linear_interpolation;
 use super::*;
+use bevy::prelude::{Res, ResMut};
 use geom::Direction;
-use rayon::prelude::*;
 
 /// Stefan-Boltzmann Constant [W/(m2*K4)]
 pub const STEFAN_BOLTZMANN_CONSTANT: f32 = 5.670E-8;
 
-pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn advance(mut planet: ResMut<Planet>, mut sim: ResMut<Sim>, params: Res<Params>) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let params = &*params;
     let size = planet.map.size();
     let coords_converter = sim.coords_converter();
     let map_iter_idx = planet.map.iter_idx();
@@ -18,8 +21,8 @@ pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     // Calculate heat capacity of tiles
     let par_iter = sim
         .atmo_heat_cap
-        .par_iter_mut()
-        .zip(&mut sim.sea_heat_cap)
+        .iter_mut()
+        .zip(sim.sea_heat_cap.iter_mut())
         .enumerate();
     par_iter.for_each(|(i, (atmo_heat_cap, sea_heat_cap))| {
         let p = Coords::from_index_size(i, size);
@@ -35,7 +38,7 @@ pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
     // Calculate albedo of tiles
     let cloud_albedo = planet.cloud_albedo(params);
-    let par_iter = sim.albedo.par_iter_mut().zip(planet.map.par_iter());
+    let par_iter = sim.albedo.iter_mut().zip(planet.map.iter());
     par_iter.for_each(|(albedo, tile)| {
         if tile.tile_events.contains(TileEventKind::BlackDust) {
             *albedo = params.event.black_dust_albedo;
@@ -51,7 +54,7 @@ pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 
     // Calculate new atmosphere temperature of tiles
     for _ in 0..params.sim.n_loop_atmo_heat_calc {
-        let par_iter = sim.atemp_new.par_iter_mut().enumerate();
+        let par_iter = sim.atemp_new.iter_mut().enumerate();
         par_iter.for_each(|(i, atemp_new)| {
             let p = Coords::from_index_size(i, size);
             let old_heat_amount = sim.atmo_heat_cap[p] * sim.atemp[p];
@@ -106,7 +109,7 @@ pub fn advance(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         sim.stemp[p] = planet.map[p].sea_temp;
     }
 
-    planet.map.par_iter_mut().enumerate().for_each(|(i, tile)| {
+    planet.map.iter_mut().enumerate().for_each(|(i, tile)| {
         let p = Coords::from_index_size(i, size);
         if sim.sea_heat_cap[p] == 0.0 {
             return;

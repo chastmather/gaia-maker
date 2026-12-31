@@ -12,7 +12,7 @@ use crate::{GameState, GameSystemSet};
 #[derive(Clone, Copy, Debug)]
 pub struct ActionPlugin;
 
-#[derive(Clone, Copy, Debug, Event)]
+#[derive(Clone, Copy, Debug, Message)]
 pub struct CursorAction {
     pub p: Coords,
     pub _drag: bool,
@@ -20,7 +20,7 @@ pub struct CursorAction {
 
 impl Plugin for ActionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_event::<CursorAction>().add_systems(
+        app.add_message::<CursorAction>().add_systems(
             Update,
             cursor_action
                 .run_if(in_state(GameState::Running))
@@ -30,10 +30,11 @@ impl Plugin for ActionPlugin {
 }
 
 fn cursor_action(
-    mut er: EventReader<CursorAction>,
+    mut er: MessageReader<CursorAction>,
     mut update_draw: ResMut<UpdateDraw>,
     cursor_mode: Res<CursorMode>,
     mut sim: ResMut<Sim>,
+    mut cache: ResMut<CycleCache>,
     params: Res<Params>,
     mut planet: ResMut<Planet>,
     mut wos: ResMut<WindowsOpenState>,
@@ -45,7 +46,7 @@ fn cursor_action(
         match *cursor_mode {
             CursorMode::Normal => (),
             CursorMode::Demolition => {
-                if planet.demolition(p, &mut sim, &params) {
+                if planet.demolition(p, &mut sim, &mut cache, &params) {
                     se_player.play("demolish");
                     update_draw.update();
                 }
@@ -78,13 +79,13 @@ fn cursor_action(
                 if planet.buildable(params.structures[&kind].as_ref()).is_ok() {
                     update_draw.update();
                     if planet.placeable(p) {
-                        planet.place(p, new_structure(kind), &mut sim, &params);
+                        planet.place(p, new_structure(kind), &mut sim, &mut cache, &params);
                         se_player.play("build");
                     }
                 }
             }
             CursorMode::TileEvent(kind) => {
-                if planet.cause_tile_event(p, kind, &mut sim, &params) {
+                if planet.cause_tile_event(p, kind, &mut sim, &mut cache, &params) {
                     update_draw.update();
                     let se = match kind {
                         TileEventKind::Fire => "fire",

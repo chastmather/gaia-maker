@@ -1,4 +1,4 @@
-[achivement]
+[achievement]
 grasslands = "まずは草を育てる"
 forests = "森林管理人"
 animals = "動物飼育"
@@ -24,7 +24,7 @@ deforestation = "森林伐採"
 heavenly-fire = "天の火"
 three-way-deadlock = "三すくみ"
 
-[achivement.desc]
+[achievement.desc]
 grasslands = "草原が10タイル以上に広がる"
 forests = "森林が50タイル以上に広がる"
 animals = "惑星上に動物が存在する"

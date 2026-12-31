@@ -117,7 +117,7 @@ pub fn cause_exodus(planet: &mut Planet, sim: &mut Sim, params: &Params) {
             planet
                 .events
                 .start_event(PlanetEvent::Exodus(ExodusEvent { id }), None);
-            sim.new_achievements.insert(Achivement::Exodus);
+            sim.new_achievements.insert(Achievement::Exodus);
             planet.reports.append(
                 planet.cycles,
                 ReportContent::EventExodus {

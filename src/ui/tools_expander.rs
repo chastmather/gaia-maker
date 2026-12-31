@@ -11,7 +11,7 @@ pub fn tools_expander(
     mut wos: ResMut<WindowsOpenState>,
     textures: Res<UiTextures>,
 ) {
-    let ctx = egui_ctxs.ctx_mut();
+    let ctx = egui_ctxs.ctx_mut().unwrap();
     let rect = egui::Window::new("tools-expander")
         .anchor(
             egui::Align2::LEFT_TOP,
@@ -23,7 +23,7 @@ pub fn tools_expander(
         .show(ctx, |ui| {
             if ui
                 .add(
-                    egui::ImageButton::new(textures.get("ui/icon-space-buildings"))
+                    super::image_button(textures.get("ui/icon-space-buildings"))
                         .selected(wos.space_building),
                 )
                 .on_hover_text(t!("space-buildings"))
@@ -34,7 +34,7 @@ pub fn tools_expander(
                 wos.control = false;
             }
             if ui
-                .add(egui::ImageButton::new(textures.get("ui/icon-animal")).selected(wos.animals))
+                .add(super::image_button(textures.get("ui/icon-animal")).selected(wos.animals))
                 .on_hover_text(t!("animals"))
                 .clicked()
             {
@@ -43,7 +43,7 @@ pub fn tools_expander(
                 wos.control = false;
             }
             if ui
-                .add(egui::ImageButton::new(textures.get("ui/icon-control")).selected(wos.control))
+                .add(super::image_button(textures.get("ui/icon-control")).selected(wos.control))
                 .on_hover_text(t!("control"))
                 .clicked()
             {

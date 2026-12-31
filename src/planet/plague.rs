@@ -1,6 +1,6 @@
 use arrayvec::ArrayVec;
 use geom::Coords;
-use rand::{Rng, seq::IndexedRandom};
+use rand::{RngExt, seq::IndexedRandom};
 
 use super::{Planet, Sim, defs::*};
 

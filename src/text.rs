@@ -43,9 +43,9 @@ impl Report {
                 let animal = t!("animal", animal);
                 (Notice, t!("report/animal-born"; animal = animal))
             }
-            ReportContent::EventAchiveCivilization { animal, .. } => {
+            ReportContent::EventAchieveCivilization { animal, .. } => {
                 let animal = t!("animal", animal);
-                (Notice, t!("report/achive-civilization"; animal = animal))
+                (Notice, t!("report/achieve-civilization"; animal = animal))
             }
             ReportContent::EventCivilized { animal, .. } => {
                 let animal = t!("animal", animal);

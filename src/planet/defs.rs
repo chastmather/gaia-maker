@@ -137,7 +137,7 @@ impl AsRef<BuildingAttrs> for StructureAttrs {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, EnumDiscriminants)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, EnumDiscriminants)]
 #[strum_discriminants(name(StructureKind))]
 #[strum_discriminants(derive(PartialOrd, Ord, Hash, Serialize, Deserialize))]
 #[strum_discriminants(derive(EnumIter, AsRefStr, Display))]
@@ -569,7 +569,7 @@ pub struct ExodusEvent {
     pub id: AnimalId,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Params {
     pub sim: SimParams,
     pub event: EventParams,

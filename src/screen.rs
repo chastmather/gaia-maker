@@ -15,7 +15,7 @@ use strum::{AsRefStr, EnumIter};
 #[derive(Clone, Copy, Debug)]
 pub struct ScreenPlugin;
 
-#[derive(Clone, Copy, Debug, Event)]
+#[derive(Clone, Copy, Debug, Message)]
 pub struct Centering(Vec2, Option<i8>);
 
 impl Centering {
@@ -54,7 +54,7 @@ pub enum CauseEventKind {
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_event::<Centering>()
+        app.add_message::<Centering>()
             .add_systems(Startup, setup)
             .init_resource::<OccupiedScreenSpace>()
             .init_resource::<InScreenTileRange>()
@@ -112,6 +112,22 @@ pub fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
 }
 
+/// Read the scale factor from an orthographic camera projection.
+pub fn ortho_scale(projection: &Projection) -> f32 {
+    match projection {
+        Projection::Orthographic(ortho) => ortho.scale,
+        _ => 1.0,
+    }
+}
+
+/// Mutable access to the scale factor of an orthographic camera projection.
+pub fn ortho_scale_mut(projection: &mut Projection) -> &mut f32 {
+    match projection {
+        Projection::Orthographic(ortho) => &mut ortho.scale,
+        _ => panic!("camera projection is not orthographic"),
+    }
+}
+
 pub fn setup_cursor(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -137,18 +153,18 @@ fn set_scale_factor_to_occupied_screen_space(
 }
 
 fn mouse_event(
-    mut ew_cursor_action: EventWriter<CursorAction>,
-    mut ew_centering: EventWriter<Centering>,
+    mut ew_cursor_action: MessageWriter<CursorAction>,
+    mut ew_centering: MessageWriter<Centering>,
     window: Query<&Window, With<PrimaryWindow>>,
     mouse_button_input: Res<ButtonInput<MouseButton>>,
-    camera_query: Query<(&OrthographicProjection, &Transform)>,
+    camera_query: Query<(&Projection, &Transform)>,
     occupied_screen_space: Res<OccupiedScreenSpace>,
-    hover_tile: Query<(&HoverTile, &Transform), Without<OrthographicProjection>>,
-    mut evr_scroll: EventReader<bevy::input::mouse::MouseWheel>,
+    hover_tile: Query<(&HoverTile, &Transform), Without<Projection>>,
+    mut evr_scroll: MessageReader<bevy::input::mouse::MouseWheel>,
     mut cursor_mode: ResMut<CursorMode>,
     mut prev_tile_coords: Local<Option<Coords>>,
 ) {
-    let Ok(window) = window.get_single() else {
+    let Ok(window) = window.single() else {
         return;
     };
     let pos = if let Some(pos) = window.cursor_position() {
@@ -174,25 +190,25 @@ fn mouse_event(
 
     // Centering
     if mouse_button_input.just_pressed(MouseButton::Middle) {
-        let transform = camera_query.get_single().unwrap().1;
+        let transform = camera_query.single().unwrap().1;
         let mut translation = transform.translation.xy();
-        let camera_scale = camera_query.single().0.scale;
+        let camera_scale = ortho_scale(camera_query.single().unwrap().0);
 
         let d = Vec2::new(pos.x - window.width() / 2.0, pos.y - window.height() / 2.0);
 
         translation += d * camera_scale;
 
-        ew_centering.send(Centering::new(translation));
+        ew_centering.write(Centering::new(translation));
         return;
     }
 
     // Zoom in or Zoom out
     if let Some(ev) = evr_scroll.read().last() {
-        let translation = camera_query.single().1.translation.xy();
+        let translation = camera_query.single().unwrap().1.translation.xy();
         if ev.y > 0.0 {
-            ew_centering.send(Centering::new(translation).scale(1));
+            ew_centering.write(Centering::new(translation).scale(1));
         } else {
-            ew_centering.send(Centering::new(translation).scale(-1));
+            ew_centering.write(Centering::new(translation).scale(-1));
         }
         return;
     }
@@ -203,9 +219,9 @@ fn mouse_event(
         return;
     }
 
-    if let Some(coords) = hover_tile.get_single().unwrap().0.0 {
+    if let Some(coords) = hover_tile.single().unwrap().0.0 {
         if mouse_button_input.just_pressed(MouseButton::Left) {
-            ew_cursor_action.send(CursorAction {
+            ew_cursor_action.write(CursorAction {
                 p: coords,
                 _drag: false,
             });
@@ -214,7 +230,7 @@ fn mouse_event(
         }
 
         if prev_tile_coords.is_some() && Some(coords) != *prev_tile_coords {
-            ew_cursor_action.send(CursorAction {
+            ew_cursor_action.write(CursorAction {
                 p: coords,
                 _drag: true,
             });
@@ -224,16 +240,16 @@ fn mouse_event(
 }
 
 fn centering(
-    mut er_centering: EventReader<Centering>,
+    mut er_centering: MessageReader<Centering>,
     mut update_draw: ResMut<UpdateDraw>,
     screen: Res<OccupiedScreenSpace>,
-    window: Query<(&Window, &bevy_egui::EguiContextSettings), With<PrimaryWindow>>,
+    window: Query<&Window, With<PrimaryWindow>>,
     mut in_screen_tile_range: ResMut<InScreenTileRange>,
     planet: Res<Planet>,
-    mut camera_query: Query<(&mut OrthographicProjection, &mut Transform)>,
+    mut camera_query: Query<(&mut Projection, &mut Transform)>,
     mut camera_scale_num: Local<i8>,
 ) {
-    let Ok((window, egui_settings)) = window.get_single() else {
+    let Ok(window) = window.single() else {
         return;
     };
 
@@ -251,8 +267,8 @@ fn centering(
             _ => unreachable!(),
         };
 
-        let camera = &mut camera_query.single_mut();
-        camera.0.scale = camera_scale;
+        let camera = &mut camera_query.single_mut().unwrap();
+        *ortho_scale_mut(&mut camera.0) = camera_scale;
         let cpos = &mut camera.1.translation;
         let center = &e.0;
 
@@ -270,8 +286,8 @@ fn centering(
                 .clamp(-TILE_SIZE, (planet.map.size().1 + 1) as f32 * TILE_SIZE);
 
             let space_adjust = Vec3::new(
-                (screen.occupied_left - screen.occupied_right) * egui_settings.scale_factor,
-                (screen.occupied_buttom - screen.occupied_top) * egui_settings.scale_factor,
+                (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+                (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
                 0.0,
             ) / 2.0;
             *cpos -= space_adjust;
@@ -303,16 +319,16 @@ fn update_hover_tile(
     planet: Res<Planet>,
     mut hover_tile: Query<
         (&mut HoverTile, &mut Transform, &mut Visibility, &mut Sprite),
-        Without<OrthographicProjection>,
+        Without<Projection>,
     >,
     occupied_screen_space: Res<OccupiedScreenSpace>,
-    camera_query: Query<(&OrthographicProjection, &Transform)>,
+    camera_query: Query<(&Projection, &Transform)>,
     cursor_mode: Res<CursorMode>,
     ui_assets: Res<UiAssets>,
     asset_server: Res<AssetServer>,
     mut color_entities: Local<Vec<Entity>>,
 ) {
-    let Ok(window) = window.get_single() else {
+    let Ok(window) = window.single() else {
         return;
     };
     let cursor_pos = if let Some(pos) = window.cursor_position() {
@@ -321,7 +337,7 @@ fn update_hover_tile(
         return;
     };
 
-    let mut hover_tile = hover_tile.single_mut();
+    let mut hover_tile = hover_tile.single_mut().unwrap();
 
     // Check covered by ui or not
     if !occupied_screen_space.check(window.width(), window.height(), cursor_pos) {
@@ -330,8 +346,8 @@ fn update_hover_tile(
         return;
     }
 
-    let camera = camera_query.single();
-    let camera_scale = camera.0.scale;
+    let camera = camera_query.single().unwrap();
+    let camera_scale = ortho_scale(camera.0);
     let camera_pos = camera.1.translation.xy();
 
     let sprite_image = if camera_scale <= 1.0 {
@@ -405,7 +421,7 @@ pub struct OccupiedScreenSpace {
     pub stat_width: f32,
     pub toolbar_height: f32,
     pub tools_expander_width: f32,
-    scale_factor: f32,
+    pub scale_factor: f32,
 }
 
 impl OccupiedScreenSpace {
@@ -455,43 +471,37 @@ impl OccupiedScreenSpace {
 }
 
 fn on_resize(
-    mut er: EventReader<WindowResized>,
-    mut ew_centering: EventWriter<Centering>,
-    camera_query: Query<(&OrthographicProjection, &Transform)>,
+    mut er: MessageReader<WindowResized>,
+    mut ew_centering: MessageWriter<Centering>,
+    camera_query: Query<(&Projection, &Transform)>,
     screen: Res<OccupiedScreenSpace>,
-    egui_settings: Query<&bevy_egui::EguiContextSettings, With<bevy::window::PrimaryWindow>>,
 ) {
-    let egui_settings = egui_settings.single();
-
     for _ in er.read() {
-        let transform = camera_query.get_single().unwrap().1;
+        let transform = camera_query.single().unwrap().1;
         let mut translation = transform.translation.xy();
 
         let d = Vec2::new(
-            (screen.occupied_left - screen.occupied_right) * egui_settings.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * egui_settings.scale_factor,
+            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
         ) / 2.0;
         translation += d;
-        ew_centering.send(Centering::new(translation));
+        ew_centering.write(Centering::new(translation));
     }
 }
 
 fn keyboard_input(
     keys: Res<ButtonInput<KeyCode>>,
-    mut ew_centering: EventWriter<Centering>,
+    mut ew_centering: MessageWriter<Centering>,
     mut wos: ResMut<WindowsOpenState>,
     mut speed: ResMut<GameSpeed>,
-    camera_query: Query<(&OrthographicProjection, &mut Transform)>,
+    camera_query: Query<(&Projection, &mut Transform)>,
     screen: Res<OccupiedScreenSpace>,
-    egui_settings: Query<&bevy_egui::EguiContextSettings, With<bevy::window::PrimaryWindow>>,
     conf: Res<Conf>,
     mut old_gamespeed: Local<GameSpeed>,
 ) {
     if !wos.dialogs.is_empty() {
         return;
     }
-
-    let egui_settings = egui_settings.single();
 
     // Shortcut keys
 
@@ -554,14 +564,14 @@ fn keyboard_input(
     };
 
     if let Some((dx, dy)) = direction {
-        let camera_pos = camera_query.get_single().unwrap().1.translation.xy();
+        let camera_pos = camera_query.single().unwrap().1.translation.xy();
 
         let space_adjust = Vec2::new(
-            (screen.occupied_left - screen.occupied_right) * egui_settings.scale_factor,
-            (screen.occupied_buttom - screen.occupied_top) * egui_settings.scale_factor,
+            (screen.occupied_left - screen.occupied_right) * screen.scale_factor,
+            (screen.occupied_buttom - screen.occupied_top) * screen.scale_factor,
         ) / 2.0;
         let new_center = camera_pos + space_adjust + Vec2::new(dx, dy) * conf.camera_move_speed;
-        ew_centering.send(Centering::new(new_center));
+        ew_centering.write(Centering::new(new_center));
     }
 }
 
@@ -584,7 +594,7 @@ pub fn adjust_camera_pos(x: &mut f32, y: &mut f32, w: f32, h: f32) {
     };
 }
 
-fn set_window_icon(windows: NonSend<bevy::winit::WinitWindows>) {
+fn set_window_icon() {
     let image_bytes = include_bytes!("../icon.png");
     let image = image::load_from_memory_with_format(image_bytes, image::ImageFormat::Png)
         .unwrap()
@@ -593,7 +603,9 @@ fn set_window_icon(windows: NonSend<bevy::winit::WinitWindows>) {
     let bytes = image.into_raw();
     let icon = winit::window::Icon::from_rgba(bytes, w, h).unwrap();
 
-    for window in windows.windows.values() {
-        window.set_window_icon(Some(icon.clone()));
-    }
+    bevy::winit::WINIT_WINDOWS.with_borrow(|winit_windows| {
+        for window in winit_windows.windows.values() {
+            window.set_window_icon(Some(icon.clone()));
+        }
+    });
 }

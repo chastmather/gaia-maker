@@ -1,4 +1,4 @@
-mod achivement;
+mod achievement;
 mod action;
 mod animal;
 mod atmo;
@@ -23,6 +23,7 @@ mod requirement;
 mod resources;
 mod serde_with_types;
 mod sim;
+mod simulation;
 mod stat;
 mod tile_event;
 mod war;
@@ -30,7 +31,7 @@ mod water;
 
 pub mod debug;
 
-pub use self::achivement::{ACHIVEMENTS, Achivement, check_achivements};
+pub use self::achievement::{ACHIEVEMENTS, Achievement, check_achievements};
 pub use self::atmo::Atmosphere;
 use self::civ::Civs;
 pub use self::defs::*;
@@ -38,7 +39,10 @@ pub use self::event::*;
 pub use self::report::*;
 pub use self::requirement::Requirement;
 pub use self::resources::*;
-pub use self::sim::Sim;
+pub use self::sim::{CycleCache, Sim};
+#[cfg(test)]
+pub(crate) use self::simulation::test_params;
+pub use self::simulation::{PlanetSimulation, SimulationPlugin};
 pub use self::stat::{Record, Stat};
 pub use self::tile_event::TileEvents;
 pub use self::water::*;
@@ -46,7 +50,7 @@ pub use self::water::*;
 use fnv::FnvHashMap;
 use geom::{Array2d, Coords};
 use misc::SymmetricalLinearDist;
-use rand::Rng;
+use rand::{Rng, RngExt as _, seq::IndexedRandom};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use strum::IntoEnumIterator;
@@ -115,7 +119,7 @@ pub enum BuildingControlValue {
     IncreaseRate(i32),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, bevy::prelude::Resource)]
 pub struct Planet {
     pub cycles: u64,
     pub basics: Basics,
@@ -132,32 +136,14 @@ pub struct Planet {
 }
 
 impl Planet {
-    pub fn advance(&mut self, sim: &mut Sim, params: &Params) {
-        self.update(sim, params);
-        self.cycles += 1;
-        self.res.apply_diff();
-
-        self::atmo::sim_atmosphere(self, sim, params);
-        self::civ_energy::update_civ_energy(self, sim, params);
-        self::tile_event::advance(self, sim, params);
-        self::buildings::advance(self, sim, params);
-        self::heat_transfer::advance(self, sim, params);
-        self::water::sim_water(self, sim, params);
-        self::biome::sim_biome(self, sim, params);
-        self::animal::sim_animal(self, sim, params);
-        self::civ::sim_civs(self, sim, params);
-        self::event::advance(self, sim, params);
-        self::stat::record_stats(self, params);
-    }
-
     /// Update after user action without advance the cycle
-    pub fn update(&mut self, sim: &mut Sim, params: &Params) {
+    pub fn update(&mut self, sim: &mut Sim, cache: &mut CycleCache, params: &Params) {
         // Variables need to initialize before simulation
         self.res.reset_before_update();
         self.state.solar_power_multiplier = 1.0;
 
-        self::civ_energy::update_civ_domain(self, sim);
-        self::buildings::update(self, sim, params);
+        self::civ_energy::update_civ_domain(self, sim, cache);
+        self::buildings::update(self, cache, params);
 
         self.state.solar_power = self.basics.solar_constant * self.state.solar_power_multiplier;
 

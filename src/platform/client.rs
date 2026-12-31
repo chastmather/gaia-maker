@@ -9,13 +9,19 @@ static TX_REQUEST: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     Start {},
-    UnlockAchivement { name: String },
+    // Historical wire name, kept for launcher compatibility.
+    #[serde(rename = "UnlockAchivement")]
+    UnlockAchievement {
+        name: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
     Start {},
-    UnlockAchivement {},
+    // Historical wire name, kept for launcher compatibility.
+    #[serde(rename = "UnlockAchivement")]
+    UnlockAchievement {},
 }
 
 pub fn send_request(req: Request) {

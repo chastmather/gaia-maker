@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::RngExt as _;
 
 use super::{Biome, InitialCondition, Params, Planet, Sim, misc::SymmetricalLinearDist};
 

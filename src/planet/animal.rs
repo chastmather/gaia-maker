@@ -1,7 +1,7 @@
 use arrayvec::ArrayVec;
+use bevy::prelude::{Res, ResMut};
 use geom::Direction;
 use misc::{calc_congestion_rate, range_to_livability_trapezoid};
-use rand::{Rng, seq::IndexedRandom};
 
 use super::*;
 
@@ -16,14 +16,23 @@ impl Tile {
     }
 }
 
-pub fn sim_animal(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_animal(
+    mut planet: ResMut<Planet>,
+    mut sim: ResMut<Sim>,
+    cache: Res<CycleCache>,
+    params: Res<Params>,
+) {
+    let planet = &mut *planet;
+    let sim = &mut *sim;
+    let cache = &*cache;
+    let params = &*params;
     if planet.cycles % params.sim.animal_sim_interval as u64 != 0 {
         return;
     }
 
     for p in planet.map.iter_idx() {
         for size in AnimalSize::iter() {
-            process_each_animal(planet, sim, p, size, params);
+            process_each_animal(planet, sim, cache, p, size, params);
         }
     }
 
@@ -44,6 +53,7 @@ pub fn sim_animal(planet: &mut Planet, sim: &mut Sim, params: &Params) {
 fn process_each_animal(
     planet: &mut Planet,
     sim: &mut Sim,
+    cache: &CycleCache,
     p: Coords,
     size: AnimalSize,
     params: &Params,
@@ -154,7 +164,7 @@ fn process_each_animal(
             return;
         } else if sim.rng.random_bool(calc_civ_prob(planet, attr, params).into()) {
             // Civilize
-            if sim.domain[p].is_none() {
+            if cache.domain[p].is_none() {
                 super::civ::civilize_animal(planet, params, p, animal_id, false);
             }
         }

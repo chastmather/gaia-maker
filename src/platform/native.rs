@@ -182,22 +182,21 @@ pub fn modify_conf(conf: Conf) -> Conf {
     conf
 }
 
-pub fn init_rayon(num_threads: usize) {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads)
-        .build_global()
-        .unwrap();
-}
+// pub fn init_rayon(num_threads: usize) {
+//     rayon::ThreadPoolBuilder::new()
+//         .num_threads(num_threads)
+//         .build_global()
+//         .unwrap();
+// }
 
 pub fn window_open() {}
 
 pub fn window_close() {}
 
 pub fn window_resize(
-    mut er: bevy::prelude::EventReader<bevy::window::WindowResized>,
+    mut er: bevy::prelude::MessageReader<bevy::window::WindowResized>,
     mut conf: Option<bevy::prelude::ResMut<Conf>>,
-    mut ew_conf_change: bevy::prelude::EventWriter<crate::conf::ConfChange>,
-    windows: bevy::prelude::NonSend<bevy::winit::WinitWindows>,
+    mut ew_conf_change: bevy::prelude::MessageWriter<crate::conf::ConfChange>,
 ) {
     let Some(e) = er.read().last() else {
         return;
@@ -205,12 +204,13 @@ pub fn window_resize(
     let Some(conf) = &mut conf else {
         return;
     };
-    let maximized = windows.windows.values().any(|w| w.is_maximized());
+    let maximized = bevy::winit::WINIT_WINDOWS
+        .with_borrow(|windows| windows.windows.values().any(|w| w.is_maximized()));
     conf.window = Some(crate::conf::WindowConf {
         size: (e.width as u32, e.height as u32),
         maximized,
     });
-    ew_conf_change.send_default();
+    ew_conf_change.write_default();
 }
 
 impl super::PreferredWindowResolution {
@@ -250,8 +250,8 @@ pub fn init_log_file(path: PathBuf) {
 pub fn log_plugin_custom_layer(_app: &mut bevy::prelude::App) -> Option<bevy::log::BoxedLayer> {
     LOG_FILE.get()?;
 
+    use bevy::log::tracing;
     use bevy::log::tracing_subscriber::Layer;
-    use bevy::utils::tracing;
 
     struct CaptureLayerVisitor<'a>(&'a mut Option<String>);
     impl tracing::field::Visit for CaptureLayerVisitor<'_> {
@@ -266,7 +266,7 @@ pub fn log_plugin_custom_layer(_app: &mut bevy::prelude::App) -> Option<bevy::lo
     impl<S: tracing::Subscriber> Layer<S> for CustomLayer {
         fn on_event(
             &self,
-            event: &bevy::utils::tracing::Event<'_>,
+            event: &bevy::log::tracing::Event<'_>,
             _ctx: bevy::log::tracing_subscriber::layer::Context<'_, S>,
         ) {
             if *event.metadata().level() > bevy::log::Level::INFO {

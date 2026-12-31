@@ -163,6 +163,7 @@ pub fn replace(s: &str, map: HashMap<String, String>) -> String {
     .into_owned()
 }
 
+#[derive(TypePath)]
 struct TextLoader;
 
 impl AssetLoader for TextLoader {
@@ -229,6 +230,7 @@ pub struct RandomNameList(pub Vec<String>);
 #[derive(Clone, Debug, Default, Resource)]
 pub struct RandomNameListMap(pub HashMap<Lang, RandomNameList>);
 
+#[derive(TypePath)]
 struct RandomNameListLoader;
 
 impl AssetLoader for RandomNameListLoader {

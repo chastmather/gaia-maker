@@ -28,6 +28,7 @@ pub fn debug_tools_window(
     mut save_state: ResMut<SaveState>,
     params: Res<Params>,
     sim: Res<Sim>,
+    cache: Res<CycleCache>,
     hover_tile: Query<&HoverTile>,
     (mut current_panel, mut map_panel, mut last_hover_tile): (
         Local<Panel>,
@@ -40,7 +41,7 @@ pub fn debug_tools_window(
     }
 
     if !save_state.save_file_metadata.debug_mode_enabled {
-        egui::Modal::new("use-debug-mode".into()).show(egui_ctxs.ctx_mut(), |ui| {
+        egui::Modal::new("use-debug-mode".into()).show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.label("Enable Debug Mode?");
             ui.strong("Debug mode flag is saved in the save data.");
             ui.strong("Use of debug mode is at your own risk.");
@@ -55,7 +56,7 @@ pub fn debug_tools_window(
     }
 
     // Information about the hovered tile
-    let hover_tile = hover_tile.single();
+    let hover_tile = hover_tile.single().unwrap();
     last_hover_tile.get_or_insert(Coords(0, 0));
     if hover_tile.0.is_some() {
         *last_hover_tile = hover_tile.0;
@@ -66,7 +67,7 @@ pub fn debug_tools_window(
     let rect = egui::Window::new("Debug Tools")
         .open(&mut wos.debug_tools)
         .vscroll(true)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 for panel in Panel::iter() {
                     ui.selectable_value(&mut *current_panel, panel, panel.as_ref());
@@ -75,7 +76,7 @@ pub fn debug_tools_window(
             ui.separator();
 
             match *current_panel {
-                Panel::TileInfo => info_ui(ui, &planet, &sim, p),
+                Panel::TileInfo => info_ui(ui, &planet, &sim, &cache, p),
                 Panel::Sim => sim_ui(ui, &mut planet),
                 Panel::Map => map_panel.ui(ui, &mut planet, &mut cursor_mode, &params),
                 Panel::Planet => planet_ui(ui, &mut planet),
@@ -88,8 +89,8 @@ pub fn debug_tools_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, p: Coords) {
-    let tile_debug_info = crate::planet::debug::tile_debug_info(planet, sim, p);
+fn info_ui(ui: &mut egui::Ui, planet: &Planet, sim: &Sim, cache: &CycleCache, p: Coords) {
+    let tile_debug_info = crate::planet::debug::tile_debug_info(planet, sim, cache, p);
     let tile_logs = crate::planet::debug::tile_logs();
 
     egui::Grid::new("tile_info_grid").striped(true).show(ui, |ui| {

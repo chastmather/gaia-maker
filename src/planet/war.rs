@@ -68,7 +68,7 @@ pub fn cause_war_random(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         planet
             .events
             .start_event(PlanetEvent::War(planet_event), duration);
-        sim.new_achievements.insert(Achivement::InterSpeciesWar);
+        sim.new_achievements.insert(Achievement::InterSpeciesWar);
         planet.reports.append(
             planet.cycles,
             ReportContent::EventInterSpeciesWar {
@@ -189,7 +189,7 @@ pub fn sim_war(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn sim_settlement_str(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn sim_settlement_str(planet: &mut Planet, cache: &CycleCache, params: &Params) {
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 0 {
         return;
     }
@@ -198,7 +198,7 @@ pub fn sim_settlement_str(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         let Some(Structure::Settlement(settlement)) = &mut planet.map[p].structure else {
             continue;
         };
-        let max = base_settlement_strength(settlement, p, sim);
+        let max = base_settlement_strength(settlement, p, cache);
         if settlement.str < max {
             settlement.str += max * params.sim.settlement_str_supply_ratio;
         } else {
@@ -207,7 +207,7 @@ pub fn sim_settlement_str(planet: &mut Planet, sim: &mut Sim, params: &Params) {
     }
 }
 
-pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
+pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, cache: &CycleCache, params: &Params) {
     if planet.cycles % SETTLEMENT_STR_SUPPLY_INTERVAL_CYCLES != 1 {
         return;
     }
@@ -219,7 +219,7 @@ pub fn spawn_troops(planet: &mut Planet, sim: &mut Sim, params: &Params) {
         };
 
         if !sim.rng.random_bool(params.event.spawn_troop_prob)
-            || settlement.str < 0.5 * base_settlement_strength(&settlement, p, sim)
+            || settlement.str < 0.5 * base_settlement_strength(&settlement, p, cache)
         {
             continue;
         }
@@ -487,8 +487,8 @@ fn direction(p: Coords, dest: Coords, w: u32) -> Coords {
     )
 }
 
-fn base_settlement_strength(settlement: &Settlement, p: Coords, sim: &Sim) -> f32 {
-    settlement.pop * sim.energy_eff[p] * 0.01
+fn base_settlement_strength(settlement: &Settlement, p: Coords, cache: &CycleCache) -> f32 {
+    settlement.pop * cache.energy_eff[p] * 0.01
 }
 
 /// Execution combat and returns damage and finished or not

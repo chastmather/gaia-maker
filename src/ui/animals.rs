@@ -40,7 +40,7 @@ pub fn animals_window(
             ],
         )
         .title_bar(false)
-        .show(egui_ctxs.ctx_mut(), |ui| {
+        .show(egui_ctxs.ctx_mut().unwrap(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("◀").clicked() {
                     wos.animals = false;
