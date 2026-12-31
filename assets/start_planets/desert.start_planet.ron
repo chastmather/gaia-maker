@@ -1,6 +1,6 @@
 (
     id: "desert",
-    habitability: poor,
+    habitability: Poor,
     radius: (6500, 200),
     solar_constant: (1200, 200),
     elevation: (7000.0, 1000.0),

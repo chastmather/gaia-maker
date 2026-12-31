@@ -1,8 +1,8 @@
-use crate::buildings::requirement::Requirement;
-use crate::buildings::structure::{SpaceBuilding, Structure};
-use crate::civilization::civ::Civs;
-use crate::climate::atmosphere::GasKind;
-use crate::terrain::biome::Biome;
+use crate::sim::buildings::SpaceBuilding;
+use crate::sim::buildings::{Structure, requirement::Requirement};
+use crate::sim::civilization::civ::Civs;
+use crate::sim::climate::atmosphere::GasKind;
+use crate::sim::terrain::biome::Biome;
 use crate::world::Planet;
 use std::sync::atomic::AtomicBool;
 
@@ -19,6 +19,8 @@ pub static CIVILIZEABLE: AtomicBool = AtomicBool::new(true);
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize, Resource)]
 pub struct TutorialState {
     current: TutorialStep,
+    // TODO: Track completed items as a HashSet<ChecklistItem> and evaluate each
+    // item's requirement through a predicate run_if.
     checklist: Vec<(ChecklistItem, bool)>,
 }
 

@@ -1,6 +1,6 @@
 (
     id: "archipelago",
-    habitability: adequate,
+    habitability: Adequate,
     radius: (9000, 300),
     solar_constant: (1350, 120),
     elevation: (12000.0, 1000.0),

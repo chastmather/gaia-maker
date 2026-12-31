@@ -1,4 +1,4 @@
-use crate::civilization::civ::{Age, Civs};
+use crate::sim::civilization::civ::{Age, Civs};
 use std::time::Duration;
 
 use bevy::{ecs::system::SystemParam, prelude::*};

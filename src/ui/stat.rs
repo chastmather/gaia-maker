@@ -1,9 +1,9 @@
-use crate::civilization::civ::{Age, Civs};
-use crate::civilization::civ_energy::EnergySource;
-use crate::climate::atmosphere::GasKind;
-use crate::climate::heat_transfer::{HeatTransferParams, SolarPower};
-use crate::ecology::animal::AnimalId;
-use crate::reporting::stat::{HistoryParams, PlanetStats, Record};
+use crate::reporting::stat::{PlanetHistory, PlanetStats, Record};
+use crate::sim::civilization::civ::{Age, Civs};
+use crate::sim::civilization::civ_energy::EnergySource;
+use crate::sim::climate::atmosphere::{Atmosphere, GasKind};
+use crate::sim::climate::heat_transfer::{HeatTransferParams, SolarPower};
+use crate::sim::ecology::animal::AnimalId;
 use crate::world::{KELVIN_CELSIUS, Planet};
 use std::ops::RangeInclusive;
 
@@ -32,8 +32,8 @@ pub fn stat_window(
     planet: Res<Planet>,
     stat: Res<PlanetStats>,
     solar: Res<SolarPower>,
-    heat_transfer: Res<HeatTransferParams>,
-    history: Res<HistoryParams>,
+    atmo: Res<Atmosphere>,
+    params: Res<HeatTransferParams>,
     save_state: Res<SaveState>,
     textures: Res<UiTextures>,
     mut se_player: SoundEffectPlayer,
@@ -41,6 +41,7 @@ pub fn stat_window(
     mut current_civ_id: Local<Option<AnimalId>>,
     mut current_graph_item: Local<GraphItem>,
     civs: Res<Civs>,
+    history: Res<PlanetHistory>,
 ) {
     if !wos.stat {
         let rect = egui::Window::new("stat-expander")
@@ -107,7 +108,7 @@ pub fn stat_window(
                     save_state.save_file_metadata.debug_mode_enabled,
                     &civs,
                 ),
-                Panel::Atmosphere => atmo_stat(ui, &textures, &planet, &stat, &heat_transfer),
+                Panel::Atmosphere => atmo_stat(&atmo, ui, &textures, &stat, &params),
                 Panel::Civilization => {
                     civ_stat(ui, &textures, &mut current_civ_id, &mut se_player, &civs)
                 }
@@ -205,9 +206,9 @@ fn planet_stat(
 }
 
 fn atmo_stat(
+    atmo: &Atmosphere,
     ui: &mut egui::Ui,
     textures: &UiTextures,
-    planet: &Planet,
     stat: &PlanetStats,
     params: &HeatTransferParams,
 ) {
@@ -222,7 +223,6 @@ fn atmo_stat(
         stat.average_rainfall
     ));
     ui.separator();
-    let atmo = planet.atmo();
     let total_atm = atmo.atm();
     ui.label(format!(
         "{}: {:.2} atm",
@@ -241,7 +241,7 @@ fn atmo_stat(
                 ui.image(textures.get(format!("ui/icon-{}", gas_kind.as_ref())))
                     .on_hover_text(&hover_text);
                 let mole_fraction = if total_atm > 0.0 {
-                    atmo.partial_pressure(gas_kind) / total_atm
+                    atmo.partial_pressure_of(gas_kind) / total_atm
                 } else {
                     0.0
                 };
@@ -249,7 +249,7 @@ fn atmo_stat(
                     .on_hover_text(&hover_text);
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(format!("{:.4} atm", atmo.partial_pressure(gas_kind)))
+                    ui.label(format!("{:.4} atm", atmo.partial_pressure_of(gas_kind)))
                         .on_hover_text(&hover_text);
                 });
                 ui.end_row();
@@ -261,7 +261,7 @@ fn atmo_stat(
     ui.horizontal(|ui| {
         ui.image(textures.get("ui/icon-cloud-albedo"))
             .on_hover_text(&hover_text);
-        ui.label(format!("{:.1} %", planet.cloud_albedo(params) * 100.0))
+        ui.label(format!("{:.1} %", atmo.cloud_albedo(params) * 100.0))
             .on_hover_text(&hover_text);
     });
 }
@@ -354,51 +354,33 @@ fn history_stat(
     textures: &UiTextures,
     item: &mut GraphItem,
     stat: &PlanetStats,
-    params: &HistoryParams,
+    history: &crate::reporting::stat::PlanetHistory,
     se_player: &mut SoundEffectPlayer,
 ) {
     let layout = egui::Layout::left_to_right(egui::Align::Min);
     ui.with_layout(layout, |ui| {
-        for g in GraphItem::iter() {
-            let button = egui::Button::image(textures.get(g.icon())).selected(&g == item);
+        GraphItem::iter().for_each(|graphed| {
+            let selected = matches!(graphed, item);
+            let button = egui::Button::image(textures.get(graphed.icon())).selected(selected);
 
-            if ui.add(button).on_hover_text(t!(g)).clicked() {
-                *item = g;
+            if ui.add(button).on_hover_text(t!(graphed)).clicked() {
+                *item = graphed;
                 se_player.play("select-item");
             }
-        }
+        });
     });
     ui.separator();
 
-    let mut min = f64::MAX;
-    let mut max = f64::MIN;
-    let history = stat.history();
-    let line: plot::PlotPoints = (0..params.max_record)
-        .map(|i| {
-            let value = item.record_to_value(history.get(i));
-            if value < min {
-                min = value;
-            }
-            if value > max {
-                max = value;
-            }
-            [
-                (params.max_record - i - 1) as f64 * params.interval_cycles as f64,
-                value,
-            ]
+    let points: plot::PlotPoints = history
+        .iter()
+        .rev()
+        .map(|record| {
+            let value = item.record_to_value(Some(record)).clamp(f64::MIN, f64::MAX);
+            [record.cycle() as f64, value]
         })
         .collect();
-    let line = plot::Line::new("", line);
+    let line = plot::Line::new("", points);
 
-    let item_copy = *item;
-    let label_formatter = move |pos: &plot::HoverPosition| -> Option<String> {
-        let position = match pos {
-            plot::HoverPosition::NearDataPoint { position, .. } => position,
-            plot::HoverPosition::Elsewhere { position } => position,
-        };
-        Some(item_copy.format_value(position.y))
-    };
-    let x_axis_formatter = move |_, _range: &RangeInclusive<f64>| "".to_string();
     let min_bound_margin = match item {
         GraphItem::AverageAirTemperature | GraphItem::AverageSeaTemperature => 1.0e-1,
         GraphItem::AverageRainfall => 1.0e+1,
@@ -406,27 +388,37 @@ fn history_stat(
         GraphItem::Oxygen | GraphItem::Nitrogen | GraphItem::CarbonDioxide => 1.0e-5,
         GraphItem::Population => 1.0e+1,
     };
-    let bound_margin = (max - min) * 0.08 + min_bound_margin;
+    let bound_margin = (f32::MAX - f32::MIN) * 0.08 + min_bound_margin;
+    let label_item = *item;
 
     plot::Plot::new("history")
         .allow_drag(false)
         .allow_zoom(false)
         .allow_scroll(false)
-        .label_formatter(label_formatter)
+        .label_formatter(move |pos| label_formatter(pos, label_item))
         .x_axis_formatter(x_axis_formatter)
         .show_x(false)
         .show_y(true)
         .auto_bounds(egui::Vec2b::new(false, true))
         .show(ui, |plot_ui| {
             plot_ui.set_plot_bounds(plot::PlotBounds::from_min_max(
-                [0.0, min - bound_margin],
-                [
-                    (params.max_record - 1) as f64 * params.interval_cycles as f64,
-                    max + bound_margin,
-                ],
+                [0.0, (f32::MIN - bound_margin) as f64],
+                [history.graph_max(), (f32::MAX + bound_margin) as f64],
             ));
             plot_ui.line(line)
         });
+}
+
+fn x_axis_formatter(_: egui_plot::GridMark, _range: &RangeInclusive<f64>) -> String {
+    "".to_string()
+}
+
+fn label_formatter(pos: &plot::HoverPosition, item: GraphItem) -> Option<String> {
+    let position = match pos {
+        plot::HoverPosition::NearDataPoint { position, .. } => position,
+        plot::HoverPosition::Elsewhere { position } => position,
+    };
+    Some(item.format_value(position.y))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, AsRefStr, EnumIter)]
@@ -449,22 +441,24 @@ impl GraphItem {
     fn record_to_value(&self, record: Option<&Record>) -> f64 {
         match self {
             Self::AverageAirTemperature => record
-                .map(|record| record.average_air_temp - KELVIN_CELSIUS)
+                .map(|record| record.stats.average_air_temp - KELVIN_CELSIUS)
                 .unwrap_or(0.0) as f64,
             Self::AverageSeaTemperature => record
-                .map(|record| record.average_sea_temp - KELVIN_CELSIUS)
+                .map(|record| record.stats.average_sea_temp - KELVIN_CELSIUS)
                 .unwrap_or(0.0) as f64,
             Self::AverageRainfall => record
-                .map(|record| record.average_rainfall as f64)
+                .map(|record| record.stats.average_rainfall as f64)
                 .unwrap_or(0.0),
-            Self::Biomass => record.map(|record| record.biomass as f64 * 1e-3).unwrap_or(0.0),
-            Self::Oxygen => record.map(|record| record.p_o2 as f64).unwrap_or(0.0),
-            Self::Nitrogen => record.map(|record| record.p_n2 as f64).unwrap_or(0.0),
-            Self::CarbonDioxide => record.map(|record| record.p_co2 as f64).unwrap_or(0.0),
+            Self::Biomass => record
+                .map(|record| record.stats.sum_biomass as f64 * 1e-3)
+                .unwrap_or(0.0),
+            Self::Oxygen => record.map(|record| record.atmo.pp_o2() as f64).unwrap_or(0.0),
+            Self::Nitrogen => record.map(|record| record.atmo.pp_n2() as f64).unwrap_or(0.0),
+            Self::CarbonDioxide => record.map(|record| record.atmo.pp_co2() as f64).unwrap_or(0.0),
             Self::BuriedCarbon => record
-                .map(|record| record.buried_carbon as f64 / 1000.0)
+                .map(|record| record.stats.sum_buried_carbon as f64 / 1000.0)
                 .unwrap_or(0.0),
-            Self::Population => record.map(|record| record.pop(None) as f64).unwrap_or(0.0),
+            Self::Population => record.map_or(0.0, |record| record.total_raw() as _),
         }
     }
 

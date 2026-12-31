@@ -483,7 +483,7 @@ pub struct RectIter {
 
 impl RectIter {
     /// Create rectangle iterator. It includes right_bottom
-    pub fn new<T: Into<Coords>>(top_left: T, right_bottom: T) -> RectIter {
+    pub fn new<T: Into<Coords>, U: Into<Coords>>(top_left: T, right_bottom: U) -> RectIter {
         let top_left = top_left.into();
         let right_bottom = right_bottom.into();
 
@@ -502,16 +502,6 @@ impl RectIter {
             right_bottom: t,
             value: Coords(t.0 - 1, t.1),
         }
-    }
-
-    #[inline]
-    fn iter0(&self) -> Range<i32> {
-        self.top_left.0..(self.right_bottom.0 + 1)
-    }
-
-    #[inline]
-    fn iter1(&self) -> Range<i32> {
-        self.top_left.1..(self.right_bottom.1 + 1)
     }
 }
 

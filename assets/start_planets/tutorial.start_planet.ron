@@ -1,6 +1,6 @@
 (
     id: "tutorial",
-    habitability: ideal,
+    habitability: Ideal,
     radius: (6000, 0),
     solar_constant: (1300, 0),
     elevation: (7000.0, 0.0),

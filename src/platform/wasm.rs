@@ -9,7 +9,7 @@ pub fn addon_directory() -> Vec<std::path::PathBuf> {
     Vec::new()
 }
 
-pub fn read_data_file(file_name: &str) -> Result<String> {
+pub fn read_data_file(file_name: &str) -> bevy::prelude::Result<String> {
     let s = get_web_storage()?
         .get_item(file_name)
         .map_err(|e| anyhow!("getItem failed: {:?}", e))?

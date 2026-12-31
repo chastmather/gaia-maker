@@ -269,12 +269,12 @@ pub fn read_save_sub_dir(sub_dir_name: &str) -> (Vec<SaveSubDirItem>, String) {
     (list, planet_name)
 }
 
-pub fn check_save_dir_name_dup(save_state: &SaveState, name: String) -> String {
+pub fn check_save_dir_name_dup(dirs: &VecDeque<(SavedTime, String)>, name: String) -> String {
     let mut max = 0;
     let mut dup = false;
     let prefix = format!("{name} (");
 
-    for (_, s) in &save_state.dirs {
+    for (_, s) in dirs {
         dup |= *s == name;
         if let Some(s) = s.strip_prefix(&prefix)
             && let Some(s) = s.strip_suffix(")")

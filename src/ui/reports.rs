@@ -1,4 +1,4 @@
-use crate::world::Planet;
+use crate::{reporting::report::Reporting, world::Planet};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -19,7 +19,7 @@ pub fn reports_window(
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,
     textures: Res<UiTextures>,
-    planet: Res<Planet>,
+    reports: Res<Reporting>,
     // mut se_player: SoundEffectPlayer,
     // mut n_items_prev: Local<Option<usize>>,
 ) {
@@ -74,7 +74,7 @@ pub fn reports_window(
             egui::ScrollArea::vertical()
                 .auto_shrink(egui::Vec2b::new(false, false))
                 .show(ui, |ui| {
-                    report_list(ui, &planet, cmd);
+                    report_list(ui, &reports, cmd);
                 });
         })
         .unwrap()
@@ -83,13 +83,13 @@ pub fn reports_window(
     occupied_screen_space.push_egui_window_rect(rect);
 }
 
-pub fn report_list(ui: &mut egui::Ui, planet: &Planet, mut cmd: Commands) {
-    for report in planet.reports.iter() {
-        let (style, text) = report.text();
+pub fn report_list(ui: &mut egui::Ui, reports: &Reporting, mut cmd: Commands) {
+    for report in reports {
+        let (style, text) = report.1.text();
         ui.horizontal(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.label(style.icon());
-            if let Some(pos) = report.content.pos() {
+            if let Some(pos) = report.1.content.pos() {
                 if ui.link(text).clicked() {
                     cmd.trigger(Centering::new(pos.origin().translation.truncate()));
                 }

@@ -1,5 +1,5 @@
 {
-    oxygen_generator: (
+    OxygenGenerator: (
         width: 48,
         height: 48,
         columns: 1,
@@ -7,10 +7,10 @@
         building: (
             power: -400,
             cost: 500,
-            effect: SprayToAtmo( kind: oxygen, mass: 4000, limit_atm: 0.21 ),
+            effect: SprayToAtmo( kind: Oxygen, mass: 4000, limit_atm: 0.21 ),
         ),
     ),
-    rainmaker: (
+    Rainmaker: (
         width: 48,
         height: 48,
         columns: 1,
@@ -21,7 +21,7 @@
             effect: Vapor ( value: 5000 ),
         ),
     ),
-    fertilization_plant: (
+    FertilizationPlant: (
         width: 48,
         height: 48,
         columns: 1,
@@ -32,7 +32,7 @@
             effect: Fertilize ( increment: 0.1, max: 40.0, range: 2 ),
         ),
     ),
-    heater: (
+    Heater: (
         width: 48,
         height: 48,
         columns: 1,
@@ -43,7 +43,7 @@
             effect: Heater ( heat: 1.0e+18 ),
         ),
     ),
-    carbon_capturer: (
+    CarbonCapturer: (
         width: 48,
         height: 48,
         columns: 1,
@@ -54,7 +54,7 @@
             effect: CaptureCarbonDioxide ( mass: 2.0e+4, limit_atm: 0.3 ),
         ),
     ),
-    gift_tower: (
+    GiftTower: (
         width: 48,
         height: 48,
         columns: 1,
@@ -65,7 +65,7 @@
             effect: SupplyEnergy ( value: 8.0e+8 ),
         ),
     ),
-    settlement: (
+    Settlement: (
         width: 48,
         height: 48,
         columns: 12,

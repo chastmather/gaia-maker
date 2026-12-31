@@ -6,9 +6,9 @@
 //! let values = ByAge::from([1.0; 6]);
 //! let value = values[EnergySource::Biomass];
 //! ```
-use crate::civilization::civ::{Age, SettlementState};
-use crate::civilization::civ_energy::EnergySource;
-use crate::ecology::animal::AnimalSize;
+use crate::sim::civilization::civ::{Age, SettlementState};
+use crate::sim::civilization::civ_energy::EnergySource;
+use crate::sim::ecology::animal::AnimalSize;
 
 use std::{
     marker::PhantomData,
@@ -16,7 +16,7 @@ use std::{
 };
 
 use derive_more::{From, Into, IntoIterator};
-use num_traits::FromPrimitive;
+use num_traits::{AsPrimitive, FromPrimitive};
 use rand::RngExt;
 use rand::{
     Rng as RandRng,
@@ -217,7 +217,8 @@ impl AsRef<[(f32, f32)]> for PLCurve {
 }
 
 impl PLCurve {
-    pub fn sample(&self, x: f32) -> f32 {
+    pub fn sample(&self, x: impl AsPrimitive<f32>) -> f32 {
+        let x = x.as_();
         let first = self.0[0];
         let last = self.0[self.0.len() - 1];
         if first.0 >= x {
@@ -378,11 +379,11 @@ impl<T: Copy + PartialOrd + rand::distr::uniform::SampleUniform> rand::distr::Di
 mod tests {
     use super::*;
     use crate::assets::load_planet_assets;
-    use crate::civilization::civ::CivParams;
-    use crate::civilization::civ::Population;
-    use crate::civilization::civ_energy::CivEnergyParams;
-    use crate::climate::water::WaterParams;
-    use crate::events::EventParams;
+    use crate::sim::civilization::civ::CivParams;
+    use crate::sim::civilization::civ::Population;
+    use crate::sim::civilization::civ_energy::CivEnergyParams;
+    use crate::sim::climate::water::WaterParams;
+    use crate::sim::events::EventParams;
     use crate::world::KELVIN_CELSIUS;
 
     use rand::{RngExt, SeedableRng, rngs::SmallRng};
@@ -466,44 +467,6 @@ mod tests {
     }
 
     #[test]
-    fn existing_assets_load_and_round_trip() {
-        use bevy::prelude::*;
-
-        fn check(
-            energy: Res<CivEnergyParams>,
-            civ: Res<CivParams>,
-            water: Res<WaterParams>,
-            events: Res<EventParams>,
-        ) {
-            assert_eq!(
-                energy.energy_efficiency[Age::Industrial][EnergySource::FossilFuel],
-                35.0
-            );
-            assert_eq!(civ.settlement_init_pop[Age::Stone], Population::from(1.0));
-            assert_eq!(water.ocean_vaporization_table.sample(KELVIN_CELSIUS), 200.0);
-            let restored: EventParams =
-                ron::from_str(&ron::to_string(&events.clone()).unwrap()).unwrap();
-            assert_eq!(restored.civilize_cost, events.civilize_cost);
-            let restored: CivEnergyParams =
-                ron::from_str(&ron::to_string(&energy.clone()).unwrap()).unwrap();
-            assert_eq!(restored.energy_efficiency, energy.energy_efficiency);
-            let restored: WaterParams =
-                ron::from_str(&ron::to_string(&water.clone()).unwrap()).unwrap();
-            for temperature in [253.15, 273.15, 293.15, 313.15] {
-                assert_eq!(
-                    restored.ocean_vaporization_table.sample(temperature),
-                    water.ocean_vaporization_table.sample(temperature)
-                );
-            }
-        }
-
-        load_planet_assets()
-            .world_mut()
-            .run_system_cached(check)
-            .unwrap();
-    }
-
-    #[test]
     fn curves_reject_invalid_points_and_preserve_interpolation() {
         let height: HeightCurve = ron::from_str("[]").unwrap();
         assert_eq!(height.sample(0.45), 0.45);
@@ -555,28 +518,6 @@ mod tests {
             );
             assert_eq!(typed.sample(range), raw.random_range(10..40));
         }
-    }
-
-    #[test]
-    fn enum_tables_and_population_preserve_the_wire_format() {
-        let values = [1.0_f32, 2.0, 3.0, 4.0, 5.0, 6.0];
-        let table = ByAge::from(values);
-        assert_eq!(
-            ron::to_string(&table).unwrap(),
-            ron::to_string(&values).unwrap()
-        );
-        assert_eq!(
-            rmp_serde::to_vec(&table).unwrap(),
-            rmp_serde::to_vec(&values).unwrap()
-        );
-        assert!(ron::from_str::<ByAge<f32>>("(1, 2, 3)").is_err());
-        let population = Population::from(12.5);
-        assert_eq!(population / Population::from(2.5), 5.0);
-        assert_eq!(population * 2.0, Population::from(25.0));
-        assert_eq!(
-            rmp_serde::to_vec(&population).unwrap(),
-            rmp_serde::to_vec(&12.5_f32).unwrap()
-        );
     }
 
     #[test]

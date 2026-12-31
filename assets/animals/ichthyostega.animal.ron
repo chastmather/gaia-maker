@@ -1,8 +1,9 @@
 (
-    size: medium,
-    cost: 20,
-    habitat: biomes(["ocean", "tropical-rainforest"]),
+    size: Medium,
+    spawn_cost: 20,
+    habitat: Biomes([Ocean, TropicalRainforest]),
     temp: (20, 34),
+    livable_oxygen_range: (0.14, 0.45),
     settlement_effect: 0.4,
     civ_prob: 0.10,
     color: (0x2a, 0x5f, 0x2a),

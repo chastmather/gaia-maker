@@ -1,7 +1,9 @@
 # Review notes: `refactor` branch
 
-_Updated 2026-12-26. Working tree: `refactor` at HEAD `cd9e05d` plus the
-uncommitted changes below. Comparison baseline: `origin/main` at `246ba31`._
+_Updated 2026-12-31. The `Stubbed items to restore` list is current for
+`refactor` after merging `agent/assets-distribution`. Comparison baseline:
+`origin/main` at `246ba31`. The sections above that list are the earlier
+`refactor` review snapshot at `cd9e05d`._
 
 ## Table of contents
 
@@ -333,140 +335,140 @@ git branch -d <topic-branch>
 
 ## Stubbed items to restore
 
-Comparison baseline: `origin/main` at `246ba31`. Working tree is `refactor`
-at HEAD `cd9e05d` plus the uncommitted changes listed above. The uncommitted
-edits do not restore stubbed behavior. Pre-existing gaps such as
-`Cost::Power => todo!()` are excluded from this list.
+Comparison baseline: `origin/main` at `246ba31`. Current tree: `refactor` after merging `agent/assets-distribution`. Paths and line numbers below are from the current tree. Pre-existing gaps such as `Cost::Power => todo!()` are excluded from this list.
 
 ### Simulation wiring (`SIM`, `WORLD`, `CLIMATE`)
 
-- **SIM-1** `src/sim/simulation.rs:126-149` — Biome, Animal, Civ, and Event stage systems are commented out of `schedule()` (`sim_biome`, `sim_animal`, `advance_settlements`/`sim_settlement_str`/`spawn_troops`, plague/decadence/war/exodus/finish_events/cause_exodus); `origin/main` runs these stages.
-- **SIM-2** `src/sim/simulation.rs:100,155-158` — `begin_cycle`/`PlanetRefresh` omit the reset and rebuild work performed by `origin/main` `Planet::update`: `res.reset_before_update()`, solar multiplier reset/recalc, `update_civ_domain`, building power/material update, gene income; also `PlanetRefresh::run` and `begin_cycle` share a set without ordering.
-- **SIM-3** `src/sim/simulation.rs:165-193` — `simulation_app` lacks `BiomeParams` and event parameters needed once the commented stages return.
-- **SIM-4** `src/sim/new.rs:85-86` — `height_map` ignored; `map_generator::from_height_map` is dead. Custom/start-planet height maps become Perlin noise.
-- **SIM-5** `src/sim/new.rs:181-193` — initial `record_stats` call removed; returned map rebuilds only `Tile` and drops separate `Animals`/`Settlement`/event components.
-- **SIM-6** `src/sim/resources.rs:26-59` — `reset_before_update` removed; `power`, `used_power`, and `diff_material` are never cleared between cycles.
-- **TER-1** `src/terrain/biome.rs:171-363` — `sim_biome` fully commented out (fertility, biomass, gas exchange, burial, transitions).
-- **TER-2** `src/terrain/biome.rs:365-442` — `process_biome_transition` commented out (ice, biome requirements, fire/nuclear forced transitions, seeded RNG).
-- **TER-3** `src/terrain/biome.rs:476-548` — `calc_tile_max_biomass_density` commented out; `calc_biomass_consumption_dist_by_settlements` only zeroes the array. `BiomeState` is never inserted.
-- **CLI-1** `src/climate/heat_transfer.rs:22-35,274-283` — `CloudCover` is never updated from atmosphere/clouds, so cloud albedo ignores simulation state.
-- **CLI-2** `src/climate/heat_transfer.rs:274-283` — `BlackDust` tile event does not set `black_dust_albedo`; `origin/main` sets it.
-- **CLI-3** `src/climate/atmosphere.rs:76-109,184-186` — `Offgassing` and per-tile `Tile.aerosol` are never flushed into `Atmosphere`; `origin/main` `event::advance` aggregates O₂/CO₂/aerosol.
-- **CLI-4** `src/climate/heat_transfer.rs:505-529` — `SolarPower` multiplier has no producer; `origin/main` applies `AdjustSolarPower` / orbital mirror control.
+- **SIM-1** `src/sim.rs`, `src/sim/terrain/biome.rs:172-363`, `src/sim/ecology/animal.rs:333-341`, `src/sim/civilization/civ.rs:300-440`, `src/sim/events.rs:74` — stage systems remain commented out or unregistered. `TerrainPlugin` registers no biome systems; `EcologyPlugin` registers no animal or plague systems; `CivilizationPlugin` registers only `civ_energy::update_civ_energy`, `update_congestion`, `update_civ_domain`, and `war::advance_troops`; `EventsPlugin` registers only geological systems plus the no-op `advance`; no `TileEventState::tick` systems are registered.
+- **SIM-2** `src/sim.rs:129-131`, `src/sim/resources.rs:109-120` — `advance_cycle` only increments `planet.cycles`. The reset/rebuild work formerly in `begin_cycle` is absent: `Resources::reset_before_update` does not exist, building power/material updates are not applied, and `SolarPower` has no reset or recalculation. `RefreshPlanet` only runs `civ_energy::update_civ_domain` (`src/sim/civilization.rs:22-24`) and `Resources::update_gene_income` (`src/sim/resources.rs:109-111`).
+- **SIM-5** `src/sim/new.rs:249-264` — `finish_planet_generation` resets cycles and history and triggers `InstallPlanet` without calling `record_stats`; warm-up also lacks the `heat_transfer::fill_albedo(0.8)` pass for a `Snowball` initial condition (`fill_albedo` at `src/sim/climate/heat_transfer.rs:523` is private and unused).
+- **SIM-6** `src/sim/resources.rs:26-52` — `power`, `used_power`, and `diff_material` are never cleared between cycles; `apply_diff` only adds `diff_material` and `diff_gene_point`.
+- **TER-1** `src/sim/terrain/biome.rs:172-363` — `sim_biome` fully commented out (fertility, biomass, gas exchange, burial, transitions).
+- **TER-2** `src/sim/terrain/biome.rs:366-442` — `process_biome_transition` commented out (ice, biome requirements, fire/nuclear forced transitions, seeded RNG).
+- **TER-3** `src/sim/terrain/biome.rs:474-544` — `calc_tile_max_biomass_density` commented out; `calc_biomass_consumption_dist_by_settlements` only zeroes the array. `BiomeState` is never inserted.
+- **TER-4** `src/sim/terrain/initial_conditions.rs:29-39` — `InitialCondition::Snowball` sets temperatures, biome, and ice but no longer clears `tile.vapor`.
+- **CLI-1** `src/sim/climate/heat_transfer.rs:14-29,292-302` — `CloudCover` is never updated from atmosphere/clouds, so cloud albedo ignores simulation state.
+- **CLI-2** `src/sim/events/tile/black_dust.rs:29-40` — `BlackDust` does not set a black-dust albedo.
+- **CLI-3** `src/sim/climate/atmosphere.rs:158,325-331` — `Offgassing` and per-tile `Tile.aerosol` are never flushed into `Atmosphere`.
+- **CLI-4** `src/sim/climate/heat_transfer.rs:536-558` — `SolarPower` multiplier has no producer; `multiplier_add_assign` and `set_multiplier` have no callers (`BuildingEffect::AdjustSolarPower` at `src/sim/buildings/structure.rs:147` is unused).
 
 ### Civilization (`CIV`)
 
-- **CIV-1** `src/civilization/civ.rs:276-280` — `CivsPlugin::build` is `todo!()`, not registered.
-- **CIV-2** `src/civilization/civ.rs:282-420` — `advance_settlements` and `update_civilizations` fully commented out (habitat checks, energy, growth, state, tech, spread, extinction, reports, civ totals).
-- **CIV-3** `src/civilization/civ.rs:422-541` — `Settlement::grow` and `update_state` commented out.
-- **CIV-4** `src/civilization/civ.rs:543-617` — `spread_settlement` commented out.
-- **CIV-5** `src/civilization/civ.rs:619-675` — `tech_exp` commented out.
-- **CIV-6** `src/civilization/civ.rs:677-684` — `random_event_turn` and `no_exodus` run conditions commented out.
-- **CIV-7** `src/civilization/civ.rs:686-770` — `spawn_vehicles` commented out.
-- **CIV-8** `src/civilization/civ.rs:772-811` — `civilize_animal` commented out.
-- **CIV-9** `src/civilization/civ.rs:813-862` — `Settlement::change_state`, `change_state_after_bad_event`, and `Civs::get_or_insert` commented out.
-- **CIV-10** `src/civilization/civ.rs` — missing `cause_random_events` and `settlement_blocked_by_tile_event` entirely.
-- **CIV-11** `src/civilization/civ.rs:873-891` — custom `Serialize`/`Deserialize` for `Civs` commented out (save/load path is commented out).
-- **CIV-12** `src/civilization/civ_energy.rs:147-156` — `process_settlement_energy` is `todo!()`; the implementation body is commented out.
-- **CIV-13** `src/civilization/war.rs:102-105` — civil-war branch in `cause_war_random` is `todo!()` instead of `start_civil_war`.
-- **CIV-14** `src/civilization/war.rs:106-149` — nuclear-war initiation removed from `cause_war_random`.
-- **CIV-15** `src/civilization/war.rs:233-532` — `spawn_troops`, `update_target_settlements`, `start_civil_war`, and `advance_troops` are `todo!()` with bodies commented; `WarState` resource is orphaned/uninitialized.
-- **CIV-16** `src/civilization/exodus.rs:28-38` — `delete_civ` only removes `Settlement`, not that civ's `Vehicle`/`Troop` events.
-- **CIV-17** `src/civilization/exodus.rs` — missing `sim_exodus` and `cause_exodus`; `EXODUS_PARAMS` is unused.
-- **CIV-18** `src/civilization/decadence.rs:14-179` — `cause_decadence_random`, `decadence_roll`, `cause_decadence`, and `sim_decadence` all commented out.
+- **CIV-1** `src/sim/civilization/civ.rs:292-298` — `CivsPlugin::build` is `todo!()`, not registered.
+- **CIV-2** `src/sim/civilization/civ.rs:300-440` — `advance_settlements` and `update_civilizations` fully commented out (habitat checks, energy, growth, state, tech, spread, extinction, reports, civ totals).
+- **CIV-3** `src/sim/civilization/civ.rs:441-559` — `Settlement::grow` and `update_state` commented out.
+- **CIV-4** `src/sim/civilization/civ.rs:561-636` — `spread_settlement` commented out.
+- **CIV-5** `src/sim/civilization/civ.rs:637-694` — `tech_exp` commented out.
+- **CIV-6** `src/sim/civilization/civ.rs:695-703` — `random_event_turn` and `no_exodus` run conditions commented out.
+- **CIV-7** `src/sim/civilization/civ.rs:704-789` — `spawn_vehicles` commented out.
+- **CIV-8** `src/sim/civilization/civ.rs:790-831` — `civilize_animal` commented out.
+- **CIV-9** `src/sim/civilization/civ.rs:832-890` — `Settlement::change_state`, `change_state_after_bad_event`, and `Civs::get_or_insert` commented out.
+- **CIV-10** `src/sim/civilization/civ.rs` — missing `cause_random_events` and `settlement_blocked_by_tile_event` entirely.
+- **CIV-11** `src/sim/civilization/civ.rs:891-903` — custom `Serialize`/`Deserialize` for `Civs` commented out (save/load path is commented out).
+- **CIV-12** `src/sim/civilization/civ_energy.rs:166-327` — `process_settlement_energy` is `todo!()` and has no caller, so `Settlement::efficiency` (used by `Settlement::strength`) has no producer.
+- **CIV-13** `src/sim/civilization/war.rs:106-108` — civil-war branch in `cause_war_random` is `todo!()` instead of `start_civil_war`.
+- **CIV-14** `src/sim/civilization/war.rs:83-152` — nuclear-war initiation removed from `cause_war_random`; `NUCLEAR_WAR_PROB` and `NUCLEAR_WAR_INTERVAL_CYCLES` are unused.
+- **CIV-15** `src/sim/civilization/war.rs:237-536` — `spawn_troops`, `update_target_settlements`, `start_civil_war`, and `advance_troops` are `todo!()` with bodies commented; `WarState` (`:38-41`) is never initialized; `cause_war_random`, `sim_war`, `sim_settlement_str`, and `spawn_troops` are not in the active schedule.
+- **CIV-16** `src/sim/civilization/exodus.rs:28-38` — `delete_civ` only removes `Settlement`, not that civ's `Vehicle`/`Troop` events.
+- **CIV-17** `src/sim/civilization/exodus.rs` — missing `sim_exodus` and `cause_exodus`; `EXODUS_PARAMS` is unused.
+- **CIV-18** `src/sim/civilization/decadence.rs:15-179` — `cause_decadence_random`, `decadence_roll`, `cause_decadence`, and `sim_decadence` all commented out.
+- **CIV-19** `src/sim/civilization/civ_energy.rs:329-350` — `consume_buried_carbon` is implemented but not registered in `CivilizationPlugin`.
 
 ### Events (`EVT`)
 
-- **EVT-1** `src/events.rs:16-20` — `EventParams` dropped `tile_event_costs` and `plague_list`; assets still contain them.
-- **EVT-2** `src/events.rs:66-68` — placeholder `Empty` component never inserted; every `Persist = Empty` tile event fails to match tiles.
-- **EVT-3** `src/events.rs:73-74` — `observe_removed` is an empty no-op registered for `Vehicle`, `TileTroop`, `TileWar`.
-- **EVT-4** `src/events.rs:76-189` — `advance()` is an empty no-op; per-event tick systems for Fire, BlackDust, AerosolInjection, SolarRay, War, NuclearExplosion, Plague, Decadence, Exodus, and Troop are not registered.
-- **EVT-5** `src/events.rs:191-232` — `cause_tile_event` fully commented out.
-- **EVT-6** `src/events/tile/fire.rs:20-53` — empty on-insert hook; apply omits `fire_aerosol`, settlement destruction, and animal clearing.
-- **EVT-7** `src/events/tile/black_dust.rs:12-13` — empty hook; albedo effect dead (see CLI-2).
-- **EVT-8** `src/events/tile/aerosol_injection.rs:17-18` — empty hook; writes per-tile aerosol instead of global atmosphere.
-- **EVT-9** `src/events/tile/solar_ray.rs:50-110` — apply omits settlement/animal removal, achievement, gases, water loss; height clamp reversed; on-insert hook empty; `observe_solar_ray` and `Planet::add_solar_ray_gases` commented out.
-- **EVT-10** `src/events/tile/nuclear_explosion.rs:32-52` — apply omits biomass burn, carbon release, settlement/animal removal; on-insert substitutes a one-cycle `Fire` instead of nuclear behavior.
-- **EVT-11** `src/events/tile/plague.rs:34-67` — on-insert empty; `Plague::apply` is `todo!()`. `Plague`'s re-export in `src/events/tile.rs` is `#[allow(unused)] pub(in crate::events) use plague::Plague;`. The `expected usize, found (fn PlaguedBy(Entity) -> PlaguedBy, i32)` diagnostic at line 39 is a rust-analyzer false positive for Bevy's generated `offset_of!(Self, 0)`; rustc accepts the expansion.
-- **EVT-12** `src/events/tile/war.rs:32-47` — on-insert empty; `TileWar::apply` is `todo!()`.
-- **EVT-13** `src/events/tile/decadence.rs:37-52` — on-insert empty; `Decadence::apply` is `todo!()`.
-- **EVT-14** `src/events/tile/troop.rs:33-48` — on-insert empty; apply only decays strength, no movement/combat.
-- **EVT-15** `src/events/tile/exodus.rs:21-36` — countdown does not remove settlement/civ or complete event; on-insert empty.
-- **EVT-16** `src/events/tile/vehicle.rs:97-118` — `is_compatible` is `todo!()`; `move_vehicle`/`cleanup_vehicles` are dead code and only destination/arrive/settle systems are registered.
+- **EVT-1** `src/sim/events.rs:13-17` — `EventParams` dropped `tile_event_costs` and `plague_list`; assets still contain them.
+- **EVT-2** `src/sim/events.rs:63-65` — placeholder `Empty` component never inserted; every `Persist = Empty` tile event fails to match tiles.
+- **EVT-3** `src/sim/events.rs:70-71` — `observe_removed` is an empty no-op registered for `Vehicle`, `TileTroop`, `TileWar`.
+- **EVT-4** `src/sim/events.rs:73-74` — `advance()` is an empty no-op; per-event tick systems for Fire, BlackDust, AerosolInjection, SolarRay, War, NuclearExplosion, Plague, Decadence, Exodus, and Troop are not registered.
+- **EVT-5** `src/sim/events.rs:188-229` — `cause_tile_event` fully commented out.
+- **EVT-6** `src/sim/events/tile/fire.rs:20-53` — empty on-insert hook; `apply` omits `fire_aerosol`, settlement destruction, and animal clearing.
+- **EVT-7** `src/sim/events/tile/black_dust.rs:12-13` — empty hook; albedo effect dead (see CLI-2).
+- **EVT-8** `src/sim/events/tile/aerosol_injection.rs:17-18` — empty hook; writes per-tile aerosol instead of global atmosphere.
+- **EVT-9** `src/sim/events/tile/solar_ray.rs:50-110` — `apply` omits settlement/animal removal, achievement, gases, water loss; height clamp reversed; on-insert hook empty; `observe_solar_ray` and `Planet::add_solar_ray_gases` commented out.
+- **EVT-10** `src/sim/events/tile/nuclear_explosion.rs:32-52` — `apply` omits biomass burn, carbon release, settlement/animal removal; on-insert substitutes a one-cycle `Fire` instead of nuclear behavior.
+- **EVT-11** `src/sim/events/tile/plague.rs:15-78` — on-insert empty; `Plague::apply` is `todo!()` with the old implementation commented. `Plague` is declared `pub` in `plague.rs`; `src/sim/events/tile.rs` re-exports `TilePlague` but not `Plague`.
+- **EVT-12** `src/sim/events/tile/war.rs:32-47` — on-insert empty; `TileWar::apply` is `todo!()`.
+- **EVT-13** `src/sim/events/tile/decadence.rs:37-52` — on-insert empty; `Decadence::apply` is `todo!()`.
+- **EVT-14** `src/sim/events/tile/troop.rs:33-49` — on-insert empty; apply only decays strength, no movement/combat.
+- **EVT-15** `src/sim/events/tile/exodus.rs:21-36` — countdown does not remove settlement/civ or complete event; on-insert empty.
+- **EVT-16** `src/sim/civilization/vehicle.rs:139-160` — `Vehicle::is_compatible` is `todo!()`; `VehicleCommands::move_vehicle` and `cleanup_vehicles` have no callers, and `VehiclePlugin` only registers `choose_destination`, `arrive_vehicles`, and `settle_vehicles`.
 
 ### Buildings and ecology (`BUI`, `ECO`)
 
-- **BUI-1** `src/buildings/requirement.rs:44-45` — `Requirement::check` is `todo!()`; all variants commented out.
-- **BUI-2** `src/buildings/structure.rs:196-293` — `Planet::place`, `placeable`, `demolition`, `animal_spawnable` are `todo!()`; `spawn_animal`, `civilize_animal`, `find_upliftable` commented out.
-- **BUI-3** `src/buildings/structure.rs:225-233` — `begin_tile_event` has `//HACK` with consume/insert commented and no caller.
-- **BUI-4** `src/buildings/structure.rs` — missing `working_building_effect`, `update`/`update_working_buildings`, `advance`, and `process_building_on_tile` (power, material production, `RemoveAtmo`, `SprayToAtmo`, `AddWater`, carbon capture, orbital mirror).
-- **ECO-1** `src/ecology/animal.rs:239-608` — `sim_animal` is `todo!()`; whole loop commented and excluded from schedule.
-- **ECO-2** `src/ecology/animal.rs` — missing helpers needed by animal sim: `process_each_animal`, `calc_cap_by_atmo_temp`, `calc_cap`, `calc_civ_prob`, `can_fisson_to`, and `Tile::largest_animal`.
-- **ECO-3** `src/ecology/plague.rs:1-142` — `cause_plague`/`sim_plague` commented against stale APIs; `cause_plague_random` absent; `sim_plague` removed from schedule.
+- **BUI-1** `src/sim/buildings/requirement.rs:46-47` — `Requirement::check` is `todo!()`; all variants commented out.
+- **BUI-2** `src/sim/buildings/structure.rs:198-247` — `Planet::place`, `placeable`, `demolition`, and `animal_spawnable` are `todo!()`; `spawn_animal`, `civilize_animal`, and `find_upliftable` commented out.
+- **BUI-3** `src/sim/buildings/structure.rs:227-234` — `begin_tile_event` has `//HACK` with consume/insert commented and no caller.
+- **BUI-4** `src/sim/buildings/structure.rs` — missing `working_building_effect`, `update`/`update_working_buildings`, `advance`, and `process_building_on_tile` (power, material production, `RemoveAtmo`, `SprayToAtmo`, `AddWater`, carbon capture, orbital mirror).
+- **ECO-1** `src/sim/ecology/animal.rs:333-341` — `sim_animal` is `todo!()`; whole loop commented and excluded from the schedule.
+- **ECO-2** `src/sim/ecology/animal.rs` — missing helpers needed by animal sim: `process_each_animal`, `calc_cap_by_atmo_temp`, `calc_cap`, `calc_civ_prob`, `can_fisson_to`, and `Tile::largest_animal`.
+- **ECO-3** `src/sim/ecology/plague.rs:1-142` — `cause_plague`/`sim_plague` commented against stale APIs; `cause_plague_random` absent; `sim_plague` removed from the schedule.
 
 ### Drawing and rendering (`DRW`)
 
-- **DRW-1** `src/draw.rs:100-112` — `DrawPlugin::build` has all `redraw_*` observers commented out; no draw systems registered.
-- **DRW-2** `src/draw.rs:139-159` — no `PlanetView`/`TilePosition` spawning or attach pipeline; terrain child attachment commented.
-- **DRW-3** `src/draw.rs:161-184` — `VisualLayer` trait, layer markers, and redraw request/observer path are stubs with no callers.
-- **DRW-4** `src/draw.rs:186-226` — `structure_scene`/`icon_scene` omit display-option filtering, exodus suppression, settlement texture selection, animation, saturation, and real icon placement.
-- **DRW-5** `src/draw.rs:228-281` — `animal_visible` is `todo!()`; `animal_scene` omits largest-animal selection, animation, and desaturation.
-- **DRW-6** `src/draw.rs:135-137` — tile-event and overlay mesh rendering/animation pipeline removed (`AnimatedTexture`, `AnimationCounter`, event/overlay layers).
-- **DRW-7** `src/draw/overlay.rs:13-51` — `sync_desaturation` disabled; monochrome overlay wiring gone.
-- **DRW-8** `src/draw/overlay.rs:68-182` — `sea_level` commented out of `ColorMaterials` height overlay; height colors/legend use raw height.
-- **DRW-9** `src/draw/picking.rs:18-97` — cursor spawn and look/tint/leave behavior removed; only a `PointerOver` observer remains.
-- **DRW-10** `src/draw/picking.rs:121-199` — `CursorTooltip` scene empty and `cost_tooltip` never shows/registers (hover cost tooltip lost).
-- **DRW-11** `src/draw/terrain.rs:11-61` — `TerrainNeighborhood` never populated/consumed; `TerrainLayer`/`TerrainPiece` have no observers or sprite sync.
-- **DRW-12** `src/draw/convert.rs:29-70` — monochrome atlas variant selection and `TextureVisuals` sprite/icon-placement helpers removed.
+- **DRW-1** `src/draw.rs:87-100` — `DrawPlugin::build` has all `redraw_*` observers commented out; no draw systems registered.
+- **DRW-2** `src/draw.rs:126-145` — no `PlanetView`/`TilePosition` spawning or attach pipeline; tile terrain child attachment commented at `:142`.
+- **DRW-3** `src/draw.rs:147-169` — `VisualLayer` trait, `Visual<L>`, `Redraw`, and `request_redraws` have no callers.
+- **DRW-4** `src/sim/buildings/render.rs:8-39`, `src/sim/civilization/render.rs:4-28` — `structure_scene` and `icon_scene` are unregistered; they omit display-option filtering, exodus suppression, settlement texture selection, animation, saturation, and real icon placement.
+- **DRW-5** `src/sim/ecology/render.rs:13-32` — `animal_visible` is `todo!()`; `animal_scene` omits largest-animal selection, animation, and desaturation.
+- **DRW-6** `src/draw.rs` — tile-event and overlay mesh rendering/animation pipeline removed (`AnimatedTexture`, `AnimationCounter`, event/overlay layers).
+- **DRW-7** `src/draw/overlay.rs:19-20,37-50` — `sync_desaturation` disabled; monochrome overlay wiring gone.
+- **DRW-8** `src/draw/overlay.rs:72-180` — `sea_level` commented out of `ColorMaterials` height overlay; height colors/legend use raw height.
+- **DRW-9** `src/draw/picking.rs:26-118` — cursor spawn and look/tint/leave behavior removed; `Cursor::spawn_cursor`/`follow`/`leave` have no callers and only a `PointerOver` observer remains.
+- **DRW-10** `src/draw/picking.rs:124-189` — `CursorTooltip` scene empty and `cost_tooltip` never shows/registers (hover cost tooltip lost).
+- **DRW-11** `src/sim/terrain/render.rs:15-61` — `TerrainNeighborhood` never populated/consumed; `TerrainLayer`/`TerrainPiece` have no observers or sprite sync.
+- **DRW-12** `src/draw/convert.rs:1-18` — monochrome atlas variant selection and `TextureVisuals` sprite/icon-placement helpers removed; module docs still carry the REVIEW note.
 
 ### UI (`UI`)
 
-- **UI-1** `src/ui.rs:131-150` — entire `EguiPrimaryContextPass` window tuple commented out; only toolbar/map run. Indicators, tools expander, space buildings, animals, control, stat, help, saveload, tutorial, achievements, dialogs, preferences, and debug tools never run.
-- **UI-2** `src/ui.rs:54-69` — `WindowsOpenState` dropped `dialogs`/`error_popup` and manual defaults (`map`, `reports` start closed).
-- **UI-3** `src/ui.rs:325-347` — `check_windows_open_state` and open/close sound system commented out.
-- **UI-4** `src/ui.rs:111-162` — `reset_window_open_state` missing; IME reset runs on `NewPlanet` exit, while `origin/main` runs it on `GameState::MainMenu` exit.
-- **UI-5** `src/ui.rs:160` / `src/ui/reports.rs:15-100` — reports window reduced to one-shot `On<Add<Planet>>` observer; live updates, `SwitchPlanet` reset, and report sound removed.
-- **UI-6** `src/ui/indicators.rs:55-64` — `indicators` body is `todo!()` (hover tile tracking and indicator call missing).
-- **UI-7** `src/ui/indicators.rs:72-81,111-137` — cursor-mode indicator call commented; cost rendering contains `todo!()`, placeholder texture, inverted affordability condition.
+- **UI-1** `src/ui.rs:145-163` — the `EguiPrimaryContextPass` window tuple is commented out; only toolbar/map run. Indicators, tools expander, space buildings, animals, control, stat, help, saveload, tutorial, achievements, dialogs, preferences, and debug tools never run.
+- **UI-2** `src/ui.rs:70-85` — `WindowsOpenState` dropped `dialogs`/`error_popup` and manual defaults (`map`, `reports` start closed).
+- **UI-3** `src/ui.rs:338-360` — `check_windows_open_state` and the open/close sound system are commented out.
+- **UI-4** `src/ui.rs` — `reset_window_open_state` missing; IME reset runs on `NewPlanet` exit, while `origin/main` runs it on `GameState::MainMenu` exit.
+- **UI-5** `src/ui/reports.rs:15-100` — reports window reduced to one-shot `On<Add<Planet>>` observer; live updates, `SwitchPlanet` reset, and report sound removed.
+- **UI-6** `src/ui/indicators.rs:34-64` — `indicators` body is `todo!()` (hover tile tracking and indicator call missing).
+- **UI-7** `src/ui/indicators.rs:72-81,111-137` — cursor-mode indicator call commented; cost rendering contains `todo!()` at `:122`, placeholder texture, inverted affordability condition.
 - **UI-8** `src/ui/indicators.rs:208-217` — `tile_info_indicators` is `todo!()` with its body commented out; overlay radio, tile values, structure/settlement, animal, and event labels are absent.
 - **UI-9** `src/ui/dialogs.rs:9-47` — dialog queue check removed; modal shown unconditionally; OK does nothing, cancel does not close, `opening_modal` never set.
-- **UI-10** `src/ui/help.rs:25-34,87-127,198-216` — `HelpItem::TileEvents`, tile-event help group, and tile-event cost display removed.
-- **UI-11** `src/ui/toolbar.rs:319-355` — action menu tile-event buttons removed with `CursorMode::TileEvent`; only civilize remains.
-- **UI-12** `src/ui/cost.rs:40-94` — no `CursorMode::TileEvent` cost arm; `draw_unmet`/`draw_entries` unused.
+- **UI-10** `src/ui/help.rs` — `HelpItem::TileEvents`, tile-event help group, and tile-event cost display removed.
+- **UI-11** `src/ui/toolbar.rs` — action menu tile-event buttons removed with `CursorMode::TileEvent`; only civilize remains.
+- **UI-12** `src/ui/cost.rs:41-94` — no `CursorMode::TileEvent` cost arm; `draw_unmet`/`draw_entries` unused.
 - **UI-13** `src/ui/debug_tools.rs` — absent from the working tree (`origin/main` contains the module); `wos.debug_tools` and Alt+F12 remain in the working tree.
 - **UI-14** `src/ui/hover_tile_tooltip.rs` — absent from the working tree (`origin/main` contains the module); `cost_tooltip` is unregistered and commented out.
 - **UI-15** `origin/main` has `src/ui/achivements.rs`; the working tree has `src/ui/achievements.rs`, whose window is not registered in `UiPlugin` (UI-1).
 
 ### Application, persistence, platform (`APP`, `SLV`, `PLT`)
 
-- **APP-1** `src/lib.rs:166-202` — `AssetPlugin::build` emptied; `asset_tar` archive loading and `deb` path commented out.
-- **APP-2** `src/lib.rs:63-71` — `platform::init_rayon(args.num_threads)` call removed.
+- **APP-1** `src/lib.rs:187-224` — `AssetPlugin::build` emptied; `asset_tar` archive loading and `deb` path commented out.
+- **APP-2** `src/lib.rs:63-77` — `platform::init_rayon(args.num_threads)` not called; `TaskPoolOptions::with_num_threads(4)` hardcodes four threads.
 - **APP-3** `src/action.rs:23-140` — `ActionPlugin` cursor-action observer commented out; `CursorAction::apply` fully commented out (demolish, civilize, build, spawn animal, edit biome/height, settlement/event actions).
 - **APP-4** `src/action.rs:146-181` — `TileStroke::dispatch` does not read the hovered tile or trigger `CursorAction`; hover-coordinate plumbing is commented out.
-- **APP-5** `src/screen.rs:66-144` — `mouse_event` system registration and body commented out (right-click reset, click/drag actions, middle-click centering, scroll zoom).
-- **APP-6** `src/screen.rs:40-41,136-143` — `Centering` lost zoom delta; no system mutates `ZoomLevel`.
-- **APP-7** `src/screen.rs:345-362` — `adjust_camera_pos` commented out and not applied in `on_recenter`/title screen.
-- **APP-8** `src/manage_planet.rs:70-93,250-387` — `manage_planet` handler fully commented out and unregistered; New/Save/Load/Delete/resume/autosave/tutorial init/error handling are no-ops.
-- **APP-9** `src/manage_planet.rs:389-410` — `install_planet` commented out, so new/loaded planets are never installed or transitioned to `InGame`.
-- **APP-10** `src/manage_planet.rs:419-554` — test module commented out (cycle gating/autosave/save state/installation coverage removed).
-- **APP-11** `src/manage_planet.rs:196-199` — `debug::clear_logs` call removed.
-- **APP-12** `src/saveload.rs:57-110` — `save_to` and `load_from` fully commented out; save writing/loading and metadata round-trip gone.
-- **APP-13** `src/title_screen.rs:8-14,69-113` — `enter_title_screen` and `on_resize` commented out/unregistered; camera reset and background resize handling lost.
-- **APP-14** `src/achievement_save.rs:43-52,83-130` — `check_periodic` unregistered and unlock/drain/send/persist loop commented out.
+- **APP-5** `src/screen.rs:113-156` — `mouse_event` system registration and body commented out (right-click reset, click/drag actions, middle-click centering, scroll zoom).
+- **APP-6** `src/screen.rs:53` — `Centering` lost zoom delta; no system mutates `ZoomLevel`.
+- **APP-7** `src/screen.rs:357-374` — `adjust_camera_pos` commented out and not applied in `on_recenter`/title screen.
+- **APP-8** `src/manage_planet.rs:273-439` — `manage_planet` handler fully commented out and unregistered; New/Save/Load/Delete/resume/autosave/tutorial init/error handling are not restored by it. `on_load_planet`, `on_save_planet`, and `on_delete_save` are `todo!()` at `:221-258`.
+- **APP-9** `src/manage_planet.rs:79-91,260-271` — `PendingPlanetInstall`/`PlanetInstall` are never populated; `install_planet` only centers the camera and sets `GameState::InGame`, without installing saved tile/map resources or restoring `Animals`/`Settlement`/event components.
+- **APP-10** `src/manage_planet.rs:472-607` — test module commented out (cycle gating/autosave/save state/installation coverage removed).
+- **APP-11** `src/manage_planet.rs` — `debug::clear_logs` call removed.
+- **APP-12** `src/saveload.rs:57-113` — `save_to` and `load_from` fully commented out; save writing/loading and metadata round-trip gone.
+- **APP-13** `src/title_screen.rs:69-125` — `enter_title_screen` and `on_resize` commented out/unregistered; camera reset and background resize handling lost.
+- **APP-14** `src/achievement_save.rs:46-49,83-130` — `check_periodic` unregistered and unlock/drain/send/persist loop commented out.
 - **APP-15** `src/reporting/achievement.rs:36-42,46-178` — stub `impl Plugin for Achievement` with `todo!()`; `Achievement::check` fully commented out.
-- **APP-16** `src/reporting/report.rs:165-173` — `ReportContent::pos()` dropped `EventCivDecadence`.
-- **PLT-1** `src/platform/native.rs:21-27` — `addon_directory` commented out (pairs with APP-1).
-- **PLT-2** `src/platform/native.rs:180-185` — `init_rayon` commented out.
-- **PLT-3** `src/platform/wasm.rs:145-154` — `modify_conf` is absent, so wasm save-file limits are not clamped; `origin/main` clamps autosave/manual files to 1.
-- **PLT-4** `src/config.rs:72-85` — `Config::load` does not call `platform::modify_conf` (see PLT-3).
-- **PLT-5** `src/platform/client.rs:9-23,50-56` — launcher `Request` in the working tree is unit `Start` and newtype `UnlockAchievement`; `origin/main` has `Start {}` and `UnlockAchivement { name: String }`. Unlock dispatch is unreachable while APP-14 is disabled.
-- **PLT-6** `Cargo.toml:40,112-116,125-132` — `bevy_asset_tar`, `asset_tar`/`deb` features commented out; release/profile settings commented out; `default = ["deprecated"]` added.
+- **APP-16** `src/reporting/report.rs:150-158` — `ReportContent::pos()` dropped `EventCivDecadence`.
+- **APP-17** `src/lib.rs:51-61,63-161`, `src/main.rs` — CLI argument handling was dropped when `run()` was split into `build()`/`run(app)`: `Args` is unused; `--log-file`, `--launcher-port`, and `--num-threads` are not processed; `platform::init_log_file`, `platform::client::run_client`, and `platform::window_open` are not called; the `TextConfig` returned by `configure()` is discarded in favor of `init_resource::<TextConfig>()`.
+- **APP-18** `src/ui/map.rs:512-515`, `src/ui/main_menu.rs:343-344`, `src/sim/params.rs` — tests lost when apps moved to `crate::build()`: `map_shows_current_components_at_their_geographic_positions` has an empty body (only `let mut app = crate::build();`); `tutorial_waits_for_a_save_slot` is `#[ignore]`d; `existing_assets_load_and_round_trip` and `enum_tables_and_population_preserve_the_wire_format` were removed.
+- **APP-19** `src/reporting/stat.rs:76-79` — `Record::total_raw` is marked `#[deprecated = "to get compiling, delete ASAP"]` and is used by `src/ui/stat.rs:461`; replace the raw `usize` access with `Population`.
+- **PLT-1** `src/platform/native.rs:21-28` — `addon_directory` commented out (pairs with APP-1).
+- **PLT-2** `src/platform/native.rs:186-192` — `init_rayon` commented out.
+- **PLT-3** `src/platform/wasm.rs` — `modify_conf` is absent, so wasm save-file limits are not clamped; `origin/main` clamps autosave/manual files to 1.
+- **PLT-4** `src/config.rs:69-82` — `Config::load` does not call `platform::modify_conf` (see PLT-3).
+- **PLT-5** `src/platform/client.rs:11-25` — launcher `Request`/`Response` differ from `origin/main`: `Start` is unit, and `UnlockAchievement` is a newtype/tuple rather than `UnlockAchivement { name: String }`/`Start {}`. Unlock dispatch is unreachable while APP-14 is disabled.
+- **PLT-6** `Cargo.toml:40,113-116,125-132` — `bevy_asset_tar`, `asset_tar`/`deb` features commented out; release/profile settings commented out; `default = ["deprecated"]` added.
 - **PLT-7** `src/image_assets.rs` — absent from the working tree; `origin/main` contains the custom `ImageLoader` generating grayscale overlay variants and `ImageAssetsPlugin` registration.
-- **PLT-8** `src/assets.rs:224-261` — `tile_animations` folder loading and `TextureHandles` atlas assembly removed.
+- **PLT-8** `src/assets.rs` — `tile_animations` folder loading and `TextureHandles` atlas assembly removed.
 
 ### Layout differences from origin/main (verify parity)
 
-- `origin/main` has `src/planet.rs` and `src/planet/`. The working tree has `world.rs`, `climate/`, `terrain/`, `buildings/`, `ecology/`, `civilization/`, `events/`, `sim/`, `reporting/`, and `support/`; `src/planet.rs`, `src/planet/`, `src/conf.rs`, `src/overlay.rs`, `src/ui/mod.rs`, `src/ui/debug_tools.rs`, `src/ui/hover_tile_tooltip.rs`, and `src/image_assets.rs` are absent.
-- `assets/planet.params.ron` is absent from the working tree; parameters are split across scoped assets. All referenced parameters exist in the new assets.
-- Known deficiencies listed in `AGENTS.md` (`Cost::Power`, `apply_control_value`, `ManagePlanetError` unreachable, disabled map interactions) are present in the working tree and align with the stubs above.
-
+- `origin/main` has `src/planet.rs` and `src/planet/`. The current tree has `src/world.rs`, `src/reporting.rs`, and `src/sim/` containing `buildings/`, `civilization/`, `climate/`, `ecology/`, `events/`, `new.rs`, `params.rs`, `resources.rs`, `terrain/`; `src/sim/{buildings,civilization,ecology,terrain}/render.rs` hold rendering code moved out of `src/draw.rs`; `src/planet.rs`, `src/planet/`, `src/conf.rs`, `src/overlay.rs`, `src/ui/mod.rs`, `src/ui/debug_tools.rs`, `src/ui/hover_tile_tooltip.rs`, `src/image_assets.rs`, and `src/draw/terrain.rs` are absent.
+- `src/lib.rs` declares `pub mod` for `reporting`, `sim`, and `world`; the old top-level `buildings`, `civilization`, `climate`, `ecology`, `events`, and `terrain` modules are now under `src/sim`.
+- `assets/planet.params.ron` is absent; parameters are split across scoped assets. All referenced parameters exist in the new assets.
+- Known deficiencies listed in `AGENTS.md` (`Cost::Power`, `apply_control_value`, `ManagePlanetError` unreachable, disabled map interactions) are present in the current tree and align with the stubs above.

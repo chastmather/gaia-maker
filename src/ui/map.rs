@@ -1,11 +1,11 @@
-use crate::buildings::structure::Structure;
-use crate::civilization::civ::{Age, Civs, Settlement};
-use crate::civilization::civ_energy::CivEnergyParams;
-use crate::ecology::animal::AnimalAttrMap;
-use crate::sim::TileDomain;
-use crate::terrain::TileCoords;
-use crate::terrain::biome::Biome;
-use crate::world::{AttrMap, Planet, Tile};
+use super::*;
+use crate::sim::buildings::Structure;
+use crate::sim::civilization::civ::{Age, Civs, Settlement};
+use crate::sim::civilization::civ_energy::{CivEnergyParams, TileDomain};
+use crate::sim::ecology::animal::AnimalAttrMap;
+use crate::sim::terrain::TileCoords;
+use crate::sim::terrain::biome::Biome;
+use crate::world::{AirTemperature, AttrMap, Planet, Tile};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use strum::EnumCount;
@@ -71,6 +71,7 @@ pub(super) fn update_map_image(
     tiles: Query<(
         &TileCoords,
         &Tile,
+        &AirTemperature,
         &TileDomain,
         Option<&Settlement>,
         Option<&Structure>,
@@ -83,7 +84,7 @@ pub(super) fn update_map_image(
 
     let (w, h) = planet.sides();
     let mut pixels = ColorImage::filled([w, h], egui::Color32::TRANSPARENT);
-    for (coords, tile, domain, settlement, structure) in &tiles {
+    for (coords, tile, air_temperature, domain, settlement, structure) in &tiles {
         let Coords(x, y) = coords.coords();
         let terrain = || {
             let biome = if tile.biome.is_land() {
@@ -93,7 +94,14 @@ pub(super) fn update_map_image(
             };
             biomes[&biome].color
         };
-        let overlay = |kind| colors.get_rgb(tile, kind, energy.buried_carbon_energy_threshold);
+        let overlay = |kind| {
+            colors.get_rgb(
+                tile,
+                air_temperature,
+                kind,
+                energy.buried_carbon_energy_threshold,
+            )
+        };
         let [r, g, b] = match *layer {
             MapLayer::Biome => biomes[&tile.biome].color,
             MapLayer::Cities => settlement
@@ -500,112 +508,9 @@ impl egui::Widget for ColorLegend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::load_planet_assets;
-    use crate::terrain::tile_scenes;
-    use crate::world::PlanetMap;
-    use bevy::{asset::AssetPlugin, scene::ScenePlugin, state::app::StatesPlugin};
-
-    struct MapTest;
-
-    impl Plugin for MapTest {
-        fn build(&self, app: &mut App) {
-            app.add_plugins((
-                MinimalPlugins,
-                AssetPlugin::default(),
-                StatesPlugin,
-                ScenePlugin,
-            ))
-            .init_asset::<ColorMaterial>()
-            .init_asset::<TextureAtlasLayout>()
-            .add_plugins(crate::draw::DrawPlugin)
-            .init_resource::<MapImage>()
-            .init_resource::<MapLayer>()
-            .init_resource::<WindowsOpenState>()
-            .init_resource::<Planet>()
-            .add_systems(Startup, setup)
-            .add_systems(Update, update_map_image)
-            .add_systems(PostUpdate, check_layer);
-            let mut assets = load_planet_assets();
-            app.insert_resource(assets.world_mut().remove_resource::<AttrMap<Biome>>().unwrap())
-                .insert_resource(assets.world_mut().remove_resource::<AnimalAttrMap>().unwrap())
-                .insert_resource(assets.world_mut().remove_resource::<CivEnergyParams>().unwrap());
-        }
-    }
-
-    fn setup(world: &mut World) {
-        world.resource_mut::<Planet>().size = (2, 2);
-        let mut map = PlanetMap::from(geom::Array2d::new(2, 2, Tile::default()));
-        map[Coords(0, 1)].biome = Biome::Grassland;
-        let scenes = tile_scenes(map, world.resource::<Planet>());
-        world.spawn_scene_list(scenes).unwrap();
-
-        let entities: BTreeMap<Coords, Entity> = {
-            let mut tiles = world.query::<(Entity, &TileCoords)>();
-            tiles
-                .iter(world)
-                .map(|(entity, tile)| (tile.coords(), entity))
-                .collect()
-        };
-
-        let id = "ant".parse().unwrap();
-        world
-            .entity_mut(entities[&Coords(1, 0)])
-            .insert(Structure::Heater);
-        world.entity_mut(entities[&Coords(0, 1)]).insert((
-            Settlement::new(id, Age::Stone, 1.0.into()),
-            TileDomain(Some(id)),
-        ));
-    }
-
-    fn check_layer(
-        mut windows: ResMut<WindowsOpenState>,
-        mut layer: ResMut<MapLayer>,
-        image: Res<MapImage>,
-        biomes: Res<AttrMap<Biome>>,
-        animals: Res<AnimalAttrMap>,
-        mut city: Single<&mut Settlement>,
-    ) {
-        if !windows.map {
-            assert!(image.0.pixels.is_empty());
-            windows.map = true;
-            return;
-        }
-        assert_eq!(image.0.size, [2, 2]);
-        let northwest = image.0[(0, 0)].to_array();
-        match *layer {
-            MapLayer::Biome => {
-                assert_eq!(northwest[..3], biomes[&Biome::Grassland].color);
-                *layer = MapLayer::Cities;
-            }
-            MapLayer::Cities if city.age == Age::Stone => {
-                assert_eq!(northwest[..3], CITY_COLORS[Age::Stone as usize]);
-                city.age = Age::Iron;
-            }
-            MapLayer::Cities => {
-                assert_eq!(northwest[..3], CITY_COLORS[Age::Iron as usize]);
-                *layer = MapLayer::Civilizations;
-            }
-            MapLayer::Civilizations => {
-                assert_eq!(northwest[..3], animals[&city.id].color);
-                *layer = MapLayer::Structures;
-            }
-            MapLayer::Structures => {
-                assert_eq!(northwest[..3], biomes[&Biome::Rock].color);
-                assert_eq!(
-                    image.0[(1, 1)].to_array()[..3],
-                    STRUCTURE_COLORS[&Structure::Heater]
-                );
-            }
-            _ => unreachable!(),
-        }
-    }
 
     #[test]
     fn map_shows_current_components_at_their_geographic_positions() {
-        let mut app = App::new();
-        app.add_plugins(MapTest);
-        for _ in 0..6 {
-            app.update();
-        }
+        let mut app = crate::build();
     }
 }

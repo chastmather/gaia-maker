@@ -1,6 +1,6 @@
-use crate::buildings::structure::{SpaceBuildingAttrMap, Structure, StructureAttrMap};
-use crate::events::EventParams;
 use crate::manage_planet::SavePlanetRequested;
+use crate::sim::buildings::{SpaceBuildingAttrMap, Structure, StructureAttrMap};
+use crate::sim::events::EventParams;
 use crate::sim::resources::Resources;
 use crate::world::Planet;
 use bevy::{app::AppExit, prelude::*};

@@ -1,9 +1,10 @@
 (
-    size: medium,
-    cost: 16,
-    habitat: sea,
+    size: Medium,
+    spawn_cost: 16,
+    habitat: Sea,
     growth_speed: 100,
     temp: (8, 32),
+    livable_oxygen_range: (0.14, 0.45),
     settlement_effect: 0.6,
     civ_prob: 0.20,
     color: (0x93, 0x1f, 0x13),

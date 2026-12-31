@@ -1,8 +1,9 @@
-use crate::buildings::structure::Structure;
-use crate::civilization::civ::Age;
+use super::*;
 use crate::draw::TileWorld;
-use crate::ecology::animal::AnimalId;
-use crate::terrain::biome::Biome;
+use crate::sim::buildings::Structure;
+use crate::sim::civilization::civ::Age;
+use crate::sim::ecology::animal::AnimalId;
+use crate::sim::terrain::biome::Biome;
 use crate::ui::WindowsOpenState;
 use crate::world::Planet;
 use crate::{GameSpeed, GameState, GameSystemSet};
@@ -172,7 +173,7 @@ pub fn visible_tile_bounds(
     ))
 }
 
-pub(crate) fn on_recenter(
+fn on_recenter(
     on: On<Centering>,
     zoom: Res<crate::draw::ZoomLevel>,
     screen: Res<OccupiedScreenSpace>,

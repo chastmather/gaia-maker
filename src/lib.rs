@@ -1,6 +1,6 @@
 #![allow(clippy::comparison_chain, clippy::manual_is_multiple_of)]
 
-extern crate tile_geom as geom;
+use tile_geom as geom;
 
 #[macro_use]
 mod tools;
@@ -24,15 +24,9 @@ mod title_screen;
 mod tutorial;
 mod ui;
 
-pub mod buildings;
-pub mod civilization;
-pub mod climate;
-pub mod ecology;
-pub mod events;
 pub mod reporting;
 pub mod sim;
 mod support;
-pub mod terrain;
 pub mod world;
 
 use std::path::PathBuf;
@@ -44,8 +38,11 @@ use bevy::{
     winit::WinitSettings,
 };
 use clap::Parser;
+use derive_more::IsVariant;
+use geom::{Direction, VDirection};
+use rand::{RngExt, rngs::SmallRng};
 use serde::{Deserialize, Serialize};
-use strum::{AsRefStr, EnumIter};
+use strum::{AsRefStr, EnumCount, EnumIter, EnumString, FromRepr, IntoEnumIterator};
 
 const APP_NAME: &str = concat!("Gaia Maker v", env!("CARGO_PKG_VERSION"));
 
@@ -62,17 +59,71 @@ struct Args {
     launcher_port: Option<u16>,
 }
 
-/// Builds and runs the game.
-pub fn run() {
-    let args = Args::parse();
-    if let Some(log_file) = args.log_file {
-        crate::platform::init_log_file(log_file);
-    }
-    if let Some(port) = args.launcher_port {
-        crate::platform::client::run_client(port);
-    }
-    crate::platform::window_open();
+/// Builds the game app.
+pub fn build() -> App {
+    let (preferred, _, audio, screen, ui, manage, window_config, window) = configure();
 
+    let default_plugins = DefaultPlugins
+        .set(bevy::log::LogPlugin {
+            custom_layer: crate::platform::log_plugin_custom_layer,
+            ..default()
+        })
+        .set(TaskPoolPlugin {
+            task_pool_options: TaskPoolOptions::with_num_threads(4),
+        })
+        .set(WindowPlugin {
+            primary_window: Some(window),
+            ..default()
+        });
+    #[cfg(test)]
+    let default_plugins = default_plugins
+        .disable::<bevy::winit::WinitPlugin>()
+        .disable::<bevy::log::LogPlugin>();
+
+    let mut app = App::new();
+    app.init_resource::<text_assets::TextConfig>()
+        .insert_resource(audio)
+        .insert_resource(screen)
+        .insert_resource(ui)
+        .insert_resource(manage)
+        .insert_resource(window_config.unwrap_or_else(|| preferred.into()))
+        .add_plugins(AssetPlugin)
+        .add_plugins(default_plugins)
+        .insert_resource(SpritePickingSettings {
+            picking_mode: SpritePickingMode::BoundingBox,
+            require_markers: true,
+        })
+        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
+        .add_plugins(gz::GzPlugin)
+        .add_plugins(text_assets::TextAssetsPlugin)
+        .init_state::<GameState>()
+        .add_plugins(config::ConfigPlugin)
+        .add_plugins(assets::AssetsPlugin)
+        .add_plugins(screen::ScreenPlugin)
+        .add_plugins(audio::GameAudioPlugin)
+        .add_plugins(title_screen::TitleScreenPlugin)
+        .add_plugins(draw::DrawPlugin)
+        .add_plugins(draw::TilePickingPlugin)
+        .add_plugins(action::ActionPlugin)
+        .add_plugins(manage_planet::ManagePlanetPlugin)
+        .add_plugins(ui::UiPlugin)
+        .add_plugins(achievement_save::AchievementPlugin)
+        .add_plugins(sim::SimulationPlugins)
+        .insert_resource(WinitSettings::game())
+        .init_resource::<GameSpeed>();
+    app
+}
+
+fn configure() -> (
+    platform::PreferredWindowResolution,
+    text_assets::TextConfig,
+    audio::AudioConfig,
+    screen::ScreenConfig,
+    ui::UiConfig,
+    manage_planet::ManageConfig,
+    Option<platform::WindowConfig>,
+    Window,
+) {
     let config = config::Config::load();
     let preferred = platform::PreferredWindowResolution::get(config.window.as_ref());
     let config::Config {
@@ -94,54 +145,21 @@ pub fn run() {
     if preferred.maximized {
         window.set_maximized(true);
     }
+    (
+        preferred,
+        text,
+        audio,
+        screen,
+        ui,
+        manage,
+        window_config,
+        window,
+    )
+}
 
-    App::new()
-        .insert_resource(text)
-        .insert_resource(audio)
-        .insert_resource(screen)
-        .insert_resource(ui)
-        .insert_resource(manage)
-        .insert_resource(window_config.unwrap_or_else(|| preferred.into()))
-        .add_plugins(AssetPlugin)
-        .add_plugins(
-            DefaultPlugins
-                .set(bevy::log::LogPlugin {
-                    custom_layer: crate::platform::log_plugin_custom_layer,
-                    ..default()
-                })
-                .set(TaskPoolPlugin {
-                    task_pool_options: TaskPoolOptions::with_num_threads(args.num_threads),
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(window),
-                    ..default()
-                }),
-        )
-        .insert_resource(SpritePickingSettings {
-            picking_mode: SpritePickingMode::BoundingBox,
-            require_markers: true,
-        })
-        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
-        .add_plugins(gz::GzPlugin)
-        .add_plugins(text_assets::TextAssetsPlugin)
-        .init_state::<GameState>()
-        .add_plugins(config::ConfigPlugin)
-        .add_plugins(assets::AssetsPlugin)
-        .add_plugins(screen::ScreenPlugin)
-        .add_plugins(audio::GameAudioPlugin)
-        .add_plugins(title_screen::TitleScreenPlugin)
-        .add_plugins(draw::DrawPlugin)
-        .init_resource::<world::Planet>()
-        .init_resource::<sim::CycleCache>()
-        .add_plugins(draw::TilePickingPlugin)
-        .add_plugins(action::ActionPlugin)
-        .add_plugins(sim::simulation::SimulationPlugin)
-        .add_plugins(manage_planet::ManagePlanetPlugin)
-        .add_plugins(ui::UiPlugin)
-        .add_plugins(achievement_save::AchievementPlugin)
-        .insert_resource(WinitSettings::game())
-        .init_resource::<GameSpeed>()
-        .run();
+/// Builds and runs the game.
+pub fn run(mut app: App) -> AppExit {
+    app.run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, States)]

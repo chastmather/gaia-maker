@@ -1,5 +1,5 @@
-use crate::sim::new::StartDefaults;
-use crate::terrain::map_generator::StartPlanets;
+use crate::sim::new::GeneratePlanet;
+use crate::sim::terrain::map_generator::StartPlanets;
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -155,16 +155,12 @@ fn menu(
     Ok(())
 }
 
-fn start_tutorial(
-    mut cmd: Commands,
-    mut next: ResMut<NextState<MainMenuMode>>,
-    presets: Res<StartPlanets>,
-    defaults: Res<StartDefaults>,
-) {
-    let mut params = defaults.for_preset(TUTORIAL_PLANET, &presets);
-    params.identity.name = t!(TUTORIAL_PLANET);
+fn start_tutorial(mut cmd: Commands, mut next: ResMut<NextState<MainMenuMode>>) {
     next.set(MainMenuMode::Menu);
-    cmd.trigger(NewPlanetRequested { start: params });
+    cmd.trigger(NewPlanetRequested {
+        name: t!(TUTORIAL_PLANET),
+        start: GeneratePlanet::Preset(TUTORIAL_PLANET.into()),
+    });
 }
 
 fn display_version(mut contexts: EguiContexts) -> Result {
@@ -251,19 +247,30 @@ mod tests {
     use crate::saveload::SavedTime;
 
     fn menu_test_app() -> App {
-        todo!("replace with production path")
+        let mut app = crate::build();
+        app.finish();
+        app.cleanup();
+        let start = std::time::Instant::now();
+        while app.world().resource::<State<GameState>>().get() != &GameState::MainMenu {
+            app.update();
+            assert!(start.elapsed().as_secs() < 10, "timed out loading assets");
+            std::thread::yield_now();
+        }
+        app
     }
 
     #[test]
     fn draft_survives_submenus_and_resets_when_returning_from_gameplay() {
         let mut app = menu_test_app();
         let presets = app.world().resource::<StartPlanets>();
-        assert!(
-            presets
-                .iter()
-                .map(|p| p.id.as_str())
-                .eq(["continental", "tutorial", "ice"])
-        );
+        assert!(presets.iter().map(|p| p.id.as_str()).eq([
+            "continental",
+            "tutorial",
+            "archipelago",
+            "ice",
+            "desert",
+            "barren",
+        ]));
 
         app.world_mut()
             .resource_mut::<NextState<MainMenuMode>>()
@@ -281,10 +288,47 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<NewPlanetState>().name, "Kepler");
         }
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::InGame);
-        app.update();
+        app.world_mut().trigger(NewPlanetRequested {
+            name: "Kepler".into(),
+            start: GeneratePlanet::Preset("continental".into()),
+        });
+        app.world_mut().flush();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        for _ in 0..40 {
+            app.update();
+            if *app.world().resource::<State<GameState>>().get() == GameState::InGame {
+                break;
+            }
+        }
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::InGame
+        );
+        {
+            use crate::{
+                GameSpeed,
+                sim::{RefreshPlanet, resources::Resources},
+                world::Planet,
+            };
+            let world = app.world_mut();
+            assert_eq!(world.resource::<Planet>().cycles, 0);
+            assert_eq!(*world.resource::<GameSpeed>(), GameSpeed::Paused);
+            let material = world.resource::<Resources>().material;
+            world.resource_mut::<Resources>().diff_material = 2.0;
+            world.resource_mut::<Resources>().diff_gene_point = 123.0;
+            world.trigger(RefreshPlanet);
+            world.flush();
+            world.run_schedule(FixedUpdate);
+            assert_eq!(world.resource::<Planet>().cycles, 0);
+            assert_eq!(world.resource::<Resources>().material, material);
+            assert_ne!(world.resource::<Resources>().diff_gene_point, 123.0);
+            *world.resource_mut::<GameSpeed>() = GameSpeed::Fast;
+            world.run_schedule(FixedUpdate);
+            assert_eq!(world.resource::<Planet>().cycles, 1);
+            assert_eq!(world.resource::<Resources>().material, material + 2.0);
+        }
         assert!(!app.world().contains_resource::<NewPlanetState>());
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
@@ -301,6 +345,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "wasm save-dir limit path is not exercised; native SAVE_DIRS_LIMIT is false"]
     fn tutorial_waits_for_a_save_slot() {
         let mut app = menu_test_app();
         app.world_mut()

@@ -7,7 +7,7 @@ use strum::IntoEnumIterator;
 use super::{UiTextures, WindowsOpenState};
 use crate::{achievement_save::UnlockedAchievements, screen::OccupiedScreenSpace};
 
-pub(super) fn achievements_window(
+fn achievements_window(
     mut egui_ctxs: EguiContexts,
     mut occupied_screen_space: ResMut<OccupiedScreenSpace>,
     mut wos: ResMut<WindowsOpenState>,

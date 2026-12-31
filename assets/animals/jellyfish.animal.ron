@@ -1,9 +1,10 @@
 (
-    size: small,
-    cost: 2,
-    habitat: sea,
+    size: Small,
+    spawn_cost: 2,
+    habitat: Sea,
     growth_speed: 120,
     temp: (5, 35),
+    livable_oxygen_range: (0.05, 0.50),
     settlement_effect: 0.8,
     civ_prob: 0.05,
     color: (0x69, 0xb8, 0xc2),

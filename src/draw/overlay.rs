@@ -1,5 +1,5 @@
-use crate::terrain::biome::Biome;
-use crate::world::Tile;
+use crate::sim::terrain::biome::Biome;
+use crate::world::{AirTemperature, Tile};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
@@ -23,7 +23,7 @@ impl Plugin for OverlayPlugin {
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Clone, Default, PartialEq)]
-pub(super) struct DesaturationMaterial {
+struct DesaturationMaterial {
     #[uniform(20)]
     pub(super) amount: Vec4,
 }
@@ -68,12 +68,13 @@ impl ColorMaterials {
     fn get(
         &self,
         tile: &Tile,
+        air_temperature: &AirTemperature,
         //       sea_level: f32,
         kind: MapLayer,
         carbon_threshold: f32,
     ) -> &ColorEntry {
         match kind {
-            MapLayer::AirTemperature => self.air_temp_color(tile),
+            MapLayer::AirTemperature => self.air_temp_color(air_temperature),
             MapLayer::Rainfall => self.rainfall_color(tile),
             MapLayer::Height => self.height_color(tile),
             MapLayer::Fertility => self.fertility_color(tile),
@@ -138,9 +139,8 @@ impl ColorMaterials {
         }
     }
 
-    fn air_temp_color(&self, tile: &Tile) -> &ColorEntry {
-        let temp = tile.temp;
-
+    fn air_temp_color(&self, temp: &AirTemperature) -> &ColorEntry {
+        let temp = temp.as_kelvin() as f32;
         let i = if temp < 263.15 {
             0
         } else {
@@ -153,12 +153,14 @@ impl ColorMaterials {
     pub fn get_handle(
         &self,
         tile: &Tile,
+        air_temperature: &AirTemperature,
         //       sea_level: f32,
         kind: MapLayer,
         carbon_threshold: f32,
     ) -> Handle<ColorMaterial> {
         self.get(
             tile, //        sea_level,
+            air_temperature,
             kind,
             carbon_threshold,
         )
@@ -169,12 +171,14 @@ impl ColorMaterials {
     pub fn get_rgb(
         &self,
         tile: &Tile,
+        air_temperature: &AirTemperature,
         //      sea_level: f32,
         kind: MapLayer,
         carbon_threshold: f32,
     ) -> [u8; 3] {
         self.get(
             tile, //      sea_level,
+            air_temperature,
             kind,
             carbon_threshold,
         )

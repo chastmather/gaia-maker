@@ -18,17 +18,9 @@ impl Plugin for TextAssetsPlugin {
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Resource, Default)]
 pub(super) struct TextConfig {
     pub lang: Lang,
-}
-
-impl Default for TextConfig {
-    fn default() -> Self {
-        Self {
-            lang: Lang::English,
-        }
-    }
 }
 
 #[derive(

@@ -13,7 +13,7 @@ pub fn dialogs(
     mut wos: ResMut<WindowsOpenState>,
     mut planet: ResMut<Planet>,
     mut res: ResMut<Resources>,
-    mut civs: ResMut<crate::civilization::civ::Civs>,
+    mut civs: ResMut<crate::sim::civilization::civ::Civs>,
     mut se_player: SoundEffectPlayer,
     mut dialogs: Local<Vec<Dialog>>,
 ) {
