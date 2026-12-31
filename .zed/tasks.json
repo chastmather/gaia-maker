@@ -9,6 +9,15 @@
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
+    "label": "git: create agent branch",
+    "command": "bash",
+    "args": [
+      "-lc",
+      "set -euo pipefail\nauthor=$(git var GIT_AUTHOR_IDENT | sed -E 's/ <.*//')\nif [ -z \"$author\" ]; then\n  echo \"Cannot determine the git author identity\"\n  exit 1\nfi\nslug=$(printf '%s' \"$author\" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')\nif [ -z \"$slug\" ]; then\n  echo \"Cannot derive a branch slug from git author '$author'\"\n  exit 1\nfi\nif ! git diff --quiet || ! git diff --cached --quiet; then\n  echo \"Working tree is not clean\"\n  exit 1\nfi\nread -r -p \"Topic slug (e.g. fix-merge-task): \" topic\ntopic=$(printf '%s' \"$topic\" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')\nif [ -z \"$topic\" ]; then\n  echo \"Topic slug is empty\"\n  exit 1\nfi\nbranch=\"agent/$slug/$topic\"\ngit fetch origin\ngit switch --no-track -c \"$branch\" origin/refactor\ngit config merge.ours.driver true\ntouch .gitattributes\nfor entry in 'AGENTS.md merge=ours' 'CLAUDE.md merge=ours' '.agents/** merge=ours' '.claude/** merge=ours'; do\n  grep -qxF \"$entry\" .gitattributes || printf '%s\\n' \"$entry\" >> .gitattributes\ndone\nif [ -n \"$(git status --porcelain -- .gitattributes)\" ]; then\n  git add .gitattributes\n  git commit -m \"Configure ours merge driver for agent files\"\nfi\necho \"Created $branch\"\n"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
     "label": "git: merge current PR into refactor",
     "command": "bash",
     "args": [
