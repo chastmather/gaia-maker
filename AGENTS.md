@@ -39,6 +39,13 @@ How you loop over a query affects both CPU cache performance and multi-threading
 - This is a solo repository, so GitHub will not allow approving your own PR when the agent commits with your credentials. A Comment review followed by merge is the approval step; do not enable required PR approvals on `refactor`.
 - After approval, merge with `gh pr merge <number> --merge --delete-branch`, switch to `refactor`, run `git pull --ff-only`, and delete the local topic branch.
 
+## Feature Branches
+
+- `agent/localization-migration` — Migrate `text_assets` localization to Fluent with `bevy_fluent`. Note: FTL resources live under `assets/locales/<lang>` with `main.ftl.yml` manifests; `Lang` remains the config/menu enum, `Translations` holds one `BundleAsset` per `Lang`, and `t!` formats through the selected global bundle.
+- `agent/assets-distribution` — Asset distribution work.
+- `agent/random-names-toml` — Load random names from TOML text assets and use resource language state.
+- `agent/tile-scenes` — Tile scenes work.
+
 ## Current Architecture
 
 Bevy runs the application, asset loading, rendering, input, UI integration, and
@@ -117,7 +124,7 @@ src/
 ├── platform.rs       # Platform abstraction
 ├── platform/         # Native, WebAssembly and launcher integration
 └── saveload.rs       # Save format and save metadata
-assets/               # RON parameters, TOML configuration/text, images and audio
+assets/               # RON parameters, Fluent locale assets, images and audio
 benches/              # Criterion benchmark, shared loaders and committed planet fixtures
 crates/tile-geom/     # Vendored grid geometry (MIT); see its README for local changes
 examples/             # Benchmark fixture generator

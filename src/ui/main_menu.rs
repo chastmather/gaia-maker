@@ -127,10 +127,13 @@ fn menu(
                 ui.separator();
                 let mut selected = text.lang;
                 let response = egui::ComboBox::from_label("")
-                    .selected_text(selected.name())
+                    .selected_text(selected.to_string())
                     .show_ui(ui, |ui| {
                         Lang::iter().for_each(|lang| {
-                            if ui.selectable_value(&mut selected, lang, lang.name()).clicked() {
+                            if ui
+                                .selectable_value(&mut selected, lang, lang.to_string())
+                                .clicked()
+                            {
                                 se_player.play("select-item");
                             }
                         });
@@ -144,8 +147,7 @@ fn menu(
                     if default_name {
                         draft.name = translations
                             .text(selected, "new-planet")
-                            .unwrap_or("new-planet")
-                            .to_owned();
+                            .unwrap_or_else(|| "new-planet".into());
                     }
                 }
             });

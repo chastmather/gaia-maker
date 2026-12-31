@@ -1,0 +1,16 @@
+# report.toml
+report-warn-high-temp = The temperature is too high. An effective way to lower the temperature is to operate the Orbital Mirror to block stellar light from reaching the ground surface.
+report-warn-low-carbon-dioxide = There is not enough carbon dioxide in the atmosphere. This can inhibit plant growth and may even cause a cooling effect. It is necessary to either start up Carbon Importers or burn buried carbon.
+report-warn-low-oxygen = There is not enough oxygen in the air. Build Oxygen Generators or Carbon Capturers.
+report-warn-low-temp = The temperature is too low. An effective way to raise the temperature is to operate the Orbital Mirror to increase the amount of stellar light reaching the surface.
+report-animal-born = { $animal } has been born.
+report-achieve-civilization = { $animal } has achieved civilization.
+report-civilized = The process of civilizing { $animal } has been completed.
+report-civ-advance = { $civ } advanced into the { $age } Age.
+report-civ-extinct = { $civ } has become extinct.
+report-civ-decadence = The decadence of { $civ } began.
+report-inter-species-war = { $civ_a } and { $civ_b } started a war.
+report-inter-species-war-ceased = The war between { $civ_a } and { $civ_b } ended.
+report-nuclear-war = A nuclear war began.
+report-exodus = { $civ } has decided to leave this planet and travel to outer space.
+report-exodus-completed = The journey of { $civ } has been completed.

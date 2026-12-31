@@ -6,7 +6,6 @@ use crate::support::serde_with_types::{Celsius, Percent};
 use crate::terrain::biome::Biome;
 use crate::world::{Attributes, CONTROL_DEFAULT, Planet, Rng};
 use bevy::prelude::*;
-use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use bevy::platform::collections::HashMap;
@@ -91,15 +90,21 @@ pub type AnimalId = Animal;
 
 // Keep numeric IDs internal. Asset and save keys use the stable animal slug.
 static ANIMAL_NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
-    #[derive(Deserialize)]
-    struct Names {
-        animal: BTreeMap<String, String>,
-    }
-    toml::from_str::<Names>(include_str!("../../assets/text/en/animals.toml"))
-        .expect("animal names should deserialize")
-        .animal
-        .into_keys()
-        .collect()
+    let resource =
+        fluent_syntax::parser::parse_runtime(include_str!("../../assets/locales/en/animals.ftl"))
+            .expect("animal names should parse");
+    let mut names: Vec<String> = resource
+        .body
+        .into_iter()
+        .filter_map(|entry| match entry {
+            fluent_syntax::ast::Entry::Message(message) => {
+                message.id.name.strip_prefix("animal-").map(str::to_owned)
+            }
+            _ => None,
+        })
+        .collect();
+    names.sort();
+    names
 });
 
 impl std::str::FromStr for Animal {
